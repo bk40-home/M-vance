@@ -228,9 +228,11 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
  * the defaults. seqf: one more (Kris 7 Nov, 2a): 1 = LENGTH in bars (1..32); 0, a record from before, had the
  * codes 1..4 for 1 / 2 / 4 / 8 bars, converted once at boot (and saved: converted twice would be wrong) */
 #define SEQF_BARS 1u
-static mv_prog_t prog;                          /* the 64 programs (RAM; flash blobs 0..3) */
+static mv_prog_t prog MV_POOL;                  /* the 64 programs (flash blobs 0..7, slot 0). Main loop only: in the
+                                                   pool, zeroed at boot as .bss (Kris 28 Nov: 32.8 KB of RAM, 3a) */
 #if MV_SEQ
-static mv_clip_t clips;                         /* the sequencer's 12 clips: their directory, a SAVE waiting (slot 1) */
+static mv_clip_t clips __attribute__((section(".pool")));   /* the sequencer's 12 clips: their directory, a SAVE waiting (slot 1).
+                                                   Main loop only: in the pool (Kris 28 Nov, RAM) */
 static uint32_t clip_req;                       /* a CLIP LOAD / SAVE to do (MV_CL_* + 1; 0 none): kept until it is
                                                    taken (a LOAD waits for the ISR, a SAVE for a steady copy) */
 #endif
@@ -1113,6 +1115,16 @@ pass:
 #else
                 d.prof = 0; d.osc_pc = d.flt_pc = d.etc_pc = 0;
 #endif
+                d.stacks = MV_STACKS;           /* (mv_build.h: a measuring build) */
+                {
+                    uint32_t k;
+                    for (k = 0; k < 4u; k++)
+#if MV_STACKS && defined(STK_N)
+                        d.stk[k] = stk_used(k);  /* (platform.c: the FM-1's painted stacks) */
+#else
+                        d.stk[k] = 0;            /* (a computer: none painted) */
+#endif
+                }
 #if MV_UI_KIT
                 mv_kui_debug(&d);               /* (the kit draws it with the page) */
 #else

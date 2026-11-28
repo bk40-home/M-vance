@@ -60,7 +60,8 @@ static int core1_test_count_only;            /* editor command 79 mode 7: count 
 #undef AW_LOAD
 #undef AW_WORD
 
-static uint32_t cpu1_stacks[3072] __attribute__((section(".cpu1_stacks"), aligned(32), used));   /* 12 KiB (app.ld) */
+static uint32_t cpu1_stacks[768] __attribute__((section(".cpu1_stacks"), aligned(32), used));   /* 3 KiB (app.ld: 2 user +
+                                                   1 supervisor; Kris 28 Nov, measured 0.7 + 0: was 12 KiB) */
 extern void fm1_core1_start(void);
 extern uint8_t _cpu1_stacks_lo[], _cpu1_stacks_hi[];
 /* Assembly names this symbol; the full polling body must be in RAM. */

@@ -180,7 +180,7 @@ static int st_read(uint32_t off, void *dst, uint32_t n)
 /* ---- Bluetooth MIDI (fm1-kit firmware/fk_ble, Kris 19 Nov): the own BLE stack, in the radio's two interrupts at
  * priority 2 (below the audio and TIMER5). The FM-1 is a BLE-MIDI peripheral named APP_NAME XXXX */
 #ifndef FK_BLE
-#define FK_BLE (!BOARD_SMK37)                   /* (the SMK-37 has the same radio: not tried there yet) */
+#define FK_BLE 1                                /* both boards: the SMK-37 has the same AC79 radio (baudgirl's BT MIDI works there) */
 #endif
 #if FK_BLE
 #ifndef FK_BLE_NAME
@@ -294,7 +294,7 @@ static int area_save(uint32_t at, uint32_t sectors, uint32_t magic, const void *
 /* one sector each, up to SECTOR_MAX bytes; 0: done. A load that fails leaves p as it was (a copy first) */
 static int sector_load(uint32_t at, void *p, uint32_t n)
 {
-    static uint8_t buf[SECTOR_MAX];
+    static uint8_t buf[SECTOR_MAX] __attribute__((section(".pool")));   /* (main loop only: in the pool, Kris 28 Nov: RAM) */
     if (n > sizeof buf || area_load(at, SECTOR_MAX, STORE_MAGIC, buf, n))
         return -1;
     memcpy(p, buf, n);
@@ -349,7 +349,7 @@ static void smk_owner_check(void)
 /* the factory key / pad velocity curves (USRTRIM 0xC1000, read only; smk_input.h checks them, else its defaults) */
 static void smk_trim_read(void)
 {
-    static uint8_t rec[0x22Cu];
+    static uint8_t rec[0x22Cu] __attribute__((section(".pool")));   /* (boot only: in the pool) */
     if (flash_ok && !st_read(SMK_TRIM_FLASH, rec, sizeof rec))
         smk_trim_ok = (uint8_t)smk_trim_load(rec);
 }
@@ -572,6 +572,31 @@ static void fm1_fault(const fm1_crash_t *c)
     fm1_reboot();
 }
 
+#if MV_STACKS
+/* the four stacks (app.ld): CPU0 user, CPU0 supervisor, CPU1 user (the lower part), CPU1 supervisor (the upper) */
+extern char _ustack_top[], _cpu1_stacks_lo[], _cpu1_ustack_top[], _cpu1_stacks_hi[];   /* (_ustack_lo, _sstack_lo,
+                                                   _sstack_top: fm1_guard.h) */
+#define STK_N 4u
+#define STK_MARK 0x5AA55AA5u
+static uint32_t *stk_lo(uint32_t k)
+{
+    return (uint32_t *)(uintptr_t)(k == 0u ? (uint32_t)(uintptr_t)_ustack_lo : k == 1u ? (uint32_t)(uintptr_t)_sstack_lo :
+                                   k == 2u ? (uint32_t)(uintptr_t)_cpu1_stacks_lo : (uint32_t)(uintptr_t)_cpu1_ustack_top);
+}
+static uint32_t *stk_top(uint32_t k)
+{
+    return (uint32_t *)(uintptr_t)(k == 0u ? (uint32_t)(uintptr_t)_ustack_top : k == 1u ? (uint32_t)(uintptr_t)_sstack_top :
+                                   k == 2u ? (uint32_t)(uintptr_t)_cpu1_ustack_top : (uint32_t)(uintptr_t)_cpu1_stacks_hi);
+}
+/* the most stack k has used, bytes: from its top down to the lowest word no longer the mark (main loop only) */
+static uint32_t stk_used(uint32_t k)
+{
+    const uint32_t *p = stk_lo(k), *top = stk_top(k);
+    while (p < top && *p == STK_MARK) p++;
+    return (uint32_t)((uintptr_t)top - (uintptr_t)p);
+}
+#endif
+
 void fm1_cstart(void)
 {
     extern uint32_t _data_start[], _data_end[], _data_load[], _bss_start[], _bss_end[];
@@ -591,6 +616,19 @@ void fm1_cstart(void)
     fm1_irq_init();
     for (d = _bss_start; d < _bss_end; d++) *d = 0;
     for (d = _pool_start; d < _pool_end; d++) *d = 0;
+#if MV_STACKS
+    {   /* the stacks painted (mv_build.h MV_STACKS): all four, but the one this runs on only up to 1 KiB below this
+         * frame (its own words, and the calls from here, stay unpainted: a reading errs high, never low) */
+        const uint32_t here = (uint32_t)(uintptr_t)&p3;
+        uint32_t k;
+        for (k = 0; k < STK_N; k++) {
+            uint32_t *lo = stk_lo(k), *top = stk_top(k);
+            if ((uint32_t)(uintptr_t)lo <= here && here < (uint32_t)(uintptr_t)top)
+                top = (uint32_t *)(uintptr_t)(here - 1024u);
+            for (d = lo; d < top; d++) *d = STK_MARK;
+        }
+    }
+#endif
     for (s = _data_load, d = _data_start; d < _data_end; s++, d++) *d = *s;
     for (s = _rt_load, d = _rt_start; d < _rt_end; s++, d++) *d = *s;
     for (s = _dsp_load, d = _dsp_start; d < _dsp_end; s++, d++) *d = *s;

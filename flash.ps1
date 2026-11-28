@@ -36,6 +36,7 @@
   .\flash.ps1 -Trial                            the dock module's cuts: build + flash (.\flash.ps1 puts it back)
   .\flash.ps1 -Build dock                       the fm1-dock module -> build\JT80X0.dock
   .\flash.ps1 -Defs "-DMV_DLY_MS=900u" -SkipTests   any defines: build + flash
+  .\flash.ps1 -Board smk37 -Model elite        SMK-37 Elite: test, build, flash (-Model pro or mke too)
 #>
 param(
     [ValidateSet('firmware','sim','all','dock')]
@@ -48,12 +49,15 @@ param(
     [string]$Port = "",
     [switch]$NoPause,
     [string]$Defs = "",
-    [switch]$Trial
+    [switch]$Trial,
+    [ValidateSet('fm1','smk37')]
+    [string]$Board = 'fm1',
+    [ValidateSet('pro','elite','mke')]
+    [string]$Model = 'pro'
 )
 
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
-$pkg = Join-Path $root "build\jt80x0.fwsc"
 
 function Finish([int]$code, [string]$msg) {
     if ($code -eq 0) { Write-Host "`n$msg" -ForegroundColor Green } else { Write-Host "`n$msg" -ForegroundColor Red }
@@ -91,6 +95,7 @@ if ($PSBoundParameters.Count -eq 0) {
     Write-Host "  6  Rebuild factory bank from a .syx, then firmware flash"
     Write-Host "  7  Serve docs only (no build)"
     Write-Host "  8  Firmware TRIAL: the dock module's cuts ($TrialDefs), flash"
+    Write-Host "  S  SMK-37 Elite: test, build, flash the SMK-37 (build\jt80x0-smk37-elite.fwsc)"
     Write-Host "  9  fm1-dock module: test, build build\JT80X0.dock (deploy it from fm1-dock's console)"
     Write-Host "  Q  Quit"
     $choice = Read-Host "Choose [1]"
@@ -108,6 +113,7 @@ if ($PSBoundParameters.Count -eq 0) {
         "7" { $doServe = $true }
         "8" { $Defs = $TrialDefs; $doTests = $true; $doFirmware = $true; $doInstall = $true }
         "9" { $doTests = $true; $doDock = $true }
+        "S" { $Board = 'smk37'; $Model = 'elite'; $doTests = $true; $doFirmware = $true; $doInstall = $true }
         "Q" { Finish 0 "Nothing to do." }
         default { Finish 1 "Unknown choice '$choice'." }
     }
@@ -122,12 +128,17 @@ if ($PSBoundParameters.Count -eq 0) {
     $doServe    = [bool]$Serve
 }
 
+# the package name follows the board (build.py: jt80x0-smk37.fwsc, jt80x0-smk37-elite.fwsc for model elite)
+$pkgName = if ($Board -eq 'smk37') { if ($Model -eq 'pro') { "jt80x0-smk37.fwsc" } else { "jt80x0-smk37-$Model.fwsc" } } else { "jt80x0.fwsc" }
+$pkg = Join-Path $root "build\$pkgName"
+
 # ---- the defines for the firmware build (-Defs / -Trial / menu 8). Only what a -D list needs is allowed, so the line
 # reaches bash as typed: it goes in single quotes, which Windows PowerShell passes to wsl.exe unchanged (the double
 # quotes of a typed  bash -lc '...DINGHY_DEFS="..."...'  are what it strips, so the defines never arrived)
 $Defs = $Defs.Trim()
 if ($Defs -and $Defs -notmatch '^[-A-Za-z0-9_=. ]+$') { Finish 1 "-Defs: only -D options (letters, digits, _ = . - and spaces): '$Defs'" }
-$buildCmd = if ($Defs) { "DINGHY_DEFS='$Defs' sh build.sh" } else { "sh build.sh" }
+$boardArgs = if ($Board -eq 'smk37') { "--board smk37 --model $Model " } else { "" }
+$buildCmd = if ($Defs) { "DINGHY_DEFS='$Defs' sh build.sh $boardArgs" } else { "sh build.sh $boardArgs" }
 if ($Defs -and $doFirmware) { Write-Host "`nFirmware build with: $Defs   (run .\flash.ps1 again without it for the normal firmware)" -ForegroundColor Yellow }
 
 # ---- the bank file (-Bank / menu 6; Kris 21 Nov): repo-relative, or a full Windows path (typed, pasted, or dragged in

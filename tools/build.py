@@ -291,7 +291,11 @@ def check(img, syms, dis, rt):
         return int(mm.group(1), 16) if mm else 0
     ram = max(sym("_bss_end"), sym("_cpu1_stacks_hi")) - 0x01C08000   # (CPU1's stacks follow .bss)
     pool = sym("_pool_end") - 0x01C20000
-    notes.append(f"image {len(img)} B of {APP_SLOT}; RAM .data+.bss {ram} B of 98304; pool {pool} B of 344064")
+    pool_max = sym("_guard0") - 0x01C20000         # (app.ld: POOL runs up to CPU0's stacks)
+    notes.append(f"image {len(img)} B of {APP_SLOT}; RAM .data+.bss {ram} B of 98304; pool {pool} B of {pool_max}")
+    c1 = sym("_cpu1_stacks_hi") - sym("_cpu1_stacks_lo")
+    if c1 not in (0, 3072):         # (app.ld puts the CPU1 tops at +2048 / +3072: fm1_multicore.h cpu1_stacks[] must agree)
+        errors.append(f"CPU1 stacks {c1} B: app.ld's tops expect 3072 (fm1_multicore.h cpu1_stacks[])")
     if ram > 96 * 1024:
         errors.append(f"RAM .data+.bss {ram} B > 96 KiB")
     return errors, notes
@@ -361,8 +365,8 @@ def main():
     fm1pkg_make.set_board(BOARD)
     APP_SLOT = fm1pkg_make.APP_SLOT
     suffix = "" if BOARD == "fm1" else "-" + BOARD
-    BLE = not a.no_ble and BOARD == "fm1"       # (platform.c: FK_BLE is the FM-1's only, for now)
-    if a.no_ble and BOARD == "fm1":
+    BLE = not a.no_ble                          # (both boards: the SMK-37 has the same AC79 radio)
+    if a.no_ble:
         suffix += "-usb"
     if model != "pro":              # another model name: identity, loader and update record (fm1_cc.h SMK_MODEL)
         BOARD_DEFS[BOARD] = [*BOARD_DEFS[BOARD], f'-DSMK_MODEL="{MODELS[model]}"']

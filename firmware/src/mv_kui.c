@@ -808,6 +808,12 @@ static void g_debug(void)
     if (d->prof) {
         p = ku(ks(s, "OSC "), d->osc_pc); p = ku(ks(p, "%  FLT "), d->flt_pc); p = ku(ks(p, "%  ETC "), d->etc_pc); ks(p, "%");
         txt(PX0 + 2, PY0 + 66, &FONT_LAB, s, KT.dim);
+    } else if (d->stacks) {                     /* MV_STACKS builds: the most each stack has used, KiB */
+        /* with the cores (2CPU / 1CPU: this row takes CORES' place, and C1 0.0 means nothing if CPU1 is off) */
+        p = mv_debug_kib(ks(s, d->cores >= 2u ? "2CPU  STACK " : "1CPU  STACK "), d->stk[0]);
+        p = mv_debug_kib(ks(p, " "), d->stk[1]);
+        p = mv_debug_kib(ks(p, "  C1 "), d->stk[2]); p = mv_debug_kib(ks(p, " "), d->stk[3]); ks(p, " KB");
+        txt(PX0 + 2, PY0 + 66, &FONT_LAB, s, KT.warn);
     } else if (d->cores >= 2u) {                /* the two cores: CPU1's voice render, CPU0's wait at the join */
         p = ku(ks(s, "2CPU  C1 "), d->c1_pc); p = ku(ks(p, "%  WAIT "), d->wait_pc); ks(p, "%");
         txt(PX0 + 2, PY0 + 66, &FONT_LAB, s, KT.dim);

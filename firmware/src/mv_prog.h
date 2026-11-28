@@ -16,7 +16,7 @@
  *   lower    blobs 4..7, the same layout; a blob not saved yet takes each program's upper patch (or the factory
  *            lower, for a program still the factory's): a single switched to DUAL doubles its own sound
  *   perf     slot 0, all 64 x 16 B; not saved yet: the factory's (a single: MV_PERF_DEF)
- *   RAM      3 x 15.9 KB + 1 KB (.bss had 58 KB free)
+ *   RAM      3 x 15.9 KB + 1 KB, in the pool (mvance.c, Kris 28 Nov: main loop only)
  * It is #included into mvance.c (the unity build): it saves with platform.c's blob_load / blob_save, slot_*. */
 #pragma once
 #include <stdint.h>

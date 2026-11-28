@@ -107,8 +107,8 @@ static void snap_ev(mv_roll_t *r, uint16_t *open, uint32_t k, uint32_t pass, uin
  * 7 Nov, 1a: played from flash) is read where it is: flash never changes, only which clip, and that moves ver */
 static int roll_snap(mv_roll_t *r, const mv_engine_t *e)
 {
-    static mv_seq_ev_t ev[MV_SEQ_NEV];          /* (1 KB: the copy, one track at a time) */
-    static uint16_t open[128];                  /* a note-on not yet ended: its tick (0xFFFF none) */
+    static mv_seq_ev_t ev[MV_SEQ_NEV] MV_POOL;  /* (1 KB: the copy, one track at a time; main loop: in the pool) */
+    static uint16_t open[128] MV_POOL;          /* a note-on not yet ended: its tick (0xFFFF none) */
     uint32_t v = e->seq.ver, k, i, pass;
     uint32_t L0 = mv_seq_len(e->seqb, 0), L1 = mv_seq_len(e->seqb, 1);
     if (r->valid && v == r->ver && L0 == r->len[0] && L1 == r->len[1]) return 0;

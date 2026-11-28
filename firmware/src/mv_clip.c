@@ -2,7 +2,8 @@
 /* M-vance clips: implementation (what a clip is, where it lives, SAVE and LOAD in mv_clip.h). Main loop only. */
 #include "mv_clip.h"
 
-static uint8_t clip_sec[MV_CLIP_SEC];           /* one sector's image: boot, LOAD, the write (main loop only) */
+static uint8_t clip_sec[MV_CLIP_SEC] MV_POOL;   /* one sector's image: boot, LOAD, the write (main loop only; in the
+                                                   pool, zeroed at boot as .bss: Kris 28 Nov, RAM) */
 
 /* a record's head into info (0: not a clip) */
 static int clip_head(const uint8_t *r, mv_clip_info_t *d)

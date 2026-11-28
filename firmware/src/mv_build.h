@@ -43,6 +43,13 @@
                                the line's length; RAM 2 x 2 B x (44.1 x ms + 3) */
 #endif
 
+#ifndef MV_STACKS
+#define MV_STACKS 0         /* a measuring build (Kris 28 Nov: the RAM, option 2): the four stacks (CPU0 user and
+                               supervisor, CPU1's two halves) painted at boot, and the most each has used on the DEBUG
+                               page's bottom row in place of CORES. Run it, play the heaviest things, read the row,
+                               then size the stacks in app.ld from it. Try it:  DINGHY_DEFS=-DMV_STACKS=1 ./build.sh */
+#endif
+
 #ifndef MV_UI_KIT
 #define MV_UI_KIT 1         /* the screens (Kris 14 Nov: fm1-port/mvance-kit-ui-plan-2026-11-14.md, 2a). 0: the panel's
                                own screens (mv_ui.c, mv_home.c, mv_debug.c), bit for bit as before. 1: the screen kit
@@ -54,6 +61,12 @@
 
 #if (MV_DEBUG != 0 && MV_DEBUG != 1) || (MV_XFER != 0 && MV_XFER != 1) || (MV_SEQ != 0 && MV_SEQ != 1)
 #error "mv_build.h: MV_DEBUG, MV_XFER and MV_SEQ are 0 or 1"
+#endif
+#if MV_STACKS != 0 && MV_STACKS != 1
+#error "mv_build.h: MV_STACKS is 0 or 1"
+#endif
+#if MV_STACKS && !MV_DEBUG
+#error "MV_STACKS shows on the DEBUG page: it needs MV_DEBUG=1"
 #endif
 #if MV_UI_KIT != 0 && MV_UI_KIT != 1
 #error "mv_build.h: MV_UI_KIT is 0 or 1"
