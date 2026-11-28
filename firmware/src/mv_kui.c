@@ -9,7 +9,7 @@
 
 enum { G_NONE, G_LFO1, G_LFO2, G_OSC1, G_OSC2, G_MIX, G_PENV, G_FENV, G_AENV, G_FILT, G_AMP, G_TONE, G_MFX, G_DELAY,
        G_REVERB, G_VOICE, G_UNISON, G_PERF1, G_PERF2, G_GLOB1, G_GLOB2, G_MIDI, G_KEYS, G_DEBUG, G_ARP, G_SEQ, G_CLIP, G_SAVE,
-       G_HOME, G_OVL, G_LIST, G_BANK, G_XFER };
+       G_HOME, G_OVL, G_LIST, G_BANK, G_XFER, G_FADER };
 
 static struct {
     uint8_t full;                               /* the whole screen at the next draw */
@@ -17,6 +17,9 @@ static struct {
     uint8_t xfer_was;                           /* the transfer's screen showed at the last draw */
     uint8_t edited;                             /* the program differs from its slot (this draw) */
     uint32_t prog_t;                            /* PRESETS last turned (fm1_ms; 0 never) */
+#if BOARD_SMK37
+    uint32_t fad_t;                             /* a fader or FADER BANK last moved (fm1_ms; 0 never): their card */
+#endif
     const mv_ui_t *u;                           /* the panel being drawn: the live one, or a tile's copy */
     uint32_t hot;                               /* its column in hand (0..3), 0xFF none */
     char la[40], lb[40];                        /* a screen's text lines for its panel (SAVE, CLIP, overlay ..) */
@@ -28,6 +31,10 @@ static struct {
 
 void mv_kui_full(void) { KU.full = 1; }
 void mv_kui_prog_turned(void) { KU.prog_t = fm1_ms ? fm1_ms : 1u; }
+#if BOARD_SMK37
+static void mv_kui_fader_moved(void) { KU.fad_t = fm1_ms ? fm1_ms : 1u; }
+static int fad_card(void) { return KU.fad_t && fm1_ms - KU.fad_t < 1500u; }
+#endif
 #if MV_DEBUG
 void mv_kui_debug(const mv_debug_t *d) { KU.dbg = *d; KU.dbg_n++; }
 #endif
@@ -158,6 +165,14 @@ static void kui_knob(uint32_t p, const char *lab, int hot, kit_knob_t *k)
     if (p == P_NONE || p == P_DEBUG) { k->w = KIT_W_NONE; k->lab = ""; k->val[0] = 0; return; }
     k->lab = lab ? lab : col_label(&eng, p);
     col_value(&eng, p, set.ch, k->val, &mode, &f);
+#if BOARD_SMK37
+    if (p >= P_FD && p < P_FD + 4u) {           /* FADERS: where the parameter is in the list (left end: nothing) */
+        int32_t top = 0;
+        while (fd_nth(top) != P_NONE) top++;
+        k->w = KIT_W_VALUE; k->v = kit_ang(fd_index(mv_ui_fd_param(KU.u, p - P_FD)), -1, top - 1);
+        return;
+    }
+#endif
     if (mode == BAR_UP) { k->w = KIT_W_VALUE; k->v = (int16_t)(clampi(f, 0, 1000) * 3840 / 1000); }
     else if (mode == BAR_MID) { k->w = KIT_W_CENTRE; k->c = 1920; k->v = (int16_t)(1920 + clampi(f, -1000, 1000) * 1920 / 1000); }
     else if ((n = kui_choice(p, &idx)) != 0u) {
@@ -964,6 +979,49 @@ static void g_list(void)
     }
 }
 
+#if BOARD_SMK37
+/* the faders of the bank shown (the FADERS page, and a card for 1.5 s after a fader or FADER BANK moves): a row a
+ * fader, its parameter, the value as a bar, and where the fader is (WARN) while it has not picked the value up */
+static int fad_has(uint32_t f, uint32_t p)     /* the fader has the value, or sits on it (picked up when moved) */
+{
+    const uint32_t v = mv_ui_get127(&eng, p), d = v > fdr.pos[f] ? v - fdr.pos[f] : fdr.pos[f] - v;
+    return ((fdr.picked >> f & 1u) && v == fdr.set[f]) || d <= MV_FD_NEAR;
+}
+static void g_fader(void)
+{
+    char s[28], v[8];
+    uint32_t f, m;
+    int32_t fl;
+    txt(PX0 + 2, PY0 - 4, &FONT_LAB, "FADER BANK", KT.dim);
+    txt_fit(PX0 + PW - 2, PY0 - 4, 100, &FONT_LAB, MV_FD_NAME[ui.fbank % MV_FD_NB], KT.theme, 2);
+    for (f = 0; f < 4u; f++) {
+        const uint32_t p = mv_ui_fd_param(&ui, f);
+        const int32_t y = PY0 + 12 + (int32_t)f * 19, x0 = PX0 + 128, w = 56;
+        s[0] = (char)('1' + f); s[1] = 0;
+        txt(PX0 + 2, y, &FONT_LAB, s, KT.dim);
+        mv_ui_fd_name(&eng, p, s, sizeof s);
+        txt_fit(PX0 + 14, y, 112, &FONT_LAB, s, p == P_NONE ? KT.dim : KT.text, 0);
+        if (p == P_NONE) continue;
+        rrect(x0, y + 2, w, 8, 3, KT.raised);
+        fl = (int32_t)mv_ui_get127(&eng, p) * w / 127;
+        if (fl > 0) rrect(x0, y + 2, fl, 8, 3, KT.theme);
+        if (fdr.pos[f] != 0xFFu && !fad_has(f, p)) fill(x0 + (int32_t)fdr.pos[f] * (w - 2) / 127, y, 2, 12, KT.warn);
+        col_value(&eng, p, set.ch, v, &m, &fl);
+        txt_fit(PX0 + PW - 2, y, PW - (x0 - PX0) - w - 6, &FONT_LAB, v, KT.text, 2);
+    }
+}
+static uint32_t fad_key(void)
+{
+    uint32_t f, h = ui.fbank;
+    for (f = 0; f < 4u; f++) {
+        const uint32_t p = mv_ui_fd_param(&ui, f);
+        h = hsh(hsh(h, p), (uint32_t)fdr.pos[f] << 8 | (p == P_NONE ? 0u : mv_ui_get127(&eng, p)) << 1 |
+                           (uint32_t)(p != P_NONE && fad_has(f, p)));
+    }
+    return h;
+}
+#endif
+
 static void g_bank(void)
 {
     static const char *const L[5] = {"This firmware has a new factory", "bank. The programs saved are",
@@ -1088,9 +1146,13 @@ static void kui_render(uint32_t kind)
 #if MV_XFER
     case G_XFER: g_xfer(); break;
 #endif
+#if BOARD_SMK37
+    case G_FADER: g_fader(); break;
+#endif
     default: break;
     }
-    if (kind != G_OVL && kind != G_LIST && kind != G_BANK && kind != G_XFER && kind != G_HOME && tempo_hot()) {
+    if (kind != G_OVL && kind != G_LIST && kind != G_BANK && kind != G_XFER && kind != G_HOME && kind != G_FADER &&
+        tempo_hot()) {
         /* SELECT: TEMPO (on HOME the footer's BPM lights instead: the readout would cover the name) */
         char v[8];
         ku(v, eng.tempo);
@@ -1134,6 +1196,9 @@ static uint32_t page_kind(const ui_page_t *pg)
     case P_SQLEN: return G_SEQ;
     case P_CL: return G_CLIP;
     case P_SV: return G_SAVE;
+#if BOARD_SMK37
+    case P_FD: return G_FADER;
+#endif
     default: break;
     }
     if (p >= P_RV && p < P_RV + MV_RV_N) return G_REVERB;
@@ -1247,8 +1312,14 @@ static void kui_page(const mv_ui_t *u, int live)
     for (k = 0; k < 4u; k++) { kui_knob(pg->p[k], 0, hot_of(u, k), &kn); kit_cell(k, &kn); }
     if (live && u->ovl) kind = G_OVL;
     else if (live && KU.prog_t && fm1_ms - KU.prog_t < 2000u) kind = G_LIST;
+#if BOARD_SMK37
+    else if (live && fad_card()) kind = G_FADER;
+#endif
     kui_lines(pg);
     key = hsh(hstr(hstr(state_key(), KU.la), KU.lb), live ? ui.cur : 0u);
+#if BOARD_SMK37
+    if (kind == G_FADER) key = hsh(key, fad_key() ^ (uint32_t)fad_card() << 31);
+#endif
     if (kind == G_LFO1 || kind == G_LFO2) { key = hsh(key, fm1_ms / 80u); ms = 80u; }   /* the dot runs */
 #if MV_DEBUG
     if (kind == G_DEBUG) key = hsh(key, KU.dbg_n);
@@ -1281,8 +1352,14 @@ static void kui_home(void)
     for (k = 0; k < 4u; k++) { kui_knob(pg->p[k], HOME_LABEL[k], hot_of(&ui, k), &kn); kit_cell(k, &kn); }
     if (ui.ovl) kind = G_OVL;
     else if (KU.prog_t && fm1_ms - KU.prog_t < 2000u) kind = G_LIST;
+#if BOARD_SMK37
+    else if (fad_card()) kind = G_FADER;
+#endif
     kui_lines(pg);
     key = hsh(hstr(hstr(state_key(), KU.la), KU.lb), ui.cur << 8 | KU.edited | (uint32_t)set.oct << 16);
+#if BOARD_SMK37
+    if (kind == G_FADER) key = hsh(key, fad_key());
+#endif
     if (kind == G_HOME && !quiet()) {           /* sounding: the scope, 12 times a second */
         kui_scope_take(PY0 + 32 + (PY1 + 6 - (PY0 + 32)) / 2, 22);
         key = hsh(key, fm1_ms / 80u);

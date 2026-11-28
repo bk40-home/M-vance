@@ -56,6 +56,9 @@
 #include "mv_prog.h"
 #include "mv_clip.h"
 #include "mv_build.h"                           /* MV_UI_KIT: the screen kit's settings below */
+#if BOARD_SMK37
+#include "mv_fader.h"                           /* the SMK-37's faders: banks, pickup (Kris 28 Nov, #6) */
+#endif
 
 typedef struct {
     uint8_t page;                               /* 0 = HOME, else an index into the page table */
@@ -108,6 +111,11 @@ typedef struct {
                                                    and COLOUR (0 THEME, 1 BY TYPE: the name's category). Kept in flash:
                                                    the caller loads them and saves them on MV_UI_SETTING */
 #endif
+#if BOARD_SMK37
+    uint8_t fbank;                              /* FADERS (Kris 28 Nov, #6): the bank FADER BANK shows (0..MV_FD_NB-1) .. */
+    uint8_t fad[MV_FD_NB * 4u];                 /* .. and what each fader of each bank edits (mv_fader.h's code; 0 the
+                                                   bank's default). Kept in flash as KEYS' are */
+#endif
 } mv_ui_t;
 /* the MIDI page's settings, one byte (fm1-port/mvance-midi-daw-proposal-2026-11-07.md, 1a 2a 3a 6a). 0 is today's
  * behaviour, so a settings record from before (0 in its spare) changes nothing:
@@ -157,6 +165,16 @@ void mv_ui_set_clips(mv_ui_t *u, const mv_clip_t *c);   /* the clips' directory 
 void mv_ui_overlay_draw(mv_ui_t *u, const mv_engine_t *e);   /* the overlay shown: drawn when it changed */
 /* the track REC acts on (MV_PART_*): UPPER, or LOWER when PANEL says LOWER in a layered program */
 uint32_t mv_ui_track(const mv_ui_t *u, const mv_engine_t *e);
+#if BOARD_SMK37
+/* ---- the faders (SMK-37, Kris 28 Nov, #6; mv_fader.h). A fader edits a parameter as a knob does (the part PANEL
+ * says, the CC out, the sequencer's automation), set to a position 0..127 across the parameter's own range */
+uint32_t mv_ui_fd_param(const mv_ui_t *u, uint32_t f);   /* what fader f of the bank shown edits (0xFFFF: nothing) */
+uint32_t mv_ui_get127(const mv_engine_t *e, uint32_t p);   /* that parameter's value now, as a position 0..127 */
+/* set it to position v; returns MV_UI_SETTING when a setting kept in flash moved (REVERB) */
+uint32_t mv_ui_set127(mv_ui_t *u, mv_engine_t *e, uint32_t p, uint32_t v, uint8_t *midi_ch, uint32_t out_ch);
+void mv_ui_fd_name(const mv_engine_t *e, uint32_t p, char *s, uint32_t n);   /* "FILTER ENV ATTACK" ("-": nothing) */
+int mv_ui_fd_code_ok(uint32_t c);               /* 1: c is a fader code mv_ui can edit (a loaded setting's check) */
+#endif
 
 #if defined(DINGHY_WEBSIM)
 /* ---- the simulator only (sim/mv_tiles.c; Kris 13 Nov, fm1-port/mvance-all-pages-editor-proposal-2026-11-13.md

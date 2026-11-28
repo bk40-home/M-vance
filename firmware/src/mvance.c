@@ -209,12 +209,26 @@ static mv_roll_t roll __attribute__((section(".pool")));   /* what it shows (mai
 #define SPARE 14u
 static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4], seq[MV_SQ_N], seqf, midi,
                 theme, colour, spare[SPARE - 8u - MV_SQ_N];
-                uint8_t touch; int8_t vcurve, psens; uint8_t pvelo, spare2[4]; } set;
+                uint8_t touch; int8_t vcurve, psens; uint8_t pvelo, spare2[4];
+#if BOARD_SMK37
+                uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
+#endif
+              } set;
 /* touch .. pvelo (Kris 22 Nov): GLO > KEYS. TOUCH 1 ON (velocity and pressure from the keys: fm1-kit fk_touch), CURVE
  * and SENS -5..+5, PATCH VELO 1 ON (the patches' JP VELOCITY offsets: eng.pvelo). The spares were all taken, so the
  * record grew: one from before loads by its old size (KEYS_OLD), with all four 0: OFF, 0, 0, OFF. spare2: 4 for the
  * next ones (take one, keep the size) */
 #define KEYS_OLD __builtin_offsetof(__typeof__(set), touch)
+#if BOARD_SMK37
+/* fbank, fad (Kris 28 Nov, #6, the SMK-37 only): FADER BANK's bank and what each fader of each bank edits (mv_fader.h:
+ * 0 the bank's default). The record grew again: one from before loads by its old size (FADERS_OLD), with the faders
+ * all 0: bank PERF, every fader its default. spare3: 3 for the next ones */
+#define FADERS_OLD __builtin_offsetof(__typeof__(set), fbank)
+#define SET_LOAD_OLD() (settings_load(&set, FADERS_OLD) && settings_load(&set, KEYS_OLD))
+static mv_fader_t fdr;                          /* the faders' pickup (main loop only) */
+#else
+#define SET_LOAD_OLD() settings_load(&set, KEYS_OLD)
+#endif
 /* midi: one more spare (Kris 7 Nov, DAW use, 6a): the MIDI page's MV_MIDI_* bits (mv_ui.h). A record from before has 0
  * there: LOCAL ON, CLOCK AUTO, CLK OUT OFF, which is how it behaved.
  * LOCAL is never kept (Kris 8 Nov): every power-up starts LOCAL ON, so a keyboard left silent after a DAW session is
@@ -594,6 +608,39 @@ static void app_idle(void)
 #include "mv_kui.c"                            /* M-vance's screens on the kit (they read the state above) */
 #endif
 
+#if BOARD_SMK37
+/* ---- the SMK-37's faders (Kris 28 Nov, M-vance #6; mv_fader.h): FADER BANK steps the bank (every fader lets go);
+ * a fader moved edits its parameter as a knob would, once it has picked the value up. Their card shows 1.5 s
+ * (mv_kui.c). pressed: the buttons pressed this pass. Returns MV_UI_SETTING when a kept setting moved */
+static uint32_t faders_poll(uint32_t pressed, uint32_t out_ch)
+{
+    uint32_t f, r = 0;
+    if (pressed >> BTN_FADER_BANK & 1u) {
+        ui.fbank = (uint8_t)((ui.fbank + 1u) % MV_FD_NB);
+        mv_fader_drop(&fdr);
+#if MV_UI_KIT
+        mv_kui_fader_moved();
+#endif
+        r |= MV_UI_SETTING;
+    }
+    for (f = 0; f < 4u; f++) {
+        const uint32_t pos = fm1_in.fader[f], first = fdr.pos[f] == 0xFFu, p = mv_ui_fd_param(&ui, f);
+        if (pos == fdr.pos[f]) continue;
+        if (p == 0xFFFFu) { fdr.pos[f] = (uint8_t)pos; continue; }   /* (assigned to nothing) */
+        if (mv_fader_step(&fdr, f, pos, mv_ui_get127(&eng, p))) {
+            r |= mv_ui_set127(&ui, &eng, p, pos, &set.ch, out_ch);
+            mv_fader_did(&fdr, f, mv_ui_get127(&eng, p));
+        }
+#if MV_UI_KIT
+        if (!first) mv_kui_fader_moved();       /* (the first reading at power-up: no card) */
+#else
+        (void)first;
+#endif
+    }
+    return r;
+}
+#endif
+
 /* ---- the fm1-dock module (dock/, DINGHY_DOCK; Kris 12 Nov): the host runs its own main loop and calls the app once
  * a pass (draw()), so app_main is entered again and again: its state (MV_KEEP) is static, its start-up runs once,
  * and its loop body is one pass (a `continue` still ends the pass, as before). The standalone build is unchanged:
@@ -638,7 +685,7 @@ static void app_main(void)
 #endif
     mv_engine_init(&eng);                       /* (before the ISR renders a note: nothing is queued yet) */
     {
-        int bad = (settings_load(&set, sizeof set) && settings_load(&set, KEYS_OLD)) || (int8_t)set.oct < -2 ||
+        int bad = (settings_load(&set, sizeof set) && SET_LOAD_OLD()) || (int8_t)set.oct < -2 ||
                   (int8_t)set.oct > 2 || set.ch > 16u;   /* (a record from before KEYS: its own size, KEYS all 0) */
         if (bad) set.oct = 0, set.ch = 0;
         if (bad || set.touch > 1u || set.vcurve < -5 || set.vcurve > 5 || set.psens < -5 || set.psens > 5 || set.pvelo > 1u)
@@ -646,6 +693,12 @@ static void app_main(void)
         fk_touch_set(set.vcurve, set.psens);
         fk_touch_enable(set.touch);
         eng.pvelo = set.pvelo;
+#if BOARD_SMK37
+        if (bad || set.fbank >= MV_FD_NB) set.fbank = 0;   /* FADERS: bank PERF, and a fader that edits nothing
+                                                   known back to its default */
+        for (k = 0; k < MV_FD_NB * 4u; k++) if (bad || !mv_ui_fd_code_ok(set.fad[k])) set.fad[k] = 0;
+        mv_fader_init(&fdr);
+#endif
         for (k = 0; k < MV_RV_N; k++) {         /* the reverb's settings to the engine: defaults (off) when the load
                                                    failed, each held in range */
             if (bad || set.rv[k] > (k == MV_RV_FREEZE ? 1u : 127u)) set.rv[k] = 0;
@@ -692,6 +745,10 @@ static void app_main(void)
     mv_ui_init(&ui, &prog);
     ui.midi = set.midi;                         /* the MIDI page's settings (loaded above) */
     ui.touch = set.touch; ui.vcurve = set.vcurve; ui.psens = set.psens; ui.pvelo = set.pvelo;   /* KEYS (above) */
+#if BOARD_SMK37
+    ui.fbank = set.fbank;                       /* FADERS (above) */
+    for (k = 0; k < MV_FD_NB * 4u; k++) ui.fad[k] = set.fad[k];
+#endif
     fk_ble_enable(!(ui.midi & MV_MIDI_BTOFF));  /* BLUETOOTH ON (a record from before: ON): the radio calibrates (~0.5 s;
                                                    the first second silent) and advertises */
 #if MV_SEQ
@@ -828,6 +885,9 @@ pass:
         ui.clk_ext = clk_bpm != 0u;             /* SELECT: TEMPO unless a MIDI clock sets the tempo (mv_ui_input) */
         if (!bank_ask) {
             uint32_t r = mv_ui_input(&ui, &eng, b, rel, &set.ch, out_ch) | (r_oct & MV_UI_PAGE);   /* the panel */
+#if BOARD_SMK37
+            r |= faders_poll(b, out_ch);       /* the faders and FADER BANK (#6) */
+#endif
             if (r & MV_UI_PROG) r_prog = 1;     /* (done below, with the programs) */
 #if MV_SEQ
             if (r & MV_UI_CLIP) { clip_req = ui.cl_act; ui.cl_act = 0; }   /* (done below) */
@@ -847,6 +907,10 @@ pass:
                 set.touch = ui.touch; set.vcurve = ui.vcurve; set.psens = ui.psens; set.pvelo = ui.pvelo;
                 fk_touch_set(set.vcurve, set.psens);
                 eng.pvelo = set.pvelo;
+#if BOARD_SMK37
+                set.fbank = ui.fbank;           /* FADERS */
+                for (k = 0; k < MV_FD_NB * 4u; k++) set.fad[k] = ui.fad[k];
+#endif
                 dirty = 1; t_change = fm1_ms;
             }
 #if defined(DINGHY_WEBSIM)

@@ -44,10 +44,21 @@ Back to the stock firmware: M-Vave's updater with the unit's factory package, or
 | keys | 27, no velocity | 37 with velocity; the middle 27 are `fm1_in.notes` |
 | knobs | 7 encoders, MASTER pot | 8 encoders; K1 is the MASTER |
 | LEDs | buttons and keys | buttons; the 16 pads in colour |
-| MIDI IN | USB and TRS | USB (its UART pin is a key-matrix row) |
+| MIDI IN | USB and TRS | USB (its UART pin is a key-matrix row); Bluetooth MIDI on both |
+| faders | - | 4, in 5 banks (below) |
 | store | settings 0xFC000, blobs 0xF4000, slots 0x97000 | settings 0x9D000, blobs 0x9E000, slots 0xC2000, owner tag 0xAF000 |
 | update loader | draws its screen | dark |
 | app slot | 0x8DFBC | 0x97400 |
+
+**The faders** (JT-80x0, issue #6). FADER BANK steps the banks: PERF (CUTOFF, RESO, AMP ATTACK, AMP RELEASE), F-ENV
+and A-ENV (A, D, S, R), MIX (OSC BALANCE, X-MOD, OSC 1 CTRL 1, OSC 2 CTRL 1) and FX (MULTI-FX LEVEL, DELAY LEVEL,
+DELAY FEEDBACK, REVERB LEVEL). A fader edits its parameter as a knob does (the part PANEL says, its CC out, the
+sequencer's automation), once it has **picked the value up**: it does nothing until it reaches the value or passes it,
+so a bank or program change never makes the sound jump. A knob or MIDI moving the parameter lets it go again. Moving a
+fader or pressing FADER BANK shows the bank for 1.5 s, with each fader's position (a WARN tick) while it has not picked
+up. **GLO > FADERS** reassigns them: KNOB 1..4 step fader 1..4 of the bank shown through every parameter on the pages,
+in page order (left of the first: nothing). The banks are kept in the settings; a record from before them loads with
+the defaults. Host test: `BOARD=smk37 tests/run_host.sh tests/scripts/faders.txt`.
 
 **The store's owner.** The ports share the SMK-37's store under the kit's convention: a tag at 0xAF000
 ("SMK37DATA" + the family) says whose data it is. Dinghy's family is `DINGHY` (`DATA_FAMILY` in tools/build.py; give

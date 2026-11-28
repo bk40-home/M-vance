@@ -1,0 +1,44 @@
+# SMK-37 faders (Kris 28 Nov, M-vance #6): BOARD=smk37 tests/run_host.sh tests/scripts/faders.txt
+# Bank PERF: fader 1 CUTOFF (the program's 24), 2 RESO, 3 AMP ATTACK, 4 AMP RELEASE. Pickup: a fader acts once it
+# reaches the value; a knob moving the value lets it go. FADER BANK = btn 1, GLO = btn 10, KNOB1 = enc 4.
+200 keys 0x80
+300 fader 0 10
+400 shot
+500 fader 0 20
+600 fader 0 40
+700 shot
+800 fader 0 100
+1000 shot
+1100 enc 4 -10
+1200 fader 0 101
+1300 shot
+1400 fader 0 80
+1500 shot
+1600 keys 0
+1700 btn 1
+1800 shot
+1900 fader 3 64
+2000 shot
+2100 btn 1
+2200 btn 1
+2300 btn 1
+2400 shot
+2500 fader 3 100
+2600 shot
+3000 btn 10
+3050 btn 10
+3100 btn 10
+3150 btn 10
+3200 btn 10
+3250 btn 10
+3300 btn 10
+3350 btn 10
+3400 btn 10
+3500 shot
+3600 enc 4 1
+3700 shot
+3800 enc 7 -100
+3900 shot
+4000 btn 1
+4100 shot
+5000 end

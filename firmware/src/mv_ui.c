@@ -41,6 +41,10 @@
 #define P_THEME 0x1B0u                          /* GLOBAL 2/2 (the screen kit): THEME, COLOUR (the panel's, kept in flash) */
 #define P_COLOUR 0x1B1u
 #endif
+#if BOARD_SMK37
+#define P_FD 0x1C0u                             /* FADERS (the SMK-37, Kris 28 Nov, #6): P_FD + fader, what fader 1..4
+                                                   of the bank shown edits (mv_ui_t.fad; mv_fader.h) */
+#endif
 #define TEMPO_MIN 40
 #define TEMPO_MAX 240
 #define IS_PATCH(p) ((p) < 0x100u)
@@ -90,6 +94,10 @@ static const ui_page_t PAGES[] = {
                                                    BLUETOOTH (19 Nov) */
     {"KEYS", BTN_GLO, 0, 1, {P_TOUCH, P_VCURVE, P_PSENS, P_PVELO}},   /* velocity and pressure from the keys, the
                                                    patches' VELOCITY offsets (Kris 22 Nov) */
+#if BOARD_SMK37
+    {"FADERS", BTN_GLO, 0, 1, {P_FD + 0, P_FD + 1, P_FD + 2, P_FD + 3}},   /* the faders of the bank shown (FADER BANK
+                                                   steps it): a knob a fader, through the pages' parameters (#6) */
+#endif
 #if MV_DEBUG
     {"DEBUG", BTN_GLO, 0, 1, {P_DEBUG, P_NONE, P_NONE, P_NONE}},   /* the meter and the status (Kris 3 Nov): the knobs
                                                                    do nothing here */
@@ -110,6 +118,44 @@ static const char *const HOME_LABEL[4] = {"CUTOFF", "RESO", "DELAY", "REVERB"};
 
 /* the one panel (mv_ui_init): col_value reads the SAVE page's state from it */
 static const mv_ui_t *ui_self;
+
+#if BOARD_SMK37
+/* ---- the faders' parameters (#6): any patch byte or reverb setting on the pages (not the name, not HOME's
+ * copies), in page order, each once. The list is walked, not kept (a knob turn on FADERS: about 120 entries) */
+static int fd_ok(uint32_t p) { return (IS_PATCH(p) && p >= 16u) || (p >= P_RV && p < P_RV + MV_RV_N); }
+static uint32_t fd_nth(int32_t i)               /* the i-th one (0-based), P_NONE past the end */
+{
+    uint32_t j, c, jj, cc;
+    int32_t n = 0;
+    for (j = 1; j < NPAGES; j++)
+        for (c = 0; c < 4u; c++) {
+            const uint32_t p = PAGES[j].p[c];
+            int seen = 0;
+            if (!fd_ok(p)) continue;
+            for (jj = 1; jj <= j && !seen; jj++)
+                for (cc = 0; cc < (jj == j ? c : 4u); cc++) if (PAGES[jj].p[cc] == p) { seen = 1; break; }
+            if (seen) continue;
+            if (n++ == i) return p;
+        }
+    return P_NONE;
+}
+static int32_t fd_index(uint32_t p)             /* p's place in the list (-1: nothing, or not in it) */
+{
+    int32_t i;
+    uint32_t q;
+    if (!fd_ok(p)) return -1;
+    for (i = 0; (q = fd_nth(i)) != P_NONE; i++) if (q == p) return i;
+    return -1;
+}
+static uint32_t fd_p_of(uint32_t c)             /* a stored code as a P_ value */
+{
+    if (c >= MV_FD_RV && c < MV_FD_RV + MV_RV_N) return P_RV + (c - MV_FD_RV);
+    return c >= 16u && c < MV_FD_RV ? c : P_NONE;
+}
+static uint32_t fd_code_of(uint32_t p) { return p >= P_RV && p < P_RV + MV_RV_N ? MV_FD_RV + (p - P_RV) : p == P_NONE ? MV_FD_EMPTY : p; }
+int mv_ui_fd_code_ok(uint32_t c) { return c == 0u || c == MV_FD_EMPTY || fd_index(fd_p_of(c)) >= 0; }
+uint32_t mv_ui_fd_param(const mv_ui_t *u, uint32_t f) { return fd_p_of(mv_fd_code(u->fad, u->fbank, f)); }
+#endif
 static uint32_t page_of(uint32_t b);
 
 /* the part a patch byte is edited in (PANEL, Kris 3 Nov): LOWER only when the panel says so and the program is
@@ -221,6 +267,12 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_CL + 1: return "CURSOR";
     case P_CL + 2: return "CHAR";
     case P_CL + 3: return "MODE";
+#if BOARD_SMK37
+    case P_FD + 0: return "FADER 1";
+    case P_FD + 1: return "FADER 2";
+    case P_FD + 2: return "FADER 3";
+    case P_FD + 3: return "FADER 4";
+#endif
 #if MV_UI_KIT
     case P_THEME: return "THEME";
     case P_COLOUR: return "COLOUR";
@@ -374,6 +426,14 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         return;
     }
     if (p == P_PANEL) { copy7(s, choice_name(p, ui_self ? ui_self->panel : 0u)); return; }
+#if BOARD_SMK37
+    if (p >= P_FD && p < P_FD + 4u) {           /* FADERS: the parameter's label ("-": nothing) */
+        const uint32_t q = ui_self ? mv_ui_fd_param(ui_self, p - P_FD) : P_NONE;
+        copy7(s, q == P_NONE ? "-" : q >= P_RV && q < P_RV + MV_RV_N ? (q == P_RV + MV_RV_LEVEL ? "REVERB" : col_label(e, q))
+                                                                    : col_label(e, q));
+        return;
+    }
+#endif
     if (p == P_BT && ui_self && !(ui_self->midi & MV_MIDI_BTOFF) && fk_ble_state() == FK_BLE_LINKED) {
         copy7(s, "LINKED");                     /* (ON, and a computer connected with MIDI on) */
         return;
@@ -544,11 +604,31 @@ static uint32_t part_out_ch(const mv_engine_t *e, uint32_t part, uint32_t out_ch
 
 /* a column's value moved by step (detents, signed): clamp, store, send the CC (decision 5). Returns
  * MV_UI_SETTING for the MIDI channel */
+static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uint8_t *midi_ch, uint32_t out_ch);
 static uint32_t edit(mv_ui_t *u, mv_engine_t *e, uint32_t col, int32_t step, uint8_t *midi_ch, uint32_t out_ch)
 {
     uint32_t p = PAGES[u->page].p[col];
     if (p == P_NONE || p == P_DEBUG) return 0;   /* (DEBUG: nothing to edit) */
     u->last = (uint8_t)col; u->t_touch = fm1_ms; u->learned = 0;   /* (a touch of SPLIT: its key learn again) */
+    return edit_p(u, e, p, step, midi_ch, out_ch);
+}
+/* parameter p moved by step: what a knob does (edit), and a fader (mv_ui_set127), which leaves the column alone */
+static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uint8_t *midi_ch, uint32_t out_ch)
+{
+#if BOARD_SMK37
+    if (p >= P_FD && p < P_FD + 4u) {           /* FADERS: fader p - P_FD of the bank shown, through the list
+                                                   (left of the first: nothing); kept in flash */
+        const uint32_t f = p - P_FD, was = mv_fd_code(u->fad, u->fbank, f);
+        int32_t i = fd_index(fd_p_of(was)), top = 0;
+        uint32_t now;
+        while (fd_nth(top) != P_NONE) top++;    /* the list's length */
+        i = mv_clamp(i + step, -1, top - 1);
+        now = i < 0 ? MV_FD_EMPTY : fd_code_of(fd_nth(i));
+        if (now == was) return 0;
+        u->fad[(u->fbank % MV_FD_NB) * 4u + f] = (uint8_t)now;
+        return MV_UI_SETTING;
+    }
+#endif
     if (p == P_MIDICH) {
         uint8_t c = (uint8_t)mv_clamp((int32_t)*midi_ch + step, 0, 16);
         if (c == *midi_ch) return 0;
@@ -702,6 +782,57 @@ static uint32_t edit(mv_ui_t *u, mv_engine_t *e, uint32_t col, int32_t step, uin
     }
     return 0;
 }
+
+#if BOARD_SMK37
+/* ---- the faders (mv_ui.h) */
+static int32_t fd_lo(uint32_t p) { return IS_PATCH(p) ? MV_PARAMS[MV_PARAM_AT[p]].min : 0; }
+static int32_t fd_hi(uint32_t p)
+{
+    return IS_PATCH(p) ? MV_PARAMS[MV_PARAM_AT[p]].max : p == P_RV + MV_RV_FREEZE ? 1 : 127;
+}
+static int32_t fd_now(const mv_engine_t *e, uint32_t p)   /* the parameter's own value (the part PANEL says) */
+{
+    int both;
+    if (IS_PATCH(p))
+        return mv_param_get(ui_part(e, p, &both) == MV_PART_LO ? &e->lower : &e->patch, MV_PARAM_AT[p]);
+    return p >= P_RV && p < P_RV + MV_RV_N ? e->rvb[p - P_RV] : 0;
+}
+uint32_t mv_ui_get127(const mv_engine_t *e, uint32_t p)
+{
+    const int32_t lo = fd_lo(p), span = fd_hi(p) - lo;
+    if (!fd_ok(p) || span <= 0) return 0;
+    return (uint32_t)(((fd_now(e, p) - lo) * 127 + span / 2) / span);
+}
+uint32_t mv_ui_set127(mv_ui_t *u, mv_engine_t *e, uint32_t p, uint32_t v, uint8_t *midi_ch, uint32_t out_ch)
+{
+    const int32_t lo = fd_lo(p), span = fd_hi(p) - lo;
+    int32_t to;
+    if (!fd_ok(p) || span <= 0) return 0;
+    to = lo + ((int32_t)(v > 127u ? 127u : v) * span + 63) / 127;
+    return to != fd_now(e, p) ? edit_p(u, e, p, to - fd_now(e, p), midi_ch, out_ch) : 0u;
+}
+void mv_ui_fd_name(const mv_engine_t *e, uint32_t p, char *s, uint32_t n)
+{
+    uint32_t j, c, k = 0;
+    const char *a = "", *b;
+    if (!n) return;
+    if (!fd_ok(p)) { s[0] = n > 1u ? '-' : 0; if (n > 1u) s[1] = 0; return; }
+    static const char *const LONG[6] = {"FILTER ENV", "AMP ENV", "PITCH ENV", "OSC COMMON", "MULTI-FX", "PLAY MODE"};
+    static const char *const SHORT[6] = {"F.ENV", "A.ENV", "P.ENV", "OSC", "M-FX", "PLAY"};
+    for (j = 1; j < NPAGES && !*a; j++)
+        for (c = 0; c < 4u; c++) if (PAGES[j].p[c] == p) { a = PAGES[j].title; break; }
+    for (j = 0; j < 6u; j++) {                  /* (a row of the faders' card: the section short) */
+        const char *x = LONG[j], *y = a;
+        while (*x && *x == *y) x++, y++;
+        if (!*x && !*y) { a = SHORT[j]; break; }
+    }
+    b = col_label(e, p);
+    while (*a && k + 1u < n) s[k++] = *a++;
+    if (k + 1u < n) s[k++] = ' ';
+    while (*b && k + 1u < n) s[k++] = *b++;
+    s[k] = 0;
+}
+#endif
 
 /* the next page with button b after the one shown (looping), or b's first page when another section is shown */
 static uint32_t next_page(uint32_t page, uint32_t b)
