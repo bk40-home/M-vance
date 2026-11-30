@@ -26,6 +26,7 @@ cc $CF -DMV_RATE_RT -o "$OUT/mv_rate_test" tests/mv_rate_test.c -lm
 "$OUT/mv_rate_test"
 OUT="$OUT" python3 tests/sustain_test.py       # the sustain pedal, CC 64 (fk_sustain, Kris 25 Nov), through the app
 python3 tests/xfer_test.py                     # the program transfer (mv_xfer.h) on the host build
+python3 tests/panel_lower_test.py              # SINGLE + PANEL SELECT LOWER imports swapped (Kris 28 Nov)
 python3 tests/seq_xfer_test.py                 # the tracks and clips over SysEx (mv_seqx.h, Kris 20 Nov) on the host build
 python3 tests/seq_auto_host_test.py            # the sequencer's automation: recorded, played, takeover, STOP (Kris 20 Nov)
 # the patch library page (docs/library.html, Kris 15 Nov): fm1-kit's model, and M-vance's adapter against the firmware's

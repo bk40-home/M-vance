@@ -97,9 +97,15 @@ function bankOf(msgs) {
   for (const [pp, c] of [...coms].sort((x, y) => x[0] - y[0])) {
     const up = pats.get("P" + (pp + 1) + "A");
     if (!up) continue;
-    const lo = pats.get("P" + (pp + 1) + "B") || up;
-    items.push({ kind: "P", no: pp + 1, com: c, up, lo, ext: exts.get(pp) || null,
-                 sync: syncs.get(pp) || [0, 0, 0, 0, 0, 0], name: nameOf(c), tick: false });
+    let lo = pats.get("P" + (pp + 1) + "B") || up, it_up = up, sy = syncs.get(pp) || [0, 0, 0, 0, 0, 0];
+    // (Kris 28 Nov) SINGLE with PANEL SELECT (0x12) LOWER: the JP plays the lower patch, M-vance's SINGLE the upper,
+    // so the two come in swapped, the parts' syncs with them (an import only: make_bank.py's P..A / P..B keep the file's)
+    if (!(c[0x10] >= 1 && c[0x10] <= 2) && c[0x12] === 1 && lo !== up) {
+      [it_up, lo] = [lo, up];
+      sy = [sy[1], sy[0], sy[3], sy[2], sy[5], sy[4]];
+    }
+    items.push({ kind: "P", no: pp + 1, com: c, up: it_up, lo, ext: exts.get(pp) || null,
+                 sync: sy, name: nameOf(c), tick: false });
   }
   for (let n = 1; n <= 128; n++) {
     const up = pats.get("U" + n);

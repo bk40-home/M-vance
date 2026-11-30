@@ -77,6 +77,21 @@ static int xf_apply(mv_patch_t *up, mv_patch_t *lo, uint8_t *pf, uint32_t area, 
     return 0;                                   /* (08, 10, 11 ..: the JP's parts we do not have) */
 }
 
+/* (Kris 28 Nov) a JP performance in SINGLE plays the part PANEL SELECT (common 0x12) names; M-vance's SINGLE plays
+ * its upper. A common holding 0x12 marks its target tgt (slot + 1, or MV_XF_TGT_TEMP) when it says SINGLE + LOWER,
+ * and clears the mark otherwise (a new performance); its patches then come in swapped. tgt 0: never (user patches) */
+static void xf_panel(mv_xfer_t *x, uint32_t tgt, uint32_t area, uint32_t off, const uint8_t *d, uint32_t len,
+                     const uint8_t *pf)
+{
+    if (!tgt || area != 0x00u || off > 0x12u || off + len <= 0x12u) return;
+    x->lo_up = (uint8_t)(pf[MV_PF_MODE] == MV_KEY_SINGLE && d[0x12u - off] == 1u ? tgt : 0u);
+}
+
+static uint32_t xf_area(const mv_xfer_t *x, uint32_t tgt, uint32_t area)   /* a patch's area, swapped when marked */
+{
+    return tgt && x->lo_up == tgt && area >= 0x40u && area <= 0x43u ? area ^ 0x02u : area;
+}
+
 uint32_t mv_xfer_ident(const uint8_t *body, uint32_t n, const char *ver, uint8_t *out, uint32_t cap)
 {
     uint32_t i, k = 0, v = 0;
@@ -125,7 +140,8 @@ uint32_t mv_xfer_rx(mv_xfer_t *x, mv_prog_t *g, mv_engine_t *e, const uint8_t *b
         mv_patch_t up = e->patch, lo = e->lower;
         uint8_t pf[MV_PROG_PERF];
         for (i = 0; i < MV_PROG_PERF; i++) pf[i] = e->perf[i];
-        if (!xf_apply(&up, &lo, pf, a[2], a[3], body + 9, len, body, n)) return MV_XF_BAD;
+        if (!xf_apply(&up, &lo, pf, xf_area(x, MV_XF_TGT_TEMP, a[2]), a[3], body + 9, len, body, n)) return MV_XF_BAD;
+        xf_panel(x, MV_XF_TGT_TEMP, a[2], a[3], body + 9, len, pf);
         e->patch = up; e->lower = lo;
         for (i = 0; i < MV_PROG_PERF; i++) e->perf[i] = pf[i];
         x->rx_n++;
@@ -134,12 +150,14 @@ uint32_t mv_xfer_rx(mv_xfer_t *x, mv_prog_t *g, mv_engine_t *e, const uint8_t *b
     if ((a[0] == A_PERF && a[1] < MV_NPROG) ||
         (a[0] == A_USER && a[1] == 0u && a[2] < 2u * MV_NPROG)) {   /* a slot (user patches 1..64: its upper) */
         uint32_t slot = a[0] == A_PERF ? a[1] : a[2] >> 1;
+        uint32_t tgt = a[0] == A_PERF ? slot + 1u : 0u;   /* (user patches: never swapped) */
         uint32_t area = a[0] == A_PERF ? a[2] : 0x40u | (a[2] & 1u);
         mv_patch_t up = *mv_prog_get(g, slot), lo = *mv_prog_lower(g, slot);
         uint8_t pf[MV_PROG_PERF];
         const uint8_t *q = mv_prog_perf(g, slot);
         for (i = 0; i < MV_PROG_PERF; i++) pf[i] = q[i];
-        if (!xf_apply(&up, &lo, pf, area, a[3], body + 9, len, body, n)) return MV_XF_BAD;
+        if (!xf_apply(&up, &lo, pf, xf_area(x, tgt, area), a[3], body + 9, len, body, n)) return MV_XF_BAD;
+        xf_panel(x, tgt, area, a[3], body + 9, len, pf);
         mv_prog_write(g, slot, &up, &lo, pf);
         x->rx_n++;
         x->last_slot = (uint8_t)slot;

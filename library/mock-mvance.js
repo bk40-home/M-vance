@@ -6,6 +6,7 @@
  *   RQ1 03 pp, size 00 nn    nn programs from slot pp, 4 DT1s each (common 20 bytes, upper, lower, the 16 own bytes)
  *   RQ1 01 00                what plays (the temporary area)
  *   DT1 03 pp aa / 01 00 aa  into slot pp / what plays: xf_apply's rules (the name 32..125; KEY MODE > SPLIT = SINGLE;
+ *                            SINGLE + PANEL SELECT LOWER: that performance's patches swapped, as xf_panel;
  *                            a patch through the parser's clamps; the own bytes refused whole when out of range)
  * A bad checksum or another maker's message: ignored. Holds the factory bank to start; nothing is kept after the page
  * closes. */
@@ -25,6 +26,13 @@
     const dump = (s, a3, a2) => [
       dt1([a3, a2, 0x00, 0x00], [...s.up.slice(0, 16), s.pf[0], s.pf[1], 0, s.pf[2]]),
       dt1([a3, a2, 0x40, 0x00], s.up), dt1([a3, a2, 0x42, 0x00], s.lo), dt1([a3, a2, 0x70, 0x00], s.pf)];
+    /* SINGLE with PANEL SELECT LOWER (Kris 28 Nov, mv_xfer.c xf_panel / xf_area): that performance's patches come in
+     * swapped. tgt: slot + 1, or 0x41 what plays */
+    let loUp = 0;
+    const route = (tgt, area) => loUp === tgt && area >= 0x40 && area <= 0x43 ? area ^ 0x02 : area;
+    function panel(tgt, s, area, off, d) {
+      if (area === 0x00 && off <= 0x12 && off + d.length > 0x12) loUp = s.pf[0] === 0 && d[0x12 - off] === 1 ? tgt : 0;
+    }
     /* one area's bytes into program s (xf_apply): true when taken */
     function apply(s, area, off, d) {
       if (area === 0x00) {
@@ -77,10 +85,10 @@
         const d = m.slice(10, m.length - 2);
         if (a3 === 0x01 && a2 === 0x00) {                                /* what plays */
           const t = copy(dev.temp);
-          if (apply(t, a1, a0, d)) { dev.temp = t; if (a1 === 0x70) dev.played.push(copy(t)); }
+          if (apply(t, route(0x41, a1), a0, d)) { panel(0x41, t, a1, a0, d); dev.temp = t; if (a1 === 0x70) dev.played.push(copy(t)); }
         } else if (a3 === 0x03 && a2 < 64) {                             /* a slot */
           const t = copy(slots[a2]);
-          if (apply(t, a1, a0, d)) { slots[a2] = t; dev.log.push("write " + a2 + " " + a1.toString(16)); }
+          if (apply(t, route(a2 + 1, a1), a0, d)) { panel(a2 + 1, t, a1, a0, d); slots[a2] = t; dev.log.push("write " + a2 + " " + a1.toString(16)); }
         }
       },
       listen(f) { listeners.add(f); return () => listeners.delete(f); },

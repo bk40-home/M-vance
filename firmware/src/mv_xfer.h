@@ -7,7 +7,9 @@
  *   01 00 aa xx   the TEMPORARY performance: what plays now (not saved: the program shows edited, SAVE keeps it)
  *   03 pp aa xx   PERFORMANCE pp (0..63) = program slot pp+1: written straight into the slot (flash when silent)
  *   02 bb pp xx   USER PATCH bb x 64 + pp/2: patches 1..64 = the UPPER patch of slots 1..64 (the rest ignored)
- *     aa  00        common: name 0..15, KEY MODE 0x10, SPLIT 0x11, BALANCE 0x13 (the JP-8080's)
+ *     aa  00        common: name 0..15, KEY MODE 0x10, SPLIT 0x11, BALANCE 0x13 (the JP-8080's); PANEL SELECT 0x12
+ *                   LOWER (1) with KEY MODE SINGLE (Kris 28 Nov): the JP plays the lower patch, M-vance's SINGLE
+ *                   the upper, so that performance's 42 / 43 that follow are taken as its upper, 40 / 41 its lower
  *         40 / 41   the upper patch (41: its bytes 128..247), 42 / 43 the lower patch
  *         70        M-vance's own: the 16 performance bytes (MV_PF_*: VOICES, CH LO / UP, ARP .. that the JP's
  *                   common has no place for). Not a JP-8080 area: a JP ignores it
@@ -41,7 +43,11 @@ typedef struct {
     uint8_t last_slot;                          /* the slot the last message wrote (0..63; 0xFF: none yet) */
     uint8_t dump_pp, dump_n, dump_k, dump_temp; /* a dump to send: performance dump_pp on, dump_n left, its message
                                                    dump_k (0 common, 1 upper, 2 lower, 3 own bytes); temp: what plays */
+    uint8_t lo_up;                              /* (Kris 28 Nov) the performance whose last common said SINGLE with
+                                                   PANEL SELECT LOWER: its patches come in swapped (1..64 slot + 1,
+                                                   MV_XF_TGT_TEMP what plays; 0 none) */
 } mv_xfer_t;
+#define MV_XF_TGT_TEMP 0x41u                    /* lo_up: the temporary performance */
 
 #define MV_XF_IDENT_LEN 15u                     /* the identity reply: F0 .. F7 */
 /* the Universal Device Inquiry (body: 7E dev 06 01) -> the identity reply in out (at least MV_XF_IDENT_LEN), its

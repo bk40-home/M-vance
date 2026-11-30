@@ -398,7 +398,7 @@ static int bank_ask;
  * lost, USB holds only one) */
 #if MV_XFER
 #define XFER_HOLD 1500u
-static mv_xfer_t xfer = {0, 0, 0xFF, 0, 0, 0, 0};
+static mv_xfer_t xfer = {0, 0, 0xFF, 0, 0, 0, 0, 0};
 static uint32_t xfer_t, xfer_slots;             /* xfer_slots: a slot (or a dump) is in this transfer: the screen */
 static int xfer_busy(void) { return xfer_t && fm1_ms - xfer_t < XFER_HOLD; }
 static void prog_to_engine(uint32_t n);
