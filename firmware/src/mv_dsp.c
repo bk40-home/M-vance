@@ -12,7 +12,8 @@
  * The only hardware this file touches. Not on a computer, in a browser, or as an fm1-dock module (the dock's host
  * firmware owns CPU1): those are one core */
 #include <stdint.h>                              /* uint32_t for the mv_core1_* accessors on every build path */
-#if !defined(DINGHY_HOST) && !defined(DINGHY_WEBSIM) && !defined(DINGHY_DOCK) && !defined(DINGHY_VIBE)
+#if !defined(DINGHY_HOST) && !defined(DINGHY_WEBSIM) && !defined(DINGHY_DOCK) && !defined(DINGHY_VIBE) && \
+    !defined(DINGHY_MELODEE)
 #include "fm1_time.h"
 #include "fm1_dual.h"
 #if MELODEE_DUAL_CORE

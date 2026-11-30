@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* M-vance oscillators: see mv_osc.h. Constants carry the JT float value they come from. */
 #include "mv_osc.h"
+#include "mv_build.h"                            /* MV_TRI_TABLE */
+#if MV_TRI_TABLE
 #include "mv_jvtri.h"                            /* the reduced JvTRI table (60 KB, flash) */
+#endif
 
 /* ---- polyBLEP for a jump of height 2 (from +1 to -1 or back), in Q15 of the unit residual.
  * d = phase since the jump (Q32, wrapping): within one frame after it, -(1 - d/inc)^2; within one frame before
@@ -57,6 +60,7 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
         if (k < SAW_KMIN_Q20) k = SAW_KMIN_Q20;
         beta = SAW_B0_Q16 - (int32_t)(((int64_t)SAW_BK_Q16 * k) >> 20);            /* Q16 */
         o->saw_c = (int32_t)(((int64_t)beta * SAW_SCALE_Q16) >> 16);               /* Q16 */
+#if MV_TRI_TABLE
     } else if (wave == MV_W_JVTRI) {
         /* SHAPE on the JT's axis: frame position k x 32 (Q16), then the two kept frames around it */
         int32_t pos = k * 2;                    /* Q20 x 32 >> 4 = Q16 on 0..32 */
@@ -70,6 +74,7 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
         o->tlog2 = MV_JVTRI_LOG2[lv];
         o->ta = MV_JVTRI + j * MV_JVTRI_SPF + MV_JVTRI_OFF[lv];
         o->tb = o->ta + MV_JVTRI_SPF;
+#endif
     } else {
         int32_t g = TRI_GMID_Q16 - (int32_t)(((int64_t)TRI_GK_Q16 * (k - 524288)) >> 20);
         uint32_t q, r, inv;

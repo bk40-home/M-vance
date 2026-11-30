@@ -35,15 +35,20 @@ enum { MODE_POLY, MODE_MONO, MODE_UNISON };     /* play modes (mv_ev_drain) */
 #define KEY_POS_Q16 ((int32_t)(((int64_t)MV_FLT_CODE_PER_OCT_Q16 * 256) / 384))
 #define KEY_NEG_Q16 ((int32_t)(((int64_t)MV_FLT_CODE_PER_OCT_Q16 * 256) / 768))
 
+#if MV_TRI_TABLE
+#define W_JVTRI MV_W_JVTRI
+#else
+#define W_JVTRI MV_W_TRIMOD                     /* (no JvTRI table: TRI-MOD stands in for TRIANGLE; mv_build.h MV_TRI_TABLE) */
+#endif
 /* OSC1 byte 30: SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK, SQR, SAW, TRIANGLE -> the waves ported so far
  * (SUPER SAW and FEEDBACK have their own renderers, mv_ssaw / mv_jfbk; their entries here are unused) */
-static const uint8_t OSC1_W[7] = {MV_W_SAW, MV_W_TRIMOD, MV_W_SAW, MV_W_SAW, MV_W_SQR, MV_W_SAW, MV_W_JVTRI};
+static const uint8_t OSC1_W[7] = {MV_W_SAW, MV_W_TRIMOD, MV_W_SAW, MV_W_SAW, MV_W_SQR, MV_W_SAW, W_JVTRI};
 /* which waves read CTRL2 as LFO1 -> CTRL1 depth (PWM, SHAPE, OFFSET): OSC1 TRI MOD / SQR / SAW / TRI, OSC2
  * SQR / SAW / TRI. The others: SUPER SAW MIX, NOISE RESO, FEEDBACK amount */
 static const uint8_t OSC1_C2LFO[7] = {0, 1, 0, 0, 1, 1, 1};
 static const uint8_t OSC2_C2LFO[4] = {1, 1, 1, 0};
 /* OSC2 byte 33: SQR, SAW, TRIANGLE, NOISE */
-static const uint8_t OSC2_W[4] = {MV_W_SQR, MV_W_SAW, MV_W_JVTRI, MV_W_SAW};
+static const uint8_t OSC2_W[4] = {MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SAW};
 
 /* a signed depth byte (64 = 0) through a JpModLaw table, with the depth knob scaled by g (Q30, the LFO1 fade:
  * the JT fades the depth CONTROL in, then applies the law), interpolated between bytes */
@@ -119,10 +124,14 @@ void mv_engine_init(mv_engine_t *e)
     mv_patch_init(&e->patch);
     mv_patch_init(&e->lower);
     for (v = 0; v < MV_PF_N; v++) e->perf[v] = MV_PERF_DEF[v];
+#if !MV_MELODEE
     mv_fx_init(&e->fx);
     mv_rv_init(&e->rv);
     mv_lim_init(&e->fxlim);
     mv_lim_init(&e->lim);
+#else
+    e->fxlim.pending = 0;                       /* (the module's tail flag: see the render) */
+#endif
     for (v = 0; v < MV_RV_N; v++) e->rvb[v] = 0;   /* reverb off until the settings load (mvance.c) */
     mv_arp_init(&e->arp);
     for (v = 0; v < MV_ARP_N; v++) e->arpb[v] = MV_ARP_DEF[v];   /* arp off (its defaults) until the settings load */
@@ -917,6 +926,7 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
         }
         b = pv[0];
         for (v = 0; v < MV_NV; v++) any |= mv_env_active(&e->v[v].aenv);
+#if !MV_MELODEE
         {   /* the FX bytes and the tempo sync (a compare when nothing moved). CHORUS SYNC RATE = LFO1: UPPER's LFO1
              * step a block over MV_CTL frames (last block's: LFO1 is set below; | 1 keeps it synced, never "free") */
             uint32_t minc = e->fx_minc;
@@ -924,15 +934,22 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
             mv_fx_set(&e->fx, b, minc, e->fx_dtap);
         }
         mv_rv_set(&e->rv, e->rvb);              /* the reverb settings (likewise) */
+#endif
         arp_block(e, MV_CTL);                   /* the arp's notes for this block (it may start a voice) */
         seq_block(e, MV_CTL);                   /* the sequencer's likewise (and its STOP's note-offs) */
         if (!any && (e->arp_live || e->seq_live))   /* (a note either just started) */
             for (v = 0; v < MV_NV; v++) any |= mv_env_active(&e->v[v].aenv);
+#if MV_MELODEE
+        /* silent: nothing calculated, as the FM-1 renders: it calculates on while its FX limiter holds a block with
+         * sound (TONE's tail rings out, the LFOs tick), so the module does the same, the flag set below */
+        if (!any && !mv_lim_pending(&e->fxlim)) continue;
+#else
         if (!any && !mv_fx_ringing(&e->fx) && !mv_rv_ringing(&e->rv) && !mv_lim_pending(&e->fxlim)) {   /* silent and no tail: nothing calculated
                                                                              (LFO phases pause) */
             if (mv_lim_pending(&e->lim)) mv_lim_block(&e->lim, out + 2u * k);   /* but the limiter's held block out */
             continue;
         }
+#endif
         for (i = 0; i < 2u; i++) {              /* each playing part's LFOs and bend (LOWER only when it has voices) */
             const uint8_t *pb = pv[i];
             mv_part_t *P = &e->part[i];
@@ -1007,6 +1024,18 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
                 }
             }
             e->part[0].bal_g = g[0]; e->part[1].bal_g = g[1];
+#if MV_MELODEE
+            {
+                uint32_t nz = 0;
+                mv_tone(e, bus, MV_CTL, tb, tt);
+                for (i = 0; i < MV_CTL; i++) {  /* the bus to both sides (mv_fx_out with no stage on) */
+                    out[2u * (k + i)] += bus[i];
+                    out[2u * (k + i) + 1u] += bus[i];
+                    nz |= (uint32_t)bus[i];
+                }
+                e->fxlim.pending = (uint8_t)(nz != 0u);   /* (mv_lim_block's own rule: this block held sound) */
+            }
+#else
             mv_fx_drive(&e->fx, bus, MV_CTL);   /* DISTORTION (before TONE, as the JT) */
             mv_tone(e, bus, MV_CTL, tb, tt);
             mv_fx_out(&e->fx, bus, out + 2u * k, MV_CTL);   /* MULTI-FX, DELAY -> L R (or mono to both) */
@@ -1014,6 +1043,7 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
                                                        (16 frames late; on every path, so the latency never jumps) */
             mv_rv_process(&e->rv, out + 2u * k, MV_CTL);    /* REVERB on L R, after the limiter (the JT's order) */
             mv_lim_block(&e->lim, out + 2u * k);    /* OUTPUT LIMITER: 0.97 FS at most (16 frames late) */
+#endif
         }
     }
 }
@@ -1050,5 +1080,9 @@ int mv_engine_quiet(const mv_engine_t *e)
     uint32_t v;
     for (v = 0; v < MV_NV; v++)
         if (mv_env_active(&e->v[v].aenv) || e->v[v].gain) return 0;
+#if MV_MELODEE
+    return 1;                                   /* (no FX tail in the module) */
+#else
     return !mv_fx_ringing(&e->fx) && !mv_rv_ringing(&e->rv) && !mv_lim_pending(&e->fxlim);   /* a tail still sounds */
+#endif
 }

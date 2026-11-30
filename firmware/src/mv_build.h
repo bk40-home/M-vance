@@ -59,6 +59,26 @@
                                FM-1; then the default flips. Try it:  DINGHY_DEFS=-DMV_UI_KIT=1 ./build.sh */
 #endif
 
+#ifndef MV_MELODEE
+#define MV_MELODEE 0        /* 1: the Melodee synth module (melodee/; Kris 30 Nov: claude/jt80x0-melodee-module-proposal-
+                               2026-11-30.md, 3c). One part, no sequencer, no transfer, no DEBUG page; the engine renders
+                               the voices, TONE and nothing after it: no FX chain, no reverb, no limiters (Melodee's
+                               mixer and effects follow; M4 brings the FX back with their lines in the part's memory) */
+#endif
+#ifndef MV_TRI_TABLE
+#define MV_TRI_TABLE (!MV_MELODEE)   /* TRIANGLE's JvTRI SHAPE table (mv_jvtri.h, 60 KB). 0: TRIANGLE plays TRI-MOD (the
+                                    Melodee module until M3's table-free model: a module's image is 60 KB in all) */
+#endif
+
+#if MV_MELODEE != 0 && MV_MELODEE != 1
+#error "mv_build.h: MV_MELODEE is 0 or 1"
+#endif
+#if MV_MELODEE && (MV_PARTS != 1 || MV_SEQ || MV_XFER || MV_DEBUG)
+#error "mv_build.h: MV_MELODEE needs MV_PARTS 1, MV_SEQ 0, MV_XFER 0 and MV_DEBUG 0 (melodee/build.sh sets them)"
+#endif
+#if MV_TRI_TABLE != 0 && MV_TRI_TABLE != 1
+#error "mv_build.h: MV_TRI_TABLE is 0 or 1"
+#endif
 #if (MV_DEBUG != 0 && MV_DEBUG != 1) || (MV_XFER != 0 && MV_XFER != 1) || (MV_SEQ != 0 && MV_SEQ != 1)
 #error "mv_build.h: MV_DEBUG, MV_XFER and MV_SEQ are 0 or 1"
 #endif
