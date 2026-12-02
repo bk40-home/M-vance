@@ -13,8 +13,23 @@
 #define ONE 1048576                             /* 1.0 in the chain's Q20 */
 
 /* ---- the lines (the platform pool: zeroed at boot, outside the 96 KB of RAM) */
+#if MV_MELODEE
+/* the Melodee module: the lines are the part's (mv_fx_t.ml, .dl). The Multi-FX line holds Q13 as the delay's (16 bits:
+ * 4.4 KB, not 9), written truncated toward zero like the delay's (dly_q13, repeated here: it is defined below) */
+static inline int16_t ml_q13(int32_t v)
+{
+    v = v >= 0 ? v >> 7 : -((-v) >> 7);
+    return (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+}
+static const int16_t *ml_cur;                   /* the part's Multi-FX line while mfx_one runs (mfx_tap has no f) */
+#define MLINE(f, i) ((int32_t)ml_cur[i] << 7)
+#define MLINE_SET(f, i, v) (f)->ml[i] = ml_q13(v)
+#else
 static int32_t mline[MV_FX_MLEN_MAX] MV_POOL;      /* Multi-FX: x, Q20 */
 static int16_t dline[2][MV_FX_DLEN_MAX] MV_POOL;   /* delay L / R: Q13 (+-4.0) */
+#define MLINE(f, i) mline[i]
+#define MLINE_SET(f, i, v) mline[i] = v
+#endif
 
 /* ---- small helpers: control rate only (type / time changes), never per frame */
 
@@ -220,7 +235,7 @@ static inline int32_t mfx_tap(uint32_t w, int32_t d)
     if (pos < 0) pos += (int32_t)(MV_FX_MLEN << 16);
     i0 = (uint32_t)pos >> 16;
     i1 = i0 + 1u == MV_FX_MLEN ? 0u : i0 + 1u;
-    a = mline[i0]; b = mline[i1];
+    a = MLINE(f, i0); b = MLINE(f, i1);
     return a + (int32_t)(((int64_t)(b - a) * (pos & 0xFFFF)) >> 16);
 }
 
@@ -228,7 +243,10 @@ static inline int32_t mfx_one(mv_fx_t *f, int32_t x)   /* x: Q20 in; returns W a
 {
     int32_t d, w, a;
     uint32_t s;
-    mline[f->m_w] = f->m_fb ? x + (int32_t)(((int64_t)f->m_fb * f->m_lastw) >> 16) : x;   /* write first */
+#if MV_MELODEE
+    ml_cur = f->ml;
+#endif
+    MLINE_SET(f, f->m_w, f->m_fb ? x + (int32_t)(((int64_t)f->m_fb * f->m_lastw) >> 16) : x);   /* write first */
     if (f->m_shape == MFX_STATIC) d = f->m_d;
     else {
         int32_t lfo;
@@ -428,6 +446,25 @@ void mv_fx_out(mv_fx_t *f, const int32_t *bus, int32_t *out, uint32_t n)
             l = x + wet; r = x - wet;
             a = w < 0 ? -w : w; if (a > loud) loud = a;
         }
+#if MV_MELODEE
+        if (f->on_dly) {                        /* DELAY, the module's one line (every type as MONO SHORT: M4, 6a): the
+                                                   mid of L and R in, its echo added to both. With no Multi-FX L = R:
+                                                   a MONO type's two lines are this one */
+            int32_t dm, m = (l + r) >> 1;
+            f->d_cl = dly_slew(f->d_cl, f->d_tl, f->d_slew);
+            dm = dly_tap(f->dl, f->d_w, f->d_cl);
+            if (f->d_mute) {                    /* fresh line: write the input only, play dry */
+                f->dl[f->d_w] = dly_q13(m);
+                f->d_mute--;
+            } else {
+                int32_t e = (int32_t)(((int64_t)f->d_wet * dm) >> 16);
+                f->dl[f->d_w] = dly_q13(m + (int32_t)(((int64_t)f->d_fb * dm) >> 16));
+                l += e; r += e;
+                a = dm < 0 ? -dm : dm; if (a > loud) loud = a;   /* (the tap itself, as the two lines' test) */
+            }
+            f->d_w = f->d_w + 1u == MV_FX_DLEN ? 0u : f->d_w + 1u;
+        }
+#else
         if (f->on_dly) {                        /* DELAY: read, write in + feedback x read, out in + wet x read (a send) */
             int32_t dl, dr;
             f->d_cl = dly_slew(f->d_cl, f->d_tl, f->d_slew);
@@ -447,6 +484,7 @@ void mv_fx_out(mv_fx_t *f, const int32_t *bus, int32_t *out, uint32_t n)
             }
             f->d_w = f->d_w + 1u == MV_FX_DLEN ? 0u : f->d_w + 1u;
         }
+#endif
         /* (no limiter here any more: the engine's FX limiter, an mv_lim, takes this output: 1a) */
         out[2u * i] += (l + 16) >> 5;           /* Q20 -> Q15 */
         out[2u * i + 1u] += (r + 16) >> 5;

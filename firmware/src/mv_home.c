@@ -174,9 +174,10 @@ void home_voices(const mv_engine_t *e)
     uint32_t k;
     cv_begin(240, 12, C_BLACK);
     for (k = 0; k < MV_NV; k++) {
-        int32_t x = 8 + (int32_t)k * 28, l = (int32_t)voice_step(&e->v[k]);
-        cv_rect(x, 10, 24, 2, k < e->nv ? C_DIM : C_LINE);   /* the floor: dim above the VOICES limit */
-        if (l && k < e->nv) { cv_rect(x, 10 - l, 24, l, C_AMB); cv_rect(x, 10 - l, 24, 1, C_ACC); }
+        const int32_t st = 224 / (int32_t)MV_NV, w = st - 4;   /* (28 px at 8, 18 at 12: the 240 px width) */
+        int32_t x = 8 + (int32_t)k * st, l = (int32_t)voice_step(&e->v[k]);
+        cv_rect(x, 10, w, 2, k < e->nv ? C_DIM : C_LINE);   /* the floor: dim above the VOICES limit */
+        if (l && k < e->nv) { cv_rect(x, 10 - l, w, l, C_AMB); cv_rect(x, 10 - l, w, 1, C_ACC); }
     }
     cv_blit(0, 132);
 }

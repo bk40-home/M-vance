@@ -9,7 +9,7 @@ SDK=${MELODEE_SDK:-../../../melodee-module-sdk}
 W="-std=c11 -O1 -Wall -Wextra -Werror -Wdouble-promotion -Wno-unused-function"
 OUT=${TMPDIR:-/tmp}/jt80x0-test
 mkdir -p "$OUT"
-cc $W test_ref.c -o "$OUT/test_ref"
-cc $W -DMOD_HOSTED -I"$SDK" test_module.c -o "$OUT/test_module"
+cc $W -I../../firmware/gen test_ref.c -o "$OUT/test_ref"
+cc $W -DMOD_HOSTED -I"$SDK" test_module.c -o "$OUT/test_module" -lm
 "$OUT/test_ref" "$OUT/ref.raw"
 "$OUT/test_module" "$OUT/ref.raw"

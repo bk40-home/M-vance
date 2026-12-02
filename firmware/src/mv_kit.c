@@ -261,7 +261,8 @@ void kit_head(const char *chp, uint16_t chc, const char *title, uint32_t n, uint
     if (tag) chip(186, 4, tag, KT.text, 2);     /* the part(s) the page edits: it changes what the knobs do */
     for (k = 0; k < nv; k++) {
         const uint32_t s = vs >> (2u * (nv - 1u - k)) & 3u;
-        rrect(190 + (int32_t)k * 6, 6, 4, 10, 1, s == 2u ? KT.theme : s ? KT.rel : KT.line);
+        const int32_t st = nv <= 8u ? 6 : 48 / (int32_t)nv;   /* (8 cells of 6 px from x 190; more: narrower) */
+        rrect(190 + (int32_t)k * st, 6, nv <= 8u ? 4 : st - 1, 10, 1, s == 2u ? KT.theme : s ? KT.rel : KT.line);
     }
     cv_blit(0, KIT_Y_HEAD);
 }

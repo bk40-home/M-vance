@@ -130,13 +130,18 @@ void mv_engine_init(mv_engine_t *e)
     mv_lim_init(&e->fxlim);
     mv_lim_init(&e->lim);
 #else
+    mv_fx_init(&e->fx);                         /* (the module sets the FX's lines after this: mv_fx_t.ml, .dl) */
     e->fxlim.pending = 0;                       /* (the module's tail flag: see the render) */
 #endif
     for (v = 0; v < MV_RV_N; v++) e->rvb[v] = 0;   /* reverb off until the settings load (mvance.c) */
+#if !MV_MELODEE                                 /* (the module: no arp or sequencer; Melodee has its own) */
     mv_arp_init(&e->arp);
+#endif
     for (v = 0; v < MV_ARP_N; v++) e->arpb[v] = MV_ARP_DEF[v];   /* arp off (its defaults) until the settings load */
     e->tempo = 120; e->arp_beat = 22050u; e->arp_start = 0; e->arp_live = 0; e->seq_at = 0;
+#if !MV_MELODEE
     mv_seq_init(&e->seq);                       /* the sequencer: empty and stopped, its defaults until the settings */
+#endif
     for (v = 0; v < MV_SQ_N; v++) e->seqb[v] = MV_SQ_DEF[v];
     e->seq_run = 0; e->seq_restart = 0; e->seq_arm = 0; e->seq_clear[0] = e->seq_clear[1] = 0;
     e->seq_ext = 0; e->seq_pulse = 0; e->seq_live = 0; e->seq_armed = 0;
@@ -171,12 +176,14 @@ void mv_engine_init(mv_engine_t *e)
         P->nstack = 0; P->uni_note = -1; P->mode = MODE_POLY; P->last_inc = 0; P->bal_g = 32768;
         P->v0 = 0; P->nvp = v ? 0u : MV_NV;
     }
-    e->slice_key = MV_KEY_SINGLE | (uint32_t)MV_NV << 8;   /* SINGLE on all MV_NV: matches the parts above */
+    e->slice_key = MV_KEY_SINGLE | (uint32_t)MV_NV << 8 | (uint32_t)MV_NV << 16;   /* SINGLE on all MV_NV: matches the
+                                                   parts above (one core: the first slice cuts it to 8) */
     e->au_in_w = e->au_in_r = e->au_out_w = e->au_out_r = 0;
     for (v = 0; v < 16u; v++) e->au_take[0][v] = e->au_take[1][v] = 0;
     e->au_take_w[0] = e->au_take_w[1] = 0;
     e->bend14 = 0; e->wheel = 0; e->ev_w = e->ev_r = 0; e->ages = 0; e->tone_b = e->tone_t = 0; e->ctl_s = 0; e->tone_ready = 0;
-    e->nv = MV_NV;                              /* 8: measured on the FM-1, 8 Super Saw voices peak at 76 % */
+    e->nv = MV_NV;                              /* all of them (one core: 8 at use, mv_nv_avail). 8 Super Saw voices
+                                                   peaked at 76 % on one core; the FM-1 has 12 on two (Kris 2 Dec) */
 }
 
 static void mv_ev_push(mv_engine_t *e, uint32_t ev)
@@ -299,20 +306,23 @@ static void unison_spread(mv_engine_t *e, const mv_part_t *P, const uint8_t *b, 
 }
 
 /* the cut of the voices between the parts (ISR, a block's start): SINGLE gives UPPER the first nv, DUAL / SPLIT
- * LOWER the first VOICES and UPPER the rest (the JT's voice split, 1+7 .. 7+1). Only when it moves: every voice
- * fades out in one block (no voice keeps the other part's note) and the parts' note state clears */
+ * LOWER the first VOICES and UPPER the rest (the JT's voice split, 1+7 .. 7+1 of 8, scaled: mv_vsplit_lo). Only
+ * when it moves: every voice fades out in one block (no voice keeps the other part's note) and the parts' note
+ * state clears. All of it within mv_nv_avail(): 8 on one core, so a CPU1 retiring cuts the voices back */
 static void slice(mv_engine_t *e)
 {
     uint32_t mode = e->perf[MV_PF_MODE] > MV_KEY_SPLIT ? MV_KEY_SINGLE : e->perf[MV_PF_MODE];
-    uint32_t nv = e->nv < 1u ? 1u : e->nv > MV_NV ? MV_NV : e->nv, lo, v, i;
-    uint32_t key = mode | (uint32_t)(mode ? (e->perf[MV_PF_VSPLIT] % 7u) : 0u) << 4 | (mode ? 0u : nv) << 8;
+    const uint32_t tot = mv_nv_avail(), vs = e->perf[MV_PF_VSPLIT] % 7u;
+    uint32_t nv = e->nv < 1u ? 1u : e->nv > tot ? tot : e->nv, lo, v, i;
+    uint32_t key = mode | (mode ? vs : 0u) << 4 | (mode ? 0u : nv) << 8 | tot << 16;
     if (key == e->slice_key) return;
-    if ((e->slice_key & 15u) != mode || mode)   /* (nv alone moving in SINGLE: the voices above it finish, as before) */
+    if ((e->slice_key & 15u) != mode || mode || e->slice_key >> 16 != tot)   /* (nv alone moving in SINGLE: the
+                                                   voices above it finish, as before; the cap moving: all fade) */
         for (v = 0; v < MV_NV; v++) { e->v[v].gate = 0; mv_env_fade(&e->v[v].aenv); }
     e->slice_key = key;
-    lo = mode ? e->perf[MV_PF_VSPLIT] % 7u + 1u : 0u;   /* LOWER's share: 1..7 */
+    lo = mode ? mv_vsplit_lo(vs, tot) : 0u;     /* LOWER's share: 1..tot-1 */
     e->part[MV_PART_LO].v0 = 0; e->part[MV_PART_LO].nvp = (uint8_t)lo;
-    e->part[MV_PART_UP].v0 = (uint8_t)lo; e->part[MV_PART_UP].nvp = (uint8_t)(mode ? MV_NV - lo : nv);
+    e->part[MV_PART_UP].v0 = (uint8_t)lo; e->part[MV_PART_UP].nvp = (uint8_t)(mode ? tot - lo : nv);
     for (v = 0; v < MV_NV; v++) e->v[v].part = (uint8_t)(v < lo ? MV_PART_LO : MV_PART_UP);
     for (i = 0; i < 2u; i++) { e->part[i].nstack = 0; e->part[i].uni_note = -1; }
 }
@@ -422,6 +432,7 @@ static void mv_ev_drain(mv_engine_t *e)
         uint32_t direct = ev >> 18 & 1u;       /* (the FM-1's keys: their parts already chosen) */
         uint32_t t = on ? (direct ? to : route(e, note, to)) : to, ap = e->arp_live ? arp_parts(e) : 0u, i;
         e->ev_r++;
+#if !MV_MELODEE                                 /* (the module: arp_live and seq_live are never set) */
         if (on && e->seq_live) {                /* SEQ TRANSPOSE (phase 2, 5a: transpose > arp > voices): a key for a
                                                    part whose track transposes sets its offset, and goes nowhere else
                                                    (its key-up, harmless anywhere, still goes everywhere below). Not
@@ -438,6 +449,7 @@ static void mv_ev_drain(mv_engine_t *e)
         if (e->seq_live && (t & e->seq_armed))  /* SEQ: an armed track writes the key (it still plays below) */
             for (i = 0; i < 2u; i++)
                 if (t >> i & e->seq_armed >> i & 1u) mv_seq_key(&e->seq, e->seqb, i, note, on ? (ev & 127u) : 0u);
+#endif
         for (i = 0; i < 2u; i++)
             if (t >> i & 1u & ~(ap >> i)) ev_play(e, i, note, on ? ((ev & 127u) ? ev & 127u : 1u) : 0u);
     }
@@ -926,23 +938,25 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
         }
         b = pv[0];
         for (v = 0; v < MV_NV; v++) any |= mv_env_active(&e->v[v].aenv);
-#if !MV_MELODEE
         {   /* the FX bytes and the tempo sync (a compare when nothing moved). CHORUS SYNC RATE = LFO1: UPPER's LFO1
              * step a block over MV_CTL frames (last block's: LFO1 is set below; | 1 keeps it synced, never "free") */
             uint32_t minc = e->fx_minc;
             if (minc == MV_FX_MINC_LFO1) minc = (e->part[0].lfo1.inc / MV_CTL) | 1u;
             mv_fx_set(&e->fx, b, minc, e->fx_dtap);
         }
+#if !MV_MELODEE
         mv_rv_set(&e->rv, e->rvb);              /* the reverb settings (likewise) */
 #endif
+#if !MV_MELODEE
         arp_block(e, MV_CTL);                   /* the arp's notes for this block (it may start a voice) */
         seq_block(e, MV_CTL);                   /* the sequencer's likewise (and its STOP's note-offs) */
+#endif
         if (!any && (e->arp_live || e->seq_live))   /* (a note either just started) */
             for (v = 0; v < MV_NV; v++) any |= mv_env_active(&e->v[v].aenv);
 #if MV_MELODEE
-        /* silent: nothing calculated, as the FM-1 renders: it calculates on while its FX limiter holds a block with
-         * sound (TONE's tail rings out, the LFOs tick), so the module does the same, the flag set below */
-        if (!any && !mv_lim_pending(&e->fxlim)) continue;
+        /* silent: nothing calculated, as the FM-1 renders: it calculates on while the FX ring or its FX limiter holds a
+         * block with sound (TONE's tail rings out, the LFOs tick), so the module does the same, the flag set below */
+        if (!any && !mv_fx_ringing(&e->fx) && !mv_lim_pending(&e->fxlim)) continue;
 #else
         if (!any && !mv_fx_ringing(&e->fx) && !mv_rv_ringing(&e->rv) && !mv_lim_pending(&e->fxlim)) {   /* silent and no tail: nothing calculated
                                                                              (LFO phases pause) */
@@ -1025,14 +1039,12 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
             }
             e->part[0].bal_g = g[0]; e->part[1].bal_g = g[1];
 #if MV_MELODEE
-            {
+            {   /* the FX as the FM-1 (no reverb, no limiters: Melodee's) */
                 uint32_t nz = 0;
+                mv_fx_drive(&e->fx, bus, MV_CTL);   /* DISTORTION (before TONE, as the JT) */
                 mv_tone(e, bus, MV_CTL, tb, tt);
-                for (i = 0; i < MV_CTL; i++) {  /* the bus to both sides (mv_fx_out with no stage on) */
-                    out[2u * (k + i)] += bus[i];
-                    out[2u * (k + i) + 1u] += bus[i];
-                    nz |= (uint32_t)bus[i];
-                }
+                mv_fx_out(&e->fx, bus, out + 2u * k, MV_CTL);   /* MULTI-FX, DELAY -> L R (or mono to both) */
+                for (i = 0; i < 2u * MV_CTL; i++) nz |= (uint32_t)out[2u * k + i];
                 e->fxlim.pending = (uint8_t)(nz != 0u);   /* (mv_lim_block's own rule: this block held sound) */
             }
 #else
@@ -1081,7 +1093,7 @@ int mv_engine_quiet(const mv_engine_t *e)
     for (v = 0; v < MV_NV; v++)
         if (mv_env_active(&e->v[v].aenv) || e->v[v].gain) return 0;
 #if MV_MELODEE
-    return 1;                                   /* (no FX tail in the module) */
+    return !mv_fx_ringing(&e->fx);              /* (an FX tail still sounds) */
 #else
     return !mv_fx_ringing(&e->fx) && !mv_rv_ringing(&e->rv) && !mv_lim_pending(&e->fxlim);   /* a tail still sounds */
 #endif

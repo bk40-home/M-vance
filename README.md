@@ -11,7 +11,7 @@ JT-80x0 is open-source firmware for the M-VAVE FM-1. It is the FM-1 edition of t
 for the Teensy 4.1: its floating-point DSP rewritten in C99 fixed point for the FM-1's chip (no FPU), with the JP's
 laws (envelope times, LFO rates, modulation depths, the filter's cutoff and resonance) measured against the JP-8000's
 own firmware running in the JE-8086 emulator. Super Saw, the JP filter, the multi-effects, delay, a plate reverb, an
-arpeggiator, a two-track sequencer and 64 programs, on eight voices.
+arpeggiator, a two-track sequencer and 64 programs, on twelve voices.
 
 <p align="center"><img src="docs/img/home.png" width="240" alt="The JT-80x0 home screen: the name, the program, the note, a keyboard with the keys that sound"></p>
 
@@ -26,7 +26,7 @@ arpeggiator, a two-track sequencer and 64 programs, on eight voices.
 
 | | |
 | --- | --- |
-| **Voices** | 8. POLY, MONO (last note, LEGATO), UNISON (every voice on one note, DETUNE), PORTAMENTO in every mode. A VOICES limit (GLOBAL). |
+| **Voices** | 12 on the FM-1's two cores (8 if its second core is off; 8 on the SMK-37 and as an fm1-dock module). POLY, MONO (last note, LEGATO), UNISON (every voice on one note, DETUNE), PORTAMENTO in every mode. A VOICES limit (GLOBAL). |
 | **OSC 1** | SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE. CTRL 1 and CTRL 2 change job with the wave, as on the JP. |
 | **OSC 2** | SQUARE, SAW, TRIANGLE, NOISE. SYNC to OSC 1, RANGE ±25 semitones with the WIDE ends, FINE. |
 | **Common** | RING, X-MOD, BALANCE, OSC SHIFT. PITCH ENV: attack, decay, depth up to ±4 octaves. |
@@ -35,7 +35,7 @@ arpeggiator, a two-track sequencer and 64 programs, on eight voices.
 | **LFOs** | LFO 1: triangle, saw, square, random, with FADE. LFO 2: triangle, brought in by the mod wheel. |
 | **Effects** | TONE (bass, treble), MULTI-FX (super chorus, flanger, phaser, twist, freeze, DISTORTION), DELAY (five stereo patterns, as a send), a stereo plate REVERB (global), a look-ahead limiter on the output. |
 | **Arpeggiator** | [Skiff](https://github.com/illuminus5/skiff)'s: 14 modes, 1/4 to 4 bars with triplets, 1–4 octaves, gate, swing, chance, HOLD (latch), note order. Its own tempo, or MIDI clock. |
-| **Layer / split** | Every program is a performance, as on the JP: an UPPER and a LOWER patch, played SINGLE, DUAL (both on every key) or SPLIT (LOWER below the split key: set it by touching SPLIT and pressing a key). The 8 voices are cut between them (1+7 .. 7+1), BALANCE between them, each its own MIDI channel if wanted, and the arp on either part or both (a split's left hand arpeggiates under the right). PANEL picks the part the pages edit. From the JT-8000's performance. |
+| **Layer / split** | Every program is a performance, as on the JP: an UPPER and a LOWER patch, played SINGLE, DUAL (both on every key) or SPLIT (LOWER below the split key: set it by touching SPLIT and pressing a key). The voices are cut between them in seven steps (on 12: 1+11, 3+9, 4+8, 6+6, 8+4, 9+3, 11+1; 1+7 .. 7+1 on 8), BALANCE between them, each its own MIDI channel if wanted, and the arp on either part or both (a split's left hand arpeggiates under the right). PANEL picks the part the pages edit. From the JT-8000's performance. |
 | **Sequencer** | Two tracks, LOWER and UPPER, recorded in real time, each playing its own part (a split's bass line under a live right hand). 1 to 32 bars per track, QUANT (1/16, 1/8 and triplets), overdub, MUTE, CLEAR. PLAY and REC on the panel, or MIDI START / STOP, locked to the clock. TRANSPOSE: the keys move a playing track (from its first note). A piano roll shows each track, a bar at a time. Up to 128 notes recorded a track; 12 named clips in flash, saved from and loaded into either track. Factory clips (read-only, F1, F2 ..) can be built into your own firmware from MIDI files: `python3 tools/mid2clip.py DIR` (one clip per MIDI track, looped on its shortest exact repeat, else the whole part, up to 32 bars; `tools/clips/clips.txt` overrides a loop; the output stays local). They play straight from flash, with no note limit; one of 128 notes or fewer can be recorded over (it is copied to RAM first). |
 | **Programs** | 64 in flash: 16 leads, 12 pads, 12 basses, 8 plucks and arps, 8 brass, strings and bells, 8 effects (16 is a SPLIT, 28 a DUAL). SAVE: write (rename, copy to another slot), swap (reorder), back to the factory sound. A `*` by the name: edited, not saved. |
 | **MIDI** | USB-MIDI in and out, the TRS MIDI IN. Notes, program change, pitch bend (BEND + / − per program), mod wheel, clock and START. Every knob sends and receives the JP-8080's MODE2 CC. |

@@ -66,7 +66,8 @@ BLE_INC = [f"-I{KIT_BLE}", f"-I{KIT_BLE / 'chip'}", f"-I{KIT_BLE / 'stack'}"]
 # only (the SMK-37 has its own velocity: FK_TOUCH 0), and not with DINGHY_DEFS=-DFK_TOUCH=0
 KIT_TOUCH = SRC / "third_party" / "fm1-kit" / "firmware" / "fk_touch"
 FPU_FLAGS = ["-mcpu=r3", "-mfprev1", "-ffp-contract=off", "-Werror=double-promotion"]   # (the AC79's single-precision FPU)
-BOARD_DEFS = {"fm1": [], "smk37": ["-DBOARD_SMK37=1"]}
+BOARD_DEFS = {"fm1": ["-DMV_NV=12u"], "smk37": ["-DBOARD_SMK37=1"]}   # fm1: 12 voices on two cores (Kris 2 Dec;
+                                    # 8 on one: mv_nv_avail). SMK-37 stays 8 until two cores are proven on it
 MODELS = {"pro": "SMK-37 Pro", "elite": "SMK-37 Elite", "mke": "MKE-P37"}   # smk37: one keyboard, three names
 DATA_FAMILY = "MVANCE"              # the SMK store's owner tag (store.h): 1..7 of A-Z 0-9. Your fork: your own
 SCREEN_NAME = "JT-80X0"             # the update loader's screen (FM-1, ldr_screen.c): the name and its colour (RGB565)

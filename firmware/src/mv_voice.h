@@ -83,7 +83,14 @@
 #include "mv_perf.h"                         /* the performance bytes: MV_PF_*, MV_KEY_*, MV_TO_* */
 
 #ifndef MV_NV
-#define MV_NV 8u                                /* voices built in; how many play is mv_engine_t.nv (1..MV_NV) */
+#define MV_NV 8u                                /* voices built in; how many play is mv_engine_t.nv (1..MV_NV). The
+                                                   FM-1 firmware builds 12 (tools/build.py, Kris 2 Dec) */
+#endif
+#ifndef MV_NV_ONE
+#define MV_NV_ONE 8u                            /* the most voices one core plays (CPU1 off or retired) */
+#endif
+#if MV_NV > 32u || MV_NV < 2u
+#error "MV_NV: 2..32 (the voice split needs 2; uint8_t voice indices, the slice key)"
 #endif
 #define MV_EVQ 32u                              /* note events in flight (power of two) */
 #define MV_AUQ 16u                              /* automation moves / points in flight, each way (power of two) */
@@ -240,6 +247,24 @@ void mv_engine_lit(const mv_engine_t *e, uint32_t on[4], uint32_t rel[4]);
 int mv_engine_quiet(const mv_engine_t *e);                              /* nothing sounds, not even a release */
 uint32_t mv_engine_active(const mv_engine_t *e);                        /* voices sounding now (for the meter) */
 int mv_core1_online(void);                     /* 1: the second core renders half the voices (mv_dsp.c) */
+/* the voices the engine may use now: all MV_NV with the second core, MV_NV_ONE without it (a unit whose CPU1 is off
+ * or retired: the rest would overrun CPU0's buffer). The VOICES setting keeps its value; the cap applies at use */
+static inline uint32_t mv_nv_avail(void)
+{
+#if MV_NV > MV_NV_ONE                           /* (by the preprocessor: an 8-voice build never calls mv_core1_online,
+                                                   so its tests link without it at any -O) */
+    return mv_core1_online() ? MV_NV : MV_NV_ONE;
+#else
+    return MV_NV;
+#endif
+}
+/* the voice split (PERFORM VOICES, MV_PF_VSPLIT 0..6 as stored: 1+7 .. 7+1 of 8) spread over n voices: the ends
+ * stay 1+(n-1) and (n-1)+1 (a one-voice bass under the rest; Kris 2 Dec), the middle the even split, the rest
+ * rounded between. LOWER's share. At 8 it is vs + 1 exactly (the bank's meaning); at 12: 1 3 4 6 8 9 11 */
+static inline uint32_t mv_vsplit_lo(uint32_t vs, uint32_t n)
+{
+    return 1u + ((vs % 7u) * (n - 2u) + 3u) / 6u;
+}
 uint32_t mv_core1_job_ticks(void);             /* CPU1 render time (wrapping tick sum); 0 without the second core */
 uint32_t mv_core1_wait_ticks(void);            /* CPU0 time spent waiting at the join (wrapping tick sum) */
 /* the TONE stage on a mono bus (Q15), BASS / TREBLE bytes (64 = flat). Used by render; public for the tests */

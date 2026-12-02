@@ -195,6 +195,7 @@ static int tempo_hot(void)
     return ui.t_tempo && fm1_ms - ui.t_tempo < 1500u && (int32_t)(ui.t_tempo - ui.t_touch) >= 0;
 }
 
+#define KUI_VST (MV_NV <= 8u ? 13 : 108 / (int32_t)MV_NV)   /* the VOICES boxes' step: they end before x 112 */
 static uint32_t kui_voices(void)                /* the header's voice cells: 2 held, 1 releasing, 0 idle */
 {
     uint32_t k, vs = 0;
@@ -590,7 +591,7 @@ static void g_voice(void)
     txt(PX0 + 2, PY0 - 2, &FONT_LAB, "VOICES", KT.dim);
     for (k = 0; k < (int32_t)MV_NV; k++) {
         const int lit = k < poly;
-        rframe(PX0 + 2 + k * 13, PY0 + 14, 10, 22, 2, lit ? KT.theme : KT.line, lit ? KT.fill : KT.surf);
+        rframe(PX0 + 2 + k * KUI_VST, PY0 + 14, KUI_VST - 3, 22, 2, lit ? KT.theme : KT.line, lit ? KT.fill : KT.surf);
     }
     txt(PX0 + 112, PY0 - 2, &FONT_LAB, "GLIDE", KT.dim);
     {
@@ -674,15 +675,17 @@ static void g_perf1(void)
 static void g_perf2(void)
 {
     /* the voices: LOWER's then UPPER's (VOICES L + U); the arp's part; the parts' channels */
-    const uint32_t vs = eng.perf[MV_PF_VSPLIT] < 7u ? eng.perf[MV_PF_VSPLIT] : 3u, nl = vs + 1u;
+    const uint32_t vs = eng.perf[MV_PF_VSPLIT] < 7u ? eng.perf[MV_PF_VSPLIT] : 3u, nt = mv_nv_avail(),
+                   nl = mv_vsplit_lo(vs, nt);
+    const int32_t st = MV_NV <= 8u ? 20 : 216 / (int32_t)MV_NV;   /* (a box a voice in the panel's 220 px) */
     char s[24], v[8], *p;
     uint32_t k, mode;
     int32_t f;
     txt(PX0 + 2, PY0 - 2, &FONT_LAB, "VOICES  L + U", KT.dim);
-    for (k = 0; k < MV_NV; k++) {
+    for (k = 0; k < nt; k++) {
         const int lo = k < nl;
-        rframe(PX0 + 2 + (int32_t)k * 20, PY0 + 12, 16, 24, 3, lo ? KT.accent : KT.theme, KT.fill);
-        txt(PX0 + 6 + (int32_t)k * 20, PY0 + 18, &FONT_LAB, lo ? "L" : "U", KT.text);
+        rframe(PX0 + 2 + (int32_t)k * st, PY0 + 12, st - 4, 24, 3, lo ? KT.accent : KT.theme, KT.fill);
+        txt(PX0 + 2 + st / 5 + (int32_t)k * st, PY0 + 18, &FONT_LAB, lo ? "L" : "U", KT.text);   /* (+4 at 20) */
     }
     col_value(&eng, P_PF + MV_PF_ARP, set.ch, v, &mode, &f);
     ks(ks(s, "ARP PLAYS "), v);
@@ -701,7 +704,7 @@ static void g_glob1(void)
     txt(PX0 + 2, PY0 - 2, &FONT_LAB, "VOICES", KT.dim);
     for (k = 0; k < (int32_t)MV_NV; k++) {
         const int lit = k < (int32_t)eng.nv;
-        rframe(PX0 + 2 + k * 13, PY0 + 14, 10, 22, 2, lit ? KT.theme : KT.line, lit ? KT.fill : KT.surf);
+        rframe(PX0 + 2 + k * KUI_VST, PY0 + 14, KUI_VST - 3, 22, 2, lit ? KT.theme : KT.line, lit ? KT.fill : KT.surf);
     }
     p = ku(s, clk_bpm ? clk_bpm : eng.tempo); ks(p, " BPM");
     txt(PX0 + 120, PY0 - 2, &FONT_LAB, clk_bpm ? "TEMPO: MIDI CLOCK" : "TEMPO", KT.dim);

@@ -94,6 +94,11 @@ typedef struct {
     uint32_t d_mute;                            /* frames still to write without playing (a type change / start) */
     uint32_t d_slew;                            /* tap glide one-pole coefficient (Q31) */
     uint32_t quiet;                             /* frames in a row in and out silent (the tail has ended) */
+#if MV_MELODEE
+    int16_t *ml, *dl;                           /* the Melodee module's lines, in the part's memory (it sets them after
+                                                   mv_engine_init): the Multi-FX line in 16 bits (Q13, as the delay's),
+                                                   one delay line (every type plays as MONO SHORT: M4, 6a) */
+#endif
 } mv_fx_t;
 
 void mv_fx_init(mv_fx_t *f);

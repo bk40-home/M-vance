@@ -1,8 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* JT-80x0 as a Melodee synth module (ABI 3, Melodee 2.0): M2 of claude/jt80x0-melodee-module-proposal-2026-11-30.md.
  * The engine is JT-80x0's own (firmware/src and firmware/gen, copied flat into melodee/engine/ by melodee/build.sh),
- * built with MV_MELODEE (mv_build.h): one part, its voices and TONE; no FX chain, reverb or limiters (Melodee's mixer
- * and effects follow; M4 brings the FX back), TRIANGLE as TRI-MOD until M3. How it sits in Melodee (3c, Kris 30 Nov):
+ * built with MV_MELODEE (mv_build.h): one part, its voices, DISTORTION, TONE, MULTI-FX and DELAY (M4), no reverb or
+ * limiters (Melodee's mixer and effects follow), no arp or sequencer (Melodee's own). The Multi-FX line is 16-bit and
+ * the delay one line of MONO SHORT's 156 ms, both in the part's memory: every delay type plays as MONO SHORT, its time
+ * held at 156 ms, the mid of L and R in (6a). TRIANGLE plays the FM-1's JvTRI morph from a smaller table (M3:
+ * melodee/gen_jvtri.py, harmonics up to 40). How it sits in Melodee (3c, Kris 30 Nov):
  *   - The whole engine is the part's working memory (state(): jt_part_t, from Melodee's arena; zeroed when the part
  *     picks the synth, started at its first use).
  *   - Melodee's voices are its keys: note_on starts the JT note, a voice's gate closing (block()) ends it, and the
@@ -11,8 +14,10 @@
  *   - post() renders the engine for the block, MV_CTL frames at a time (a block that is not a multiple of MV_CTL
  *     carries the rest of its last MV_CTL to the next block: never a gap), and writes the part's stereo (host 5: L,
  *     and out = L + R; without it the mono mean).
- *   - The patch is the JP's 248 bytes (jt_schema.h). block() copies it into the engine whenever its bytes change (a
- *     preset, an edit, Motion), sanitized there; the part's own copy is Melodee's.
+ *   - The patch is the JP's 248 bytes (jt_schema.h: every parameter on pages by section, M5; host builds only, the
+ *     image carries jt_ranges.h). block() copies it into the engine whenever its bytes change (a preset, an edit,
+ *     Motion), sanitized there (jt_sanitize); the part's own copy is Melodee's. Signed values and the two-byte morph
+ *     depths reach the pages through pget / pput (value - centre).
  *   - Presets: Melodee 2.0.0-beta.1 takes only a preset's first 160 bytes (JT_PRE; presets.c PST_PATCH_MAX) and keeps
  *     the rest of the part's patch. patch_changed (a preset picked: MOD3_PATCH_NEW, main loop) finds the preset by
  *     its fingerprint and writes its bytes past JT_PRE back (jt_tail_fix, gen_presets.py).
@@ -25,14 +30,19 @@
 #define MV_XFER 0
 #define MV_DEBUG 0
 #define MV_UI_KIT 0
-#define MV_DLY_MS 200u                           /* (no delay lines are built with MV_MELODEE: in range only) */
+#define MV_TRI_TABLE 1                           /* TRIANGLE: engine/mv_jvtri.h is melodee/jt_jvtri.h (build.sh) */
+#define MV_DLY_MS 156u                           /* the delay line: MONO SHORT's top (M4, 6a) */
 #define MV_POOL                                  /* the views as plain statics: the module's .bss (mv_fixed.h) */
 #include "mod_sdk.h"
 #include "mod_schema.h"
 #include "engine/mv_dsp.c"
 #include "jt_presets.h"
+#include "jt_ranges.h"
+#ifdef MOD_HOSTED                                /* the schema: the builder writes the SCHM chunk from the host build
+                                                    (mod_dump.c); none of it goes in the image (M5, gen_schema.py) */
 #include "jt_schema.h"
 MOD3_SCHEMA(JT_SCHEMA);
+#endif
 
 #ifndef JT_OUT_Q15
 #define JT_OUT_Q15 32768                         /* the engine's Q15 out to the part's samples (32768: as it is; Melodee's
@@ -47,6 +57,8 @@ typedef struct {
     uint32_t live, nq;                           /* JT_LIVE once started; frames in q (< MV_CTL) */
     uint32_t told;                               /* 1: the engine's bytes past JT_PRE are a preset's the part's patch
                                                     has not got (jt_patch_in) */
+    int16_t mline[MV_FX_MLEN];                   /* the Multi-FX line (Q13) */
+    int16_t dline[MV_FX_DLEN];                   /* the delay line (Q13) */
     uint8_t vnote[MOD3_NVOICE], vgate[MOD3_NVOICE];   /* each Melodee voice's JT note, and whether it is still down */
 } jt_part_t;
 
@@ -59,6 +71,8 @@ static jt_part_t *jt_of(const mod_part_v3 *t)
     uint32_t i;
     if (p && p->live != JT_LIVE) {
         mv_engine_init(&p->e);
+        p->e.fx.ml = p->mline;                   /* (the lines: zero, as the part's memory comes) */
+        p->e.fx.dl = p->dline;
         for (i = 0; i < MV_PATCH_BYTES; i++)
             p->seen[i] = 0xFFu;                  /* (bytes are 7-bit: the next look copies the patch in) */
         p->live = JT_LIVE;
@@ -91,6 +105,57 @@ static int jt_tail_fix(uint8_t *p)
     return 0;
 }
 
+/* a parameter's value as stored (a pair: 0..254, the high byte first) / set it, held to its range (mv_patch.c's
+ * mv_param_get / mv_param_set on jt_ranges.h: the module links none of MV_PARAMS) */
+static int32_t jt_get(const uint8_t *b, uint32_t k)
+{
+    const uint8_t *r = JT_RANGE[k];
+    return r[1] == 2u ? (int32_t)((uint32_t)b[r[0]] << 7 | b[r[0] + 1u]) : b[r[0]];
+}
+static void jt_set(uint8_t *b, uint32_t k, int32_t v)
+{
+    const uint8_t *r = JT_RANGE[k];
+    v = md_clamp(v, r[2], r[3]);
+    if (r[1] == 2u) {
+        b[r[0]] = (uint8_t)((uint32_t)v >> 7);
+        b[r[0] + 1u] = (uint8_t)((uint32_t)v & 0x7Fu);
+    } else {
+        b[r[0]] = (uint8_t)v;
+    }
+}
+
+/* mv_patch_sanitize on jt_ranges.h: 7-bit bytes, a printable name, every parameter in its range */
+static void jt_sanitize(uint8_t *b)
+{
+    uint32_t i;
+    int32_t v;
+    for (i = 0; i < MV_PATCH_BYTES; i++)
+        if (b[i] > 0x7Fu) b[i] &= 0x7Fu;
+    for (i = MV_NAME_OFF; i < MV_NAME_OFF + MV_NAME_LEN; i++)
+        if (b[i] < 32u || b[i] > 125u) b[i] = ' ';
+    for (i = 0; i < JT_NPARAM; i++) {
+        v = jt_get(b, i);
+        if (v < JT_RANGE[i][2] || v > JT_RANGE[i][3]) jt_set(b, i, v);
+    }
+}
+
+/* the schema's MOD3_SK_CALL parameters (signed ones and pairs: id = the patch byte): value - centre */
+static int32_t jt_pget(const mod_part_v3 *t, const uint8_t *patch, uint32_t id)
+{
+    (void)t;
+    return id < MV_PATCH_BYTES && JT_AT[id] < JT_NPARAM ? jt_get(patch, JT_AT[id]) - JT_RANGE[JT_AT[id]][4] : 0;
+}
+static int jt_pput(mod_part_v3 *t, uint8_t *patch, uint32_t id, int32_t v)
+{
+    int32_t was;
+    (void)t;
+    if (id >= MV_PATCH_BYTES || JT_AT[id] >= JT_NPARAM)
+        return 0;
+    was = jt_get(patch, JT_AT[id]);
+    jt_set(patch, JT_AT[id], v + JT_RANGE[JT_AT[id]][4]);
+    return jt_get(patch, JT_AT[id]) != was;
+}
+
 /* the part's patch into the engine when its bytes changed (zeros: the part's synth is switching, nothing to take) */
 static void jt_patch_in(const mod_part_v3 *t, jt_part_t *p)
 {
@@ -120,7 +185,7 @@ static void jt_patch_in(const mod_part_v3 *t, jt_part_t *p)
             p->e.patch.b[i] = src[i];
         p->told = 0;
     }
-    (void)mv_patch_sanitize(&p->e.patch);        /* (an edit or a sent patch out of range: held in range) */
+    jt_sanitize(p->e.patch.b);                   /* (an edit or a sent patch out of range: held in range) */
 }
 
 /* main loop: the part's patch was written. A preset picked: its own bytes past JT_PRE (see jt_tail_fix) */
@@ -254,6 +319,8 @@ static const mod_engine_v3 JT80X0 = {
     .cap = jt_cap,
     .state = jt_state,
     .patch_changed = jt_patch_changed,
+    .pget = jt_pget,
+    .pput = jt_pput,
     .caps = MOD3_CAP_WHEEL,                      /* (the engine plays the mod wheel: JP LFO2 MOD) */
 };
 

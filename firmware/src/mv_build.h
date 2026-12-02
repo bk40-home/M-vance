@@ -97,6 +97,6 @@
 #if MV_PARTS == 1 && MV_XFER
 #error "mv_build.h: MV_PARTS 1 needs MV_XFER 0 (the transfer is the JP's two-part performance)"
 #endif
-#if MV_DLY_MS < 200u || MV_DLY_MS > 1303u
-#error "mv_build.h: MV_DLY_MS is 200..1303 (the pool holds 1303 ms at most)"
+#if MV_DLY_MS < (MV_MELODEE ? 156u : 200u) || MV_DLY_MS > 1303u
+#error "mv_build.h: MV_DLY_MS is 200..1303 (the pool holds 1303 ms at most; the Melodee module 156: MONO SHORT's top)"
 #endif

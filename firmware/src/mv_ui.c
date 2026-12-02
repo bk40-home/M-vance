@@ -324,7 +324,6 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const SVMODE[3] = {"WRITE", "SWAP", "FACTORY"};
     static const char *const KMODE[3] = {"SINGLE", "DUAL", "SPLIT"};
     static const char *const PANEL[3] = {"UPPER", "LOWER", "BOTH"};
-    static const char *const VSPL[7] = {"1+7", "2+6", "3+5", "4+4", "5+3", "6+2", "7+1"};   /* LOWER + UPPER */
     static const char *const ARPP[4] = {"AUTO", "UPPER", "LOWER", "BOTH"};
     static const char *const SQQ[MV_SQQ_N] = {"OFF", "1/16", "1/8", "1/16T", "1/8T"};
     static const char *const SQX[MV_SQX_N] = {"OFF", "LOWER", "UPPER", "BOTH"};   /* TRANSPOSE: its tracks */
@@ -365,7 +364,16 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_ARP + MV_ARP_ORDER: return AORDER[v & 1u];
     case P_SV + 3: return SVMODE[v < 3u ? v : 0u];
     case P_PF + MV_PF_MODE: return KMODE[v < 3u ? v : 0u];
-    case P_PF + MV_PF_VSPLIT: return VSPL[v < 7u ? v : 3u];
+    case P_PF + MV_PF_VSPLIT: {                 /* LOWER + UPPER of the voices there are now (mv_vsplit_lo) */
+        static char vsp[8];
+        const uint32_t n = mv_nv_avail(), lo = mv_vsplit_lo(v < 7u ? v : 3u, n);
+        char *q = vsp;
+        if (lo > 9u) *q++ = (char)('0' + lo / 10u);
+        *q++ = (char)('0' + lo % 10u); *q++ = '+';
+        if (n - lo > 9u) *q++ = (char)('0' + (n - lo) / 10u);
+        *q++ = (char)('0' + (n - lo) % 10u); *q = 0;
+        return vsp;
+    }
     case P_PF + MV_PF_ARP: return ARPP[v & 3u];
     case P_PANEL: return PANEL[v < 3u ? v : 0u];
     case P_LSYNC: return SYNC[v < MV_LFO1_SYNC_N ? v : 0u];
