@@ -67,8 +67,9 @@ static const ui_page_t PAGES[] = {
     {"OSC 2", BTN_EDIT, 1, 2, {35, 36, P_NONE, P_NONE}},       /* RANGE FINE/WIDE */
     {"OSC COMMON", BTN_EDIT, 0, 1, {21, 22, 23, 73}},          /* RING X-MOD BALANCE SHIFT */
     {"PITCH ENV", BTN_ENV, 0, 1, {27, 28, 29, P_NONE}},        /* DEPTH ATTACK DECAY */
-    {"FILTER", BTN_SEL, 0, 2, {39, 40, 41, 42}},               /* TYPE SLOPE CUTOFF RESO */
-    {"FILTER", BTN_SEL, 1, 2, {43, 44, 45, 46}},               /* KEY FOLLOW, LFO1, LFO2, ENV DEPTH */
+    {"FILTER", BTN_SEL, 0, 3, {39, 40, 41, 42}},               /* TYPE SLOPE CUTOFF RESO */
+    {"FILTER", BTN_SEL, 1, 3, {43, 44, 45, 46}},               /* KEY FOLLOW, LFO1, LFO2, ENV DEPTH */
+    {"FILTER", BTN_SEL, 2, 3, {240, P_NONE, P_NONE, P_NONE}},  /* OCT CTRL (JT-80x0's own, byte 240; Kris 2 Dec) */
     {"FILTER ENV", BTN_ENV, 0, 1, {47, 48, 49, 50}},           /* A D S R */
     {"AMP", BTN_SEL, 0, 1, {51, 52, 53, 58}},                  /* LEVEL, LFO1 (pan), LFO2, LFO1 MOD (pan mode) */
     {"AMP ENV", BTN_ENV, 0, 1, {54, 55, 56, 57}},              /* A D S R */
@@ -209,10 +210,11 @@ static const char *btn_name(uint32_t b)
  * table's 7-character forms, the rest are the table's (mv_params.h) */
 static const char *col_label(const mv_engine_t *e, uint32_t p)
 {
-    static const char *const C1A[7] = {"DETUNE", "OFFSET", "CUTOFF", "HARMON", "PW", "SHAPE", "SHAPE"};
-    static const char *const C1B[7] = {"MIX", "LFO1", "RESO", "FEEDBK", "PWM", "LFO1", "LFO1"};
-    static const char *const C2A[4] = {"PW", "SHAPE", "SHAPE", "CUTOFF"};
-    static const char *const C2B[4] = {"PWM", "LFO1", "LFO1", "RESO"};
+    /* (then JT-80x0's: SINE, OSC1 7 / OSC2 4: no shape, CTRL1 / CTRL2 unused; WT 1, WT 2: SCAN, LFO1 -> SCAN) */
+    static const char *const C1A[10] = {"DETUNE", "OFFSET", "CUTOFF", "HARMON", "PW", "SHAPE", "SHAPE", "-", "SCAN", "SCAN"};
+    static const char *const C1B[10] = {"MIX", "LFO1", "RESO", "FEEDBK", "PWM", "LFO1", "LFO1", "-", "LFO1", "LFO1"};
+    static const char *const C2A[7] = {"PW", "SHAPE", "SHAPE", "CUTOFF", "-", "SCAN", "SCAN"};
+    static const char *const C2B[7] = {"PWM", "LFO1", "LFO1", "RESO", "-", "LFO1", "LFO1"};
     const uint8_t *b = ui_patch(e, p)->b;
     switch (p) {
     case P_PF + MV_PF_MODE: return "MODE";
@@ -277,10 +279,10 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_THEME: return "THEME";
     case P_COLOUR: return "COLOUR";
 #endif
-    case 31: return C1A[b[30] < 7u ? b[30] : 5u];
-    case 32: return C1B[b[30] < 7u ? b[30] : 5u];
-    case 37: return C2A[b[33] & 3u];
-    case 38: return C2B[b[33] & 3u];
+    case 31: return C1A[b[30] < 10u ? b[30] : 5u];
+    case 32: return C1B[b[30] < 10u ? b[30] : 5u];
+    case 37: return C2A[b[33] < 7u ? b[33] : 1u];
+    case 38: return C2B[b[33] < 7u ? b[33] : 1u];
     case 16: case 19: return p == 16u ? "WAVE" : "RATE 2";
     case 17: return "RATE 1";
     case 20: return "DEPTH>";
@@ -307,9 +309,9 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const LW[4] = {"TRI", "SAW", "SQR", "RANDOM"};
     static const char *const DEST[3] = {"OSC1+2", "OSC2", "X-MOD"};
     static const char *const DSEL[3] = {"PITCH", "FILTER", "AMP"};
-    static const char *const W1[7] = {"SSAW", "TRIMOD", "NOISE", "FBK", "SQR", "SAW", "TRI"};
-    static const char *const W2[4] = {"SQR", "SAW", "TRI", "NOISE"};
-    static const char *const FT[3] = {"HPF", "BPF", "LPF"};
+    static const char *const W1[10] = {"SSAW", "TRIMOD", "NOISE", "FBK", "SQR", "SAW", "TRI", "SINE", "WT 1", "WT 2"};
+    static const char *const W2[7] = {"SQR", "SAW", "TRI", "NOISE", "SINE", "WT 1", "WT 2"};   /* (SINE, WT: JT-80x0's) */
+    static const char *const FT[5] = {"HPF", "BPF", "LPF", "SH-101", "MOOG"};   /* 3, 4: JT-80x0's own (mv_fltx.h) */
     static const char *const SL[2] = {"-12", "-24"};
     static const char *const PAN[3] = {"OFF", "AUTO", "MANUAL"};
     static const char *const GAIN[3] = {"0dB", "+6dB", "+12dB"};
@@ -339,9 +341,9 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case 16: return LW[v & 3u];
     case 20: return DSEL[v < 3u ? v : 0u];
     case 24: return DEST[v < 3u ? v : 0u];
-    case 30: return W1[v < 7u ? v : 0u];
-    case 33: return W2[v & 3u];
-    case 39: return FT[v < 3u ? v : 2u];
+    case 30: return W1[v < 10u ? v : 0u];
+    case 33: return W2[v < 7u ? v : 0u];
+    case 39: return FT[v < 5u ? v : 2u];
     case 40: return SL[v & 1u];
     case 58: return PAN[v < 3u ? v : 0u];
     case 245: return GAIN[v < 3u ? v : 0u];

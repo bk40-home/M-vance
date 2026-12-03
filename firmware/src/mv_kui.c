@@ -184,7 +184,7 @@ static void kui_knob(uint32_t p, const char *lab, int hot, kit_knob_t *k)
     } else if (kui_raw(p, &v, &lo, &hi)) { k->w = KIT_W_VALUE; k->v = kit_ang(v, lo, hi); }
     else k->w = KIT_W_READ;
     if (p == 41u) {                             /* CUTOFF: the span the filter envelope's ENV DEPTH adds */
-        const int32_t a = PS(46);
+        const int32_t a = PS(46) * PV(240) / 127;   /* (x OCT CTRL: the share of the ENV that reaches the cutoff) */
         if (a) { k->mod = 1; k->m0 = k->v; k->m1 = kit_ang(PV(41) + a, 0, 127); }
     }
 }
@@ -275,9 +275,11 @@ static void g_env(uint32_t kind)
 static void g_filter(void)
 {
     static const uint8_t SH[3][2] = {{2, 4}, {3, 5}, {0, 1}};   /* [HPF BPF LPF][-12 -24] -> UI_FLT's shape */
-    const uint32_t sh = SH[clampi(PV(39), 0, 2)][PV(40) & 1], hb = hot_p();
+    /* (JT-80x0's types: 3 SH-101 drawn as the JP's LPF -24, the nearest response (SLOPE does not apply to it); 4 MOOG
+     * as the JP's LPF at its SLOPE) */
+    const uint32_t sh = SH[clampi(PV(39), 0, 2)][PV(39) == 3 ? 1 : PV(40) & 1], hb = hot_p();
     const int32_t rq = PN(42) * 7 * 16 / 127, r0 = rq >> 4, fr = rq & 15, r1 = r0 < 7 ? r0 + 1 : 7;
-    const int32_t y0 = PY0 + 22, amt = PS(46);  /* 0 dB; a pixel a dB */
+    const int32_t y0 = PY0 + 22, amt = PS(46) * PV(240) / 127;   /* 0 dB; a pixel a dB. ENV DEPTH x OCT CTRL */
     int32_t pass, x;
     char s[16], *p;
     grid(8, 4);
@@ -302,7 +304,8 @@ static void g_filter(void)
             fill(PX0 + clampi(cx, 0, PW - 1), PY0, 1, PY1 - PY0, KT.dim);
         } else curve(yv, PW + 1, PX0, 16, KT.accent, 1);
     }
-    p = ks(s, PC(39)); *p++ = ' '; ks(p, PC(40));
+    p = ks(s, PC(39));
+    if (PV(39) != 3) { *p++ = ' '; ks(p, PC(40)); }   /* (SH-101: one slope) */
     chip(PX0 + PW, PY0 - 4, s, KT.theme, 2);
 }
 
@@ -354,15 +357,19 @@ static int32_t w_jp1(uint32_t w, uint32_t ph, int32_t c1, int32_t c2)
     case 3: return (w_saw(ph) * (127 - c2) + w_saw(ph * (2u + (uint32_t)c1 / 32u)) * c2) / 127;   /* FEEDBACK */
     case 4: return w_pulse(ph, 32768u + (uint32_t)c1 * 30000u / 127u);   /* SQR: CTRL1 the width */
     case 6: return w_tri(ph);
+    case 7: return w_sin(ph);                   /* SINE (JT-80x0's own) */
+    case 8: case 9: return mv_wt_draw(w - 8u, (uint32_t)c1, ph);   /* WT 1, WT 2 at SCAN (JT-80x0's own) */
     default: return w_saw(ph);                  /* SUPER SAW's middle saw, SAW */
     }
 }
-static int32_t w_jp2(uint32_t w, uint32_t ph, int32_t c1)   /* OSC2: SQR SAW TRI NOISE */
+static int32_t w_jp2(uint32_t w, uint32_t ph, int32_t c1)   /* OSC2: SQR SAW TRI NOISE, SINE (JT-80x0's own) */
 {
-    switch (w & 3u) {
+    switch (w) {
     case 0: return w_pulse(ph, 32768u + (uint32_t)c1 * 30000u / 127u);
     case 1: return w_saw(ph);
     case 2: return w_tri(ph);
+    case 4: return w_sin(ph);
+    case 5: case 6: return mv_wt_draw(w - 5u, (uint32_t)c1, ph);
     default: return w_rnd(ph >> 9);
     }
 }
@@ -1180,7 +1187,7 @@ static uint32_t page_kind(const ui_page_t *pg)
     case 33: case 35: return G_OSC2;
     case 21: return G_MIX;
     case 27: return G_PENV;
-    case 39: case 43: return G_FILT;
+    case 39: case 43: case 240: return G_FILT;
     case 47: return G_FENV;
     case 51: return G_AMP;
     case 54: return G_AENV;

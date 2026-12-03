@@ -81,6 +81,9 @@
 #include "mv_seq.h"
 #include "mv_lim.h"
 #include "mv_perf.h"                         /* the performance bytes: MV_PF_*, MV_KEY_*, MV_TO_* */
+#if MV_FLT_X
+#include "mv_fltx.h"                         /* FILTER TYPE 3 SH-101 / 4 MOOG (float, apart: Kris 2 Dec) */
+#endif
 
 #ifndef MV_NV
 #define MV_NV 8u                                /* voices built in; how many play is mv_engine_t.nv (1..MV_NV). The
@@ -111,6 +114,9 @@ typedef struct {
     uint8_t nkey[2][2];                         /* the CTRL1 / CTRL2 bytes each noise filter was set for */
     mv_env_t aenv, fenv, penv;
     mv_flt_t flt;
+#if MV_FLT_X
+    mv_fltx_t fx;                               /* FILTER TYPE 3 / 4's coefficients and state (mv_fltx.h) */
+#endif
     int32_t gain;                               /* the amp gain reached at the end of the last block, Q15 */
     uint32_t clk;                               /* sync master clock: OSC1's unmodulated phase (Q32) */
     uint32_t g_cur, g_tgt;                      /* PORTAMENTO: where the slide is / its note (note-only steps, Q32) */

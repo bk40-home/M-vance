@@ -23,16 +23,21 @@ params:
   27:  {key: PENV_DEPTH,   label: DEPTH,   sec: PENV,  status: HAVE,  law: jp_mod_env,    jt: JpModLaw envPitchSemis}
   28:  {key: PENV_A,       label: ATTACK,  sec: PENV,  status: HAVE,  law: jp_env_tau,    jt: JpEnvLaw}
   29:  {key: PENV_D,       label: DECAY,   sec: PENV,  status: HAVE,  law: jp_env_tau,    jt: JpEnvLaw}
-  30:  {key: OSC1_WAVE,    label: WAVE,    sec: OSC1,  status: HAVE,  law: enum,          jt: OscCore 13/20/noise/21/12/18/19}
+  30:  {key: OSC1_WAVE,    label: WAVE,    sec: OSC1,  status: HAVE,  law: enum,          jt: OscCore 13/20/noise/21/12/18/19,
+        names_add: [SINE, WT 1, WT 2]}   # JT-80x0's own (Kris 2 Dec): 7 SINE (the JT's Wave::Sine), 8.. the wavetable
+                                         # banks of tools/wt/wt.txt (one name a bank, in its order); the JP sends 0..6
   31:  {key: OSC1_C1,      label: CTRL1,   sec: OSC1,  status: HAVE,  law: per_wave,      jt: per wave (DETUNE/OFFSET/FREQ/HARM/PW/SHAPE)}
   32:  {key: OSC1_C2,      label: CTRL2,   sec: OSC1,  status: HAVE,  law: per_wave,      jt: per wave (MIX/LFO1/RESO/FBK/PWM/LFO1)}
-  33:  {key: OSC2_WAVE,    label: WAVE,    sec: OSC2,  status: HAVE,  law: enum,          jt: BLP/JvSAW/JvTRI/noise}
+  33:  {key: OSC2_WAVE,    label: WAVE,    sec: OSC2,  status: HAVE,  law: enum,          jt: BLP/JvSAW/JvTRI/noise,
+        names_add: [SINE, WT 1, WT 2]}   # JT-80x0's own (Kris 2 Dec): 4 SINE, 5.. the wavetable banks; the JP sends 0..3
   34:  {key: OSC2_SYNC,    label: SYNC,    sec: OSC2,  status: HAVE,  law: switch,        jt: OscSection sync}
   35:  {key: OSC2_RANGE,   label: RANGE,   sec: OSC2,  status: ADAPT, law: osc2_range,    jt: osc2.pitch_offset (+WIDE)}
   36:  {key: OSC2_FINE,    label: FINE,    sec: OSC2,  status: ADAPT, law: osc2_fine,     jt: Osc2Fine (+WIDE table)}
   37:  {key: OSC2_C1,      label: CTRL1,   sec: OSC2,  status: ADAPT, law: per_wave,      jt: per wave (PW/SHAPE/FREQ)}
   38:  {key: OSC2_C2,      label: CTRL2,   sec: OSC2,  status: ADAPT, law: per_wave,      jt: per wave (PWM/LFO1/RESO)}
-  39:  {key: FLT_TYPE,     label: TYPE,    sec: FILT,  status: HAVE,  law: enum,          jt: JpFilter}
+  39:  {key: FLT_TYPE,     label: TYPE,    sec: FILT,  status: HAVE,  law: enum,          jt: JpFilter,
+        names_add: [SH-101, MOOG]}   # JT-80x0's own (Kris 2 Dec, mv_fltx.h): 3 SH-101 (sh101_vcf.h), 4 MOOG (the JT's
+                                     # MoogLinear4); the JP sends 0..2
   40:  {key: FLT_SLOPE,    label: SLOPE,   sec: FILT,  status: HAVE,  law: enum,          jt: JpFilter}
   41:  {key: CUTOFF,       label: CUTOFF,  sec: FILT,  status: HAVE,  law: jp_cutoff,     jt: JpFilter}
   42:  {key: RESO,         label: RESO,    sec: FILT,  status: HAVE,  law: jp_reso,       jt: JpFilter}
@@ -73,6 +78,12 @@ params:
   237: {key: IND_VELO,     label: IVELO,   sec: VELO,  status: STORE, law: none,          jt: "-"}
   238: {key: IND_CTRL,     label: ICTRL,   sec: CTRL,  status: STORE, law: none,          jt: "-"}
   239: {key: ENV_SOLO,     label: ENVSOLO, sec: VOICE, status: STORE, law: none,          jt: "-"}
+  # JT-80x0's own (Kris 2 Dec 2026, claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md): byte 240 is in no JE
+  # parameter (a JP sends 0). OCT CTRL, the JT's filter.octave_control: how much of the filter ENV and the two LFOs reach
+  # the cutoff, 127 = all (10.4 octaves at full ENV DEPTH: the JP's own law, as now) .. 0 = none. Stored INVERTED, so the
+  # 0 every JP patch and every saved bank holds plays as the JP. No JP MODE2 CC
+  240: {key: OCT_CTRL,     label: OCT CTL, sec: FILT,  status: NEW,   law: oct_ctrl,      jt: FilterSection octaveControl,
+        ext: {min: 0, max: 127, default: 127, disp: INV}}
   241: {key: OSC2_EXT,     label: EXTIN,   sec: OSC2,  status: DROP,  law: none,          jt: "-"}
   242: {key: VMOD_SEND,    label: VMSEND,  sec: VOICE, status: DROP,  law: none,          jt: "-"}
   243: {key: UNISON,       label: UNISON,  sec: VOICE, status: ADAPT, law: switch,        jt: voice.unison}

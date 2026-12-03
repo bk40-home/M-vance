@@ -2,6 +2,10 @@
 /* M-vance oscillators: see mv_osc.h. Constants carry the JT float value they come from. */
 #include "mv_osc.h"
 #include "mv_build.h"                            /* MV_TRI_TABLE */
+#include "mv_tables.h"                           /* MV_SINE_Q15 */
+#if MV_WT
+#include "mv_wt.h"                               /* the wavetables (tools/gen_wt.py) */
+#endif
 #if MV_TRI_TABLE
 #include "mv_jvtri.h"                            /* the reduced JvTRI table (60 KB, flash) */
 #endif
@@ -75,6 +79,21 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
         o->ta = MV_JVTRI + j * MV_JVTRI_SPF + MV_JVTRI_OFF[lv];
         o->tb = o->ta + MV_JVTRI_SPF;
 #endif
+    } else if (wave == MV_W_SINE) {
+        /* no shape */
+#if MV_WT
+    } else if (wave == MV_W_WT) {
+        /* SCAN (k) over the bank's waves: the pair around it and the fraction (Q14); the level as JvTRI's */
+        const uint32_t nb = o->wtb < MV_WT_BANKS ? o->wtb : 0u, nf = MV_WT_N[nb];
+        const uint32_t pos = (uint32_t)(((uint64_t)(uint32_t)k * (nf - 1u)) >> 4);   /* Q20 x waves -> Q16 */
+        uint32_t j = pos >> 16, lv = 0;
+        if (j >= nf - 1u) { j = nf - 2u; o->tm = 16384; }
+        else o->tm = (int32_t)((pos & 0xFFFFu) >> 2);
+        while (lv + 1u < MV_WT_LEVELS && (uint64_t)MV_WT_HARM[lv] * o->inc > 0x80000000ull) lv++;
+        o->tlog2 = MV_WT_LOG2[lv];
+        o->ta = MV_WT_TAB + ((uint32_t)MV_WT_FIRST[nb] + j) * MV_WT_SPF + MV_WT_OFF[lv];
+        o->tb = o->ta + MV_WT_SPF;
+#endif
     } else {
         int32_t g = TRI_GMID_Q16 - (int32_t)(((int64_t)TRI_GK_Q16 * (k - 524288)) >> 20);
         uint32_t q, r, inv;
@@ -118,7 +137,7 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
             b3 = (int32_t)((((int64_t)x * (x - 32768)) * (x - 65536)) >> 18);                         \
             out[i] = ((saw * SAW_G_Q16) >> 16) - (int32_t)(((int64_t)c * b3) >> 31);   /* -> Q15 */   \
         }                                                                                              \
-    } else if (wave == MV_W_JVTRI) {                                                                   \
+    } else if (wave == MV_W_JVTRI || wave == MV_W_WT) {   /* (WT: the same reader, its bank's tables) */ \
         const int16_t *ta = o->ta, *tb = o->tb;                                                        \
         const int32_t tm = o->tm;                                                                      \
         const uint32_t lg = o->tlog2, sh = 32u - lg, mask = (1u << lg) - 1u;                          \
@@ -132,6 +151,16 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
             va = ta[ix] + (((ta[nx] - ta[ix]) * fr) >> 14);   /* (|diff| < 2^16, x 2^14: 32-bit) */  \
             vb = tb[ix] + (((tb[nx] - tb[ix]) * fr) >> 14);                                            \
             out[i] = va + (((vb - va) * tm) >> 14);   /* between the two SHAPE frames */               \
+        }                                                                                              \
+    } else if (wave == MV_W_SINE) {             /* 1024-step table, linear (-120 dB): no edges to band-limit */ \
+        (void)incq;                                                                                    \
+        for (i = 0; i < n; i++) {                                                                      \
+            uint32_t ix;                                                                               \
+            int32_t s0;                                                                                \
+            STEP;                                                                                      \
+            ix = ph >> 22;                                                                             \
+            s0 = MV_SINE_Q15[ix];                                                                      \
+            out[i] = s0 + (((MV_SINE_Q15[ix + 1u] - s0) * (int32_t)((ph >> 8) & 0x3FFFu) + 8192) >> 14); \
         }                                                                                              \
     } else {                                                                                           \
         int32_t g = o->tri_g;                                                                          \
@@ -174,6 +203,22 @@ void mv_osc_render_sync(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n, co
     uint32_t ph = o->ph, inc = o->inc, incq = (inc >> 15) | 1u, i;
     WAVE_LOOPS(ph = reset[i] == MV_NO_RESET ? ph + inc : reset[i])
     o->ph = ph;
+}
+
+/* ==== the screens' picture of a WT bank (mv_osc.h) ==== */
+int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16)
+{
+#if MV_WT
+    const uint32_t nb = bank < MV_WT_BANKS ? bank : 0u, nf = MV_WT_N[nb];
+    const uint32_t pos = (ctrl1 > 127u ? 127u : ctrl1) * (nf - 1u) * 256u / 127u;   /* Q8 waves */
+    const uint32_t j = pos >> 8 >= nf - 1u ? nf - 2u : pos >> 8, fr = pos - (j << 8);   /* (fr 256 at the top) */
+    const int16_t *a = MV_WT_TAB + ((uint32_t)MV_WT_FIRST[nb] + j) * MV_WT_SPF + MV_WT_OFF[2], *b = a + MV_WT_SPF;
+    const uint32_t i = (ph16 & 0xFFFFu) >> 10;  /* level 2: 64 samples */
+    return (a[i] * (int32_t)(256u - fr) + b[i] * (int32_t)fr) >> 9;   /* Q15 -> Q14 */
+#else
+    (void)bank; (void)ctrl1;
+    return (int32_t)(ph16 & 0xFFFFu) / 2 - 16384;   /* (no tables: SAW plays) */
+#endif
 }
 
 /* ==== Super Saw (law and cost in mv_osc.h) ==== */

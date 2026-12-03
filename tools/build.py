@@ -208,7 +208,12 @@ def build_app():
             ("cc", "-c", FW / "hal" / "fm1_isr.S", "-o", OUT / "fm1_isr.o"),
             ("cc", *flags, "-c", FW / "src" / "mvance.c", "-o", OUT / "mvance.o"),
             # the DSP apart at -O2 (firmware/src/mv_dsp.c says why); the platform and the app stay at -Os
-            ("cc", *[f for f in flags if f != "-Os"], "-O2", "-c", FW / "src" / "mv_dsp.c", "-o", OUT / "mv_dsp.o")]
+            ("cc", *[f for f in flags if f != "-Os"], "-O2", "-DMV_FLTX_APART=1", "-c", FW / "src" / "mv_dsp.c",
+             "-o", OUT / "mv_dsp.o"),
+            # FILTER TYPE 3 SH-101 / 4 MOOG (Kris 2 Dec, mv_fltx.h): the one DSP file with the FPU's flags (float), its
+            # interface integer-only, so mv_dsp.o is built exactly as before. -O2 as the DSP
+            ("cc", *[f for f in flags if f != "-Os"], "-O2", *FPU_FLAGS, "-c", FW / "src" / "mv_fltx.c",
+             "-o", OUT / "mv_fltx.o")]
     touch = BOARD == "fm1" and "-DFK_TOUCH=0" not in flags
     if touch:
         cmds.append(("cc", *flags, *FPU_FLAGS, "-c", KIT_TOUCH / "fk_touch_fpu.c", "-o", OUT / "fk_touch_fpu.o"))
@@ -222,7 +227,8 @@ def build_app():
         ld = OUT / "app.ld"
         ld.write_text(txt.replace("LENGTH = 0x8DFBC", f"LENGTH = {APP_SLOT:#X}".replace("0X", "0x")))
     tc("pi32v2/bin/ld", "--gc-sections", "-e", "_start", "-T", ld, OUT / "crt0.o", OUT / "fm1_vec.o",
-       OUT / "fm1_isr.o", OUT / "mvance.o", OUT / "mv_dsp.o", *([OUT / "fk_touch_fpu.o"] if touch else []), "-o", elf)
+       OUT / "fm1_isr.o", OUT / "mvance.o", OUT / "mv_dsp.o", OUT / "mv_fltx.o", *([OUT / "fk_touch_fpu.o"] if touch else []),
+       "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "dsptext.bin"):
         (OUT / sect).unlink(missing_ok=True)
     *_, syms, dis, rt, dt = tc_all(("common/bin/objcopy", "-O", "binary", "-j", ".text", elf, OUT / "text.bin"),

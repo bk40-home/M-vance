@@ -1,0 +1,25 @@
+# JT-80x0 wavetable banks (Kris 2 Dec 2026: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md, decisions 8a /
+# 9 / 10). tools/gen_wt.py reads this and writes firmware/gen/mv_wt.h. A bank is a [NAME] line, then its waves in the
+# order CTRL1 (SCAN) sweeps them, 2..32 each; a bank's place here is its WAVE value (OSC1 WT 1 = 8, WT 2 = 9; OSC2 5, 6).
+# A wave is either a .wav file (one single cycle, any length, 16-bit; a path relative to this folder or absolute: an
+# AKWF pack's own files) or, for these defaults, the JT-8000's generated AKWF headers: <bank folder>/<array name>.
+# These two are TEST DEFAULTS until Kris's own set: the JT's AKWF "Bw" banks (AKWF: check the pack's licence before
+# publishing a set). The panel names them WT 1 / WT 2 (tools/mvance-params.yaml names_add).
+[BLEND]
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0001
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0002
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0003
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0004
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0005
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0006
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0007
+AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0008
+[SQUARES]
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0001
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0010
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0020
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0030
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0040
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0050
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0060
+AKWF_BwSqu/akwf_akwf_bwsqu_akwf_squ_0070

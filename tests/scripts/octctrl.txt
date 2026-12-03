@@ -1,0 +1,20 @@
+# OCT CTRL (Kris 2 Dec: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md, 1b): FILTER 3/3, byte 240. Program 1
+# (Pluck 01: LPF -12, CUTOFF 24, ENV DEPTH +49). FM-1 ids: SEL 3; KNOB1 enc 2. The same note three times:
+#   0.2-0.9 s  OCT 127 (as every JP patch: the factory sound, unchanged)
+#   1.6-2.3 s  OCT 30: the envelope opens the filter ~1/4 as far (darker pluck)
+#   2.6-3.3 s  OCT 0: no ENV / LFO on the cutoff (CUTOFF 24 only)
+# tests/run_host.sh tests/scripts/octctrl.txt; tests/octctrl_test.py checks the brightness falls with OCT
+200 midi 0x90 48 100
+900 midi 0x80 48 0
+1000 btn 3
+1050 btn 3
+1100 btn 3
+1200 enc 2 -97
+1300 shot
+1600 midi 0x90 48 100
+2300 midi 0x80 48 0
+2400 enc 2 -60
+2500 shot
+2600 midi 0x90 48 100
+3300 midi 0x80 48 0
+3600 end

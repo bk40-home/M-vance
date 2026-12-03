@@ -8,7 +8,7 @@
 #define MV_PATCH_BYTES 248u          /* a JP-8080 patch; a JP-8000 patch is the first 239 */
 #define MV_NAME_OFF 0u
 #define MV_NAME_LEN 16u
-#define MV_NPARAMS 151u
+#define MV_NPARAMS 152u
 #define MV_NONE 0xFFu                  /* 'no parameter' in MV_PARAM_AT / MV_CC_PARAM */
 
 enum mv_disp {                         /* how a value is shown (the stored byte is always 0..max) */
@@ -16,7 +16,9 @@ enum mv_disp {                         /* how a value is shown (the stored byte 
     MV_D_SIGNED,                       /* value - centre (+-64, +-127, oct shift -2..+2) */
     MV_D_ENUM,                         /* names[value] */
     MV_D_CENT,                         /* value - centre, in cents (OSC2 FINE) */
-    MV_D_RANGE                         /* OSC2 RANGE: 0 = -WIDE, 50 = +WIDE, else value - 25 semitones */
+    MV_D_RANGE,                        /* OSC2 RANGE: 0 = -WIDE, 50 = +WIDE, else value - 25 semitones */
+    MV_D_INV                           /* a number stored inverted (byte = max - value): JT-80x0's own bytes whose
+                                          0, what every JP patch holds there, must mean 'as the JP' (OCT CTRL) */
 };
 enum mv_sec { MV_SEC_LFO1, MV_SEC_LFO2, MV_SEC_OSCC, MV_SEC_PITCH, MV_SEC_PENV, MV_SEC_OSC1, MV_SEC_OSC2, MV_SEC_FILT, MV_SEC_FENV, MV_SEC_AMP, MV_SEC_AENV, MV_SEC_FX, MV_SEC_VOICE, MV_SEC_CTRL, MV_SEC_VELO, MV_SEC_RSVD, MV_NSEC };
 enum mv_status { MV_ST_HAVE, MV_ST_ADAPT, MV_ST_NEW, MV_ST_STORE, MV_ST_DROP };
@@ -184,16 +186,17 @@ enum mv_param_id {
     MV_P_PATCH_GAIN = 148,          /* byte 245: enum; - */
     MV_P_EXT_TRIG = 149,            /* byte 246: none; - */
     MV_P_EXT_TRIG_DST = 150,        /* byte 247: none; - */
+    MV_P_OCT_CTRL = 151,            /* byte 240: oct_ctrl; FilterSection octaveControl */
 };
 
 static const char *const MV_N_LFO1_WAVE[] = {"TRIANGLE", "SAWTOOTH", "SQUARE", "RANDOM"};
 static const char *const MV_N_LFO2_DSEL[] = {"PITCH", "FILTER", "AMP"};
 static const char *const MV_N_RING[] = {"OFF", "ON"};
 static const char *const MV_N_MOD_DEST[] = {"OSC1+2", "OSC2", "X-MOD"};
-static const char *const MV_N_OSC1_WAVE[] = {"SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE"};
-static const char *const MV_N_OSC2_WAVE[] = {"SQR (PWM)", "SAW", "TRIANGLE", "NOISE"};
+static const char *const MV_N_OSC1_WAVE[] = {"SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE", "SINE", "WT 1", "WT 2"};
+static const char *const MV_N_OSC2_WAVE[] = {"SQR (PWM)", "SAW", "TRIANGLE", "NOISE", "SINE", "WT 1", "WT 2"};
 static const char *const MV_N_OSC2_SYNC[] = {"OFF", "ON"};
-static const char *const MV_N_FLT_TYPE[] = {"HPF", "BPF", "LPF"};
+static const char *const MV_N_FLT_TYPE[] = {"HPF", "BPF", "LPF", "SH-101", "MOOG"};
 static const char *const MV_N_FLT_SLOPE[] = {"-12dB/oct", "-24dB/oct"};
 static const char *const MV_N_PAN_MODE[] = {"OFF", "AUTO", "MANUAL"};
 static const char *const MV_N_MFX_TYPE[] = {"SUPER CHORUS SLW", "SUPER CHORUS MID", "SUPER CHORUS FST", "SUPER CHORUS CLR", "FLANGER SLOW", "FLANGER DEEP", "FLANGER FAST", "DEEP PHASING SLW", "JET PHASING", "TWISTING", "FREEZE PHASE 1", "FREEZE PHASE 2", "DISTORTION"};
@@ -227,16 +230,16 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {27, 1, 0, 127, 64, 64, MV_D_SIGNED, MV_SEC_PENV, MV_ST_HAVE, 25, "DEPTH", 0},
     {28, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_PENV, MV_ST_HAVE, 26, "ATTACK", 0},
     {29, 1, 0, 127, 64, 0, MV_D_NUM, MV_SEC_PENV, MV_ST_HAVE, 27, "DECAY", 0},
-    {30, 1, 0, 6, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_HAVE, 255, "WAVE", MV_N_OSC1_WAVE},
+    {30, 1, 0, 9, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_HAVE, 255, "WAVE", MV_N_OSC1_WAVE},
     {31, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_HAVE, 4, "CTRL1", 0},
     {32, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_HAVE, 76, "CTRL2", 0},
-    {33, 1, 0, 3, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "WAVE", MV_N_OSC2_WAVE},
+    {33, 1, 0, 6, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "WAVE", MV_N_OSC2_WAVE},
     {34, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "SYNC", MV_N_OSC2_SYNC},
     {35, 1, 0, 50, 25, 25, MV_D_RANGE, MV_SEC_OSC2, MV_ST_ADAPT, 21, "RANGE", 0},
     {36, 1, 0, 100, 50, 50, MV_D_CENT, MV_SEC_OSC2, MV_ST_ADAPT, 77, "FINE", 0},
     {37, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC2, MV_ST_ADAPT, 78, "CTRL1", 0},
     {38, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC2, MV_ST_ADAPT, 79, "CTRL2", 0},
-    {39, 1, 0, 2, 2, 0, MV_D_ENUM, MV_SEC_FILT, MV_ST_HAVE, 255, "TYPE", MV_N_FLT_TYPE},
+    {39, 1, 0, 4, 2, 0, MV_D_ENUM, MV_SEC_FILT, MV_ST_HAVE, 255, "TYPE", MV_N_FLT_TYPE},
     {40, 1, 0, 1, 1, 0, MV_D_ENUM, MV_SEC_FILT, MV_ST_HAVE, 255, "SLOPE", MV_N_FLT_SLOPE},
     {41, 1, 0, 127, 127, 0, MV_D_NUM, MV_SEC_FILT, MV_ST_HAVE, 74, "CUTOFF", 0},
     {42, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_FILT, MV_ST_HAVE, 71, "RESO", 0},
@@ -364,6 +367,7 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {245, 1, 0, 2, 0, 0, MV_D_ENUM, MV_SEC_AMP, MV_ST_NEW, 255, "GAIN", MV_N_PATCH_GAIN},
     {246, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_DROP, 255, "EXTTRIG", MV_N_EXT_TRIG},
     {247, 1, 0, 2, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_DROP, 255, "TRIGDST", MV_N_EXT_TRIG_DST},
+    {240, 1, 0, 127, 127, 0, MV_D_INV, MV_SEC_FILT, MV_ST_NEW, 255, "OCT CTL", 0},
 };
 
 static const uint8_t MV_PARAM_AT[248] = {
@@ -382,7 +386,7 @@ static const uint8_t MV_PARAM_AT[248] = {
     118, 255, 119, 255, 120, 255, 121, 255, 122, 255, 123, 255, 124, 255, 125, 255,
     126, 255, 127, 255, 128, 255, 129, 255, 130, 255, 131, 255, 132, 255, 133, 255,
     134, 255, 135, 255, 136, 255, 137, 255, 138, 255, 139, 255, 140, 141, 142, 143,
-    255, 144, 145, 146, 147, 148, 149, 150,
+    151, 144, 145, 146, 147, 148, 149, 150,
 };
 static const uint8_t MV_CC_PARAM[128] = {
     255, 255, 255, 255, 15, 54, 255, 35, 7, 255, 255, 255, 48, 49, 255, 255,
@@ -413,4 +417,4 @@ static const uint8_t MV_PATCH_INIT[248] = {
     0, 0, 0, 0, 10, 0, 0, 0,
 };
 
-/* reserved bytes (in no JE parameter; kept as received): 240 */
+/* reserved bytes (in no JE parameter; kept as received): none */

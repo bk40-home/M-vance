@@ -16,6 +16,9 @@ int32_t mv_param_get(const mv_patch_t *p, uint32_t id)
     d = &MV_PARAMS[id];
     if (d->size == 2)                           /* 0..254 as two 7-bit bytes, the high one (0 or 1) first */
         return (int32_t)(((uint32_t)p->b[d->off] << 7) | p->b[d->off + 1u]);
+    if (d->disp == MV_D_INV)                    /* JT-80x0's own bytes (OCT CTRL): stored max - value, so a JP patch's 0
+                                                   there reads as the full value (mv_params.h MV_D_INV) */
+        return (int32_t)d->max - (int32_t)p->b[d->off];
     return p->b[d->off];
 }
 
@@ -35,7 +38,7 @@ void mv_param_set(mv_patch_t *p, uint32_t id, int32_t v)
         p->b[d->off] = (uint8_t)((uint32_t)v >> 7);
         p->b[d->off + 1u] = (uint8_t)((uint32_t)v & 0x7Fu);
     } else {
-        p->b[d->off] = (uint8_t)v;
+        p->b[d->off] = (uint8_t)(d->disp == MV_D_INV ? d->max - v : v);
     }
 }
 
@@ -129,6 +132,9 @@ int mv_sysex_parse(const uint8_t *msg, uint32_t n, mv_patch_t *p, int32_t *patch
     }
     for (i = 0; i < len; i++)
         p->b[(uint32_t)off + i] = msg[10u + i];
+    /* a whole JP-8000 patch (239 bytes from the start) does not reach byte 240, JT-80x0's OCT CTRL: set it as the JP
+     * plays (0 = full), so the import does not keep the last patch's (the JP-8080's 248 bytes carry it: 0 from a JP) */
+    if (off == 0 && len >= 239u && len <= 240u) p->b[MV_PARAMS[MV_P_OCT_CTRL].off] = 0;
     mv_patch_sanitize(p);
     if (patch_no) *patch_no = pn;
     return MV_SX_OK;

@@ -71,6 +71,11 @@ def main():
     j, je, byname = load_je()
     lists = j["valuelists"]
     ovl = yaml.safe_load(OVL.read_text(encoding="utf-8"))["params"]
+    # JT-80x0's own parameters (Kris 2 Dec: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md): bytes no JE
+    # parameter uses, described in the overlay itself (an `ext:` entry). They are appended AFTER the JE's parameters,
+    # so every MV_P_ id the firmware, the VIBE copy and the web pages already use keeps its number
+    ext = {off: o for off, o in ovl.items() if "ext" in o}
+    ovl = {off: o for off, o in ovl.items() if "ext" not in o}
     params = []                                          # dicts, in byte order
     covered = [None] * NBYTES                            # byte -> param key (both bytes of a pair)
     for i in range(NAME_LEN):
@@ -105,6 +110,9 @@ def main():
             if len(names) < mx + 1:
                 fail(f"byte {off}: {tt} has {len(names)} names for max {mx}")
             names = names[: mx + 1]
+            if o.get("names_add"):                       # JT-80x0 values past the JP's (the JP never sends them)
+                names = names + list(o["names_add"])
+                mx += len(o["names_add"])
         else:
             fail(f"byte {off}: unknown value list {tt!r}")
         centre = (mx + 1) // 2 if disp in ("SIGNED", "CENT", "RANGE") else 0
@@ -121,6 +129,26 @@ def main():
             covered[off + k] = o["key"]
         params.append(dict(off=off, size=size, min=mn, max=mx, dfl=dfl, centre=centre, disp=disp, names=names,
                            cc=0xFF, **o))
+    for off in sorted(ext):
+        o = ext[off]
+        x = o["ext"]
+        if off in je or not NAME_LEN <= off < NBYTES:
+            fail(f"ext byte {off} is a JE parameter or outside the patch")
+        if len(o["label"]) > 7:
+            fail(f"byte {off}: label {o['label']!r} is longer than 7")
+        if o["sec"] not in SECTIONS or o["status"] not in STATUSES or x["disp"] not in ("NUM", "INV", "ENUM"):
+            fail(f"ext byte {off}: unknown section, status or disp")
+        mn, mx, dfl = x["min"], x["max"], x["default"]
+        if not (0 <= mn <= dfl <= mx <= 127):
+            fail(f"ext byte {off}: range/default")
+        names = list(x["names"]) if x["disp"] == "ENUM" else None
+        if names is not None and len(names) != mx + 1:
+            fail(f"ext byte {off}: {len(names)} names for max {mx}")
+        if covered[off] is not None:
+            fail(f"byte {off} covered twice")
+        covered[off] = o["key"]
+        params.append(dict(off=off, size=1, min=mn, max=mx, dfl=dfl, centre=0, disp=x["disp"], names=names, cc=0xFF,
+                           **{k: v for k, v in o.items() if k != "ext"}))
     keys = [p["key"] for p in params]
     if len(set(keys)) != len(keys):
         fail("duplicate keys: " + ", ".join(k for k in keys if keys.count(k) > 1))
@@ -148,7 +176,7 @@ def main():
         if p["size"] == 2:
             init[p["off"]], init[p["off"] + 1] = p["dfl"] >> 7, p["dfl"] & 0x7F
         else:
-            init[p["off"]] = p["dfl"]
+            init[p["off"]] = p["max"] - p["dfl"] if p["disp"] == "INV" else p["dfl"]
     at = [0xFF] * NBYTES
     for n, p in enumerate(params):
         at[p["off"]] = n
@@ -173,7 +201,9 @@ def main():
     w("    MV_D_SIGNED,                       /* value - centre (+-64, +-127, oct shift -2..+2) */")
     w("    MV_D_ENUM,                         /* names[value] */")
     w("    MV_D_CENT,                         /* value - centre, in cents (OSC2 FINE) */")
-    w("    MV_D_RANGE                         /* OSC2 RANGE: 0 = -WIDE, 50 = +WIDE, else value - 25 semitones */")
+    w("    MV_D_RANGE,                        /* OSC2 RANGE: 0 = -WIDE, 50 = +WIDE, else value - 25 semitones */")
+    w("    MV_D_INV                           /* a number stored inverted (byte = max - value): JT-80x0's own bytes whose")
+    w("                                          0, what every JP patch holds there, must mean 'as the JP' (OCT CTRL) */")
     w("};")
     w("enum mv_sec { " + ", ".join(f"MV_SEC_{s}" for s in SECTIONS) + ", MV_NSEC };")
     w("enum mv_status { " + ", ".join(f"MV_ST_{s}" for s in STATUSES) + " };")
@@ -215,7 +245,7 @@ def main():
     table("MV_CC_PARAM", ccmap)
     table("MV_PATCH_INIT", init)
     w("")
-    w("/* reserved bytes (in no JE parameter; kept as received): " + ", ".join(map(str, reserved)) + " */")
+    w("/* reserved bytes (in no JE parameter; kept as received): " + (", ".join(map(str, reserved)) or "none") + " */")
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text("\n".join(L) + "\n", encoding="utf-8")
     print(f"gen_params: {len(params)} parameters, {sum(c != 0xFF for c in ccmap)} CCs, reserved bytes {reserved} -> {OUT.relative_to(ROOT)}")

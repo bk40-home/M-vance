@@ -21,10 +21,19 @@ done
 # the filter's cutoff -> g to the ceiling (Kris 25 Nov: the P1 finding), as the FM-1 and at the VIBE's 48 kHz
 cc $CF -o "$OUT/mv_flt_g_test" tests/mv_flt_g_test.c -lm && "$OUT/mv_flt_g_test"
 cc $CF -DMV_RATE_RT -o "$OUT/mv_flt_g_test48" tests/mv_flt_g_test.c -lm && "$OUT/mv_flt_g_test48"
+# JT-80x0's extra FILTER TYPEs (Kris 2 Dec, mv_fltx.h; float): the SH-101's pitch, range and determinism
+cc $CF -Wdouble-promotion -o "$OUT/mv_fltx_test" tests/mv_fltx_test.c -lm && "$OUT/mv_fltx_test"
+# SINE (OSC1 7 / OSC2 4, Kris 2 Dec): level and purity of the table read; the wavetables (gen_wt.py checks its levels)
+python3 tools/gen_wt.py
+cc $CF -o "$OUT/mv_sine_test" tests/mv_sine_test.c -lm && "$OUT/mv_sine_test"
 # the rate chosen at start (mv_rate.h, the VIBE FM build): 44.1 / 48 kHz in seconds and hertz (Kris 23 Nov 2026)
 cc $CF -DMV_RATE_RT -o "$OUT/mv_rate_test" tests/mv_rate_test.c -lm
 "$OUT/mv_rate_test"
 OUT="$OUT" python3 tests/sustain_test.py       # the sustain pedal, CC 64 (fk_sustain, Kris 25 Nov), through the app
+# OCT CTRL (byte 240, Kris 2 Dec): the filter ENV / LFO share, through the app (the host build, its own output prefix)
+cc -O2 -Wall -Wno-unused-function -DDINGHY_HOST -DAPP_VER='"dev"' -Ifirmware/hal -Ifirmware/src -Ifirmware/gen \
+    -o "$OUT/oct_host" firmware/src/mvance.c firmware/src/mv_dsp.c
+"$OUT/oct_host" "$OUT/octctrl" tests/scripts/octctrl.txt >/dev/null && python3 tests/octctrl_test.py "$OUT/octctrl.wav"
 python3 tests/xfer_test.py                     # the program transfer (mv_xfer.h) on the host build
 python3 tests/panel_lower_test.py              # SINGLE + PANEL SELECT LOWER imports swapped (Kris 28 Nov)
 python3 tests/seq_xfer_test.py                 # the tracks and clips over SysEx (mv_seqx.h, Kris 20 Nov) on the host build

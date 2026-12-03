@@ -15,6 +15,7 @@
 2500 btn 3
 2600 btn 3
 2700 btn 3
+2750 btn 3
 2800 shot
 3000 btn 2
 3100 btn 2

@@ -29,14 +29,21 @@ typedef struct {
     const int16_t *ta, *tb;                     /* JvTRI: this level of the two frames around SHAPE */
     int32_t tm;                                 /* JvTRI: position between them, Q14 */
     uint32_t tlog2;                             /* JvTRI: log2 of the level's length */
+    uint8_t wtb;                                /* WT: the bank (0 = WT 1), set by the voice before mv_osc_shape */
 } mv_osc_t;
 
-enum { MV_W_SQR, MV_W_SAW, MV_W_TRIMOD, MV_W_JVTRI };   /* the waves mv_osc_render draws */
+enum { MV_W_SQR, MV_W_SAW, MV_W_TRIMOD, MV_W_JVTRI, MV_W_SINE, MV_W_WT };   /* the waves mv_osc_render draws. JT-80x0's
+                                                   own (Kris 2 Dec): SINE (the JT's Wave::Sine: no shape, CTRL1 /
+                                                   CTRL2 unused); WT, a wavetable bank (mv_osc_t.wtb, firmware/gen/
+                                                   mv_wt.h): CTRL1 SCANs its waves, crossfading neighbours, read as
+                                                   JvTRI is (level by pitch, linear in the cycle and between waves) */
 
 /* shape for a wave from its CTRL1 byte (0..127) plus a signed modulation in Q15 of the knob's range
  * (LFO1 via CTRL2: 0 = none). Control rate; for JvTRI after inc is set (the mip level follows the pitch). */
 void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15);
 void mv_osc_render(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n);
+/* the screens' picture of a WT bank (mv_kui.c): its wave at SCAN ctrl1 (0..127), phase ph16 (0..65535), Q14 (+-16384) */
+int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16);
 /* X-MOD carrier: the step of frame i is inc + dinc[i] (any sign: through-zero FM runs the phase backwards) */
 void mv_osc_render_fm(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n, const int32_t *dinc);
 /* hard-sync slave: frame i restarts at phase reset[i] (the master wrapped inside it), MV_NO_RESET = run on.

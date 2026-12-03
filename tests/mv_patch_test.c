@@ -23,14 +23,25 @@ static void test_table(void)
         CHECK(MV_PARAM_AT[d->off] == id, "MV_PARAM_AT[%u] != %u", d->off, (unsigned)id);
         for (i = 0; i < d->size; i++) seen[d->off + i]++;
         if (d->disp == MV_D_ENUM) CHECK(d->names != 0, "param %u enum without names", (unsigned)id);
-        if (id) CHECK(MV_PARAMS[id - 1].off < d->off, "table not in byte order at %u", (unsigned)id);
+        /* the JE's parameters in byte order; JT-80x0's own bytes (OCT CTRL, ...) after them, so no id moved */
+        if (id && id < MV_P_OCT_CTRL) CHECK(MV_PARAMS[id - 1].off < d->off, "table not in byte order at %u", (unsigned)id);
     }
     for (i = MV_NAME_LEN; i < MV_PATCH_BYTES; i++)
         CHECK(seen[i] <= 1, "byte %u in two parameters", (unsigned)i);
     CHECK(MV_PARAMS[MV_P_CUTOFF].off == 41 && MV_PARAMS[MV_P_OSC1_WAVE].off == 30, "known offsets");
     CHECK(MV_PARAMS[MV_P_CUTOFF].cc == 74 && MV_PARAMS[MV_P_RESO].cc == 71, "known CCs");
-    CHECK(MV_PARAMS[MV_P_OSC2_WAVE].max == 3 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[3], "NOISE") == 0,
+    CHECK(MV_PARAMS[MV_P_OSC2_WAVE].max == 6 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[3], "NOISE") == 0,
           "OSC2 wave 3 is NOISE");
+    /* JT-80x0's values past the JP's (Kris 2 Dec): OSC1 7 / OSC2 4 SINE, 8.. / 5.. WT, FILTER TYPE 3 SH-101, 4 MOOG */
+    CHECK(MV_PARAMS[MV_P_OSC1_WAVE].max == 9 && strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[7], "SINE") == 0 &&
+          strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[4], "SINE") == 0, "SINE on both oscillators");
+    CHECK(strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[8], "WT 1") == 0 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[6], "WT 2") == 0,
+          "WT 1, WT 2 on both oscillators");
+    CHECK(MV_PARAMS[MV_P_FLT_TYPE].max == 4 && strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[3], "SH-101") == 0 &&
+          strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[4], "MOOG") == 0, "FILTER TYPE 3 SH-101, 4 MOOG");
+    /* OCT CTRL (Kris 2 Dec): byte 240, stored inverted; the ids of the JE's parameters unchanged (EXT_TRIG_DST 150) */
+    CHECK(MV_PARAMS[MV_P_OCT_CTRL].off == 240 && MV_PARAMS[MV_P_OCT_CTRL].disp == MV_D_INV && MV_P_EXT_TRIG_DST == 150,
+          "OCT CTRL at 240, after the JE's");
 }
 
 static void test_get_set(void)
@@ -134,7 +145,11 @@ static void test_sysex(void)
     for (k = 0; k < 239; k++) m3[10 + k] = a.b[k];
     m3[10 + 239] = rol_sum(m3 + 6, 4 + 239); m3[10 + 240] = 0xF7;
     mv_patch_init(&b);
+    CHECK(b.b[240] == 0 && mv_param_get(&b, MV_P_OCT_CTRL) == 127, "OCT CTRL: init byte 0 reads 127 (the JP's law)");
+    mv_param_set(&b, MV_P_OCT_CTRL, 30);
+    CHECK(b.b[240] == 97 && mv_param_get(&b, MV_P_OCT_CTRL) == 30, "OCT CTRL 30 stored as 97");
     CHECK(mv_sysex_parse(m3, 251, &b, 0) == MV_SX_OK, "JP-8000 part 1");
+    CHECK(b.b[240] == 0, "a JP-8000 patch (239 bytes) sets OCT CTRL as the JP plays, not the last patch's");
     CHECK(memcmp(a.b, b.b, 239) == 0 && b.b[243] == MV_PATCH_INIT[243], "part 1 only touches 0..238");
     m3[8] = 0x41; m3[9] = 0x72;                 /* patch byte 128 + 114 = 242 */
     for (k = 0; k < 6; k++) m3[10 + k] = a.b[242 + k];
@@ -145,7 +160,7 @@ static void test_sysex(void)
     mv_patch_init(&b);
     b.b[30] = 99; b.b[0] = 3; b.b[74] = 0x7F; b.b[75] = 0x7F;
     CHECK(mv_patch_sanitize(&b) == 3, "sanitize count");
-    CHECK(b.b[30] == 6 && b.b[0] == ' ' && mv_param_get(&b, MV_P_C_LFO1_RATE) == 254, "sanitize values");
+    CHECK(b.b[30] == 9 && b.b[0] == ' ' && mv_param_get(&b, MV_P_C_LFO1_RATE) == 254, "sanitize values");
 }
 
 int main(void)

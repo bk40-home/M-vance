@@ -1,0 +1,30 @@
+# FILTER TYPE 3 SH-101 and 4 MOOG (Kris 2 Dec: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md, D2 / D3).
+# Program 1 (Pluck 01, SLOPE -12). FILTER 1/3: CUTOFF 64 (549.7 Hz on the JP's law), RESO 127; FILTER 2/3: ENV DEPTH 0.
+# The same note on each type (KNOB1 = TYPE, one step each):
+#   0.8-2.0 s  LPF -12 (the JP's, as the patch)     2.6-3.8 s  SH-101 (sings at the cutoff, ~40 cents flat at full RES)
+#   4.4-5.6 s  MOOG -12 (the 2nd pole)              6.2-7.4 s  MOOG -24 (SLOPE turned up: the 4th pole)
+# FM-1 ids: SEL 3; KNOB1..4 enc 2..5. Listen to build/host/mvance.wav; tests/mv_fltx_test.c checks the filters themselves
+100 btn 3
+150 enc 4 40
+200 enc 5 115
+250 btn 3
+300 enc 5 -49
+400 shot
+800 midi 0x90 48 100
+2000 midi 0x80 48 0
+2200 btn 3
+2250 btn 3
+2300 btn 3
+2350 enc 2 1
+2400 shot
+2600 midi 0x90 48 100
+3800 midi 0x80 48 0
+4000 enc 2 1
+4100 shot
+4400 midi 0x90 48 100
+5600 midi 0x80 48 0
+5800 enc 3 1
+5900 shot
+6200 midi 0x90 48 100
+7400 midi 0x80 48 0
+7800 end

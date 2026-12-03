@@ -313,10 +313,15 @@ def header(FS, L):
           "the JpModLaw curve scaled to +63 = 124 codes (JE scene 17)")
     table("int16_t", "MV_AMP_IDX_Q15", amp_q15, "LFO -> amp (tremolo) index for a signed depth byte, Q15 "
           "(JpModLaw::ampIndex, clamped to +-1)")
+    table("int16_t", "MV_SINE_Q15", [round(32767 * math.sin(2 * math.pi * i / 1024)) for i in range(1025)],
+          "SINE (OSC1 7 / OSC2 4, JT-80x0's own: the JT's Wave::Sine; Kris 2 Dec): one cycle in 1024 steps, Q15, the "
+          "first entry repeated at the end; read linearly (-120 dB)")
     table("int16_t", "MV_WIDE_POS_Q8", wide_pos, "OSC2 RANGE +WIDE: FINE/WIDE byte -> Q8 semitones (JE osc2RangeWidePos)")
     table("int16_t", "MV_WIDE_NEG_Q8", wide_neg, "OSC2 RANGE -WIDE: FINE/WIDE byte -> Q8 semitones (JE osc2RangeWideNeg)")
     w("")
     w(f"#define MV_FLT_CODE_PER_OCT_Q16 {q(spo, 16)}  /* cutoff knob codes per octave ({spo:.5f}) */")
+    w(f"#define MV_FLT_ST64_Q8 {q(69 + 12 * math.log2(f64 / 440), 8)}          /* code 64 ({f64:.3f} Hz) as a MIDI note, Q8: "
+      "the JT-80x0 filters' cutoff in semitones (mv_fltx.h) */")
     w(f"#define MV_FLT_G_CODE0_Q8 {q(g_lo, 8)}         /* code of MV_FLT_G_Q26[0]; entries every quarter code (Q8 / 64) */")
     w(f"#define MV_FLT_FLOOR_Q8 {flt_floor}           /* 5 Hz */")
     w(f"#define MV_FLT_CEIL_LP_Q8 {flt_ceil_lp}        /* LP: 0.49 fs */")

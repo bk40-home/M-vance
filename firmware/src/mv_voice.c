@@ -6,6 +6,9 @@
 
 _Static_assert(MV_CTL == MV_LIM_N, "mv_lim works on the engine's control block");
 #include "mv_tables.h"
+#if MV_FLT_X && !MV_FLTX_APART
+#include "mv_fltx.c"                            /* on a computer: float is native here (the FM-1: its own object) */
+#endif
 
 /* patch bytes (JP offsets) */
 enum {
@@ -16,7 +19,8 @@ enum {
     B_FENV_A, B_FENV_D, B_FENV_S, B_FENV_R, B_AMP_LEVEL, B_AMP_LFO1, B_AMP_LFO2,
     B_AENV_A, B_AENV_D, B_AENV_S, B_AENV_R, B_PAN_MODE,
     B_TONE_BASS = 59, B_TONE_TREBLE = 60, B_BEND_UP = 67, B_BEND_DOWN = 68, B_PORTA_SW, B_PORTA_TIME, B_MONO,
-    B_LEGATO, B_OSC_SHIFT = 73, B_MORPH_BEND = 152, B_VELO_SW = 155, B_UNISON = 243, B_UNI_DET = 244, B_PATCH_GAIN = 245
+    B_LEGATO, B_OSC_SHIFT = 73, B_MORPH_BEND = 152, B_VELO_SW = 155, B_OCT_CTRL = 240, B_UNISON = 243, B_UNI_DET = 244,
+    B_PATCH_GAIN = 245
 };
 
 #define LOG2_CTL 4u                             /* MV_CTL = 16 frames */
@@ -29,6 +33,10 @@ enum { MODE_POLY, MODE_MONO, MODE_UNISON };     /* play modes (mv_ev_drain) */
 #define XMOD_P50_Q16   19399                    /* 0.296: pulse at 50 % */
 #define XMOD_PSL_Q16   2147                     /* (0.296 - 0.277) / 0.58: per unit of |2 pw - 1| */
 #define XMOD_SYNC_Q16  40829                    /* 0.623: under sync, non-pulse waves */
+#if MV_FLT_X
+/* cutoff codes (Q8) -> semitones (Q8), for FILTER TYPE 3 / 4 (mv_fltx.h): x 12 / codes-per-octave, Q16 */
+#define CODE_TO_SEMI_Q16 ((int32_t)((12ll << 32) / MV_FLT_CODE_PER_OCT_Q16))
+#endif
 /* semitones (Q8) -> cutoff codes (Q8): x codes-per-octave / 12, in Q16 (a compile-time constant) */
 #define SEMI_TO_CODE_Q16 (MV_FLT_CODE_PER_OCT_Q16 / 12)
 /* key follow D2, codes (Q8) per (b - 64) x (note - 60): codes-per-octave x 256 / (12 x 32), or / (12 x 64) */
@@ -40,15 +48,29 @@ enum { MODE_POLY, MODE_MONO, MODE_UNISON };     /* play modes (mv_ev_drain) */
 #else
 #define W_JVTRI MV_W_TRIMOD                     /* (no JvTRI table: TRI-MOD stands in for TRIANGLE; mv_build.h MV_TRI_TABLE) */
 #endif
-/* OSC1 byte 30: SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK, SQR, SAW, TRIANGLE -> the waves ported so far
- * (SUPER SAW and FEEDBACK have their own renderers, mv_ssaw / mv_jfbk; their entries here are unused) */
-static const uint8_t OSC1_W[7] = {MV_W_SAW, MV_W_TRIMOD, MV_W_SAW, MV_W_SAW, MV_W_SQR, MV_W_SAW, W_JVTRI};
+/* OSC1 byte 30: SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK, SQR, SAW, TRIANGLE, and JT-80x0's own (Kris 2 Dec): 7 SINE,
+ * 8.. the wavetable banks WT 1.. -> the waves ported so far (SUPER SAW and FEEDBACK have their own renderers, mv_ssaw /
+ * mv_jfbk; their entries here are unused) */
+#if MV_WT
+#define W_WT MV_W_WT
+#else
+#define W_WT MV_W_SAW                           /* (no tables built in, mv_build.h MV_WT: SAW stands in) */
+#endif
+#define OSC1_WT0 8u                             /* OSC1's first WT value; OSC2's: 5 */
+#define OSC2_WT0 5u
+#define OSC1_NW 10u
+#define OSC2_NW 7u
+static const uint8_t OSC1_W[OSC1_NW] = {MV_W_SAW, MV_W_TRIMOD, MV_W_SAW, MV_W_SAW, MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SINE,
+                                        W_WT, W_WT};
 /* which waves read CTRL2 as LFO1 -> CTRL1 depth (PWM, SHAPE, OFFSET): OSC1 TRI MOD / SQR / SAW / TRI, OSC2
  * SQR / SAW / TRI. The others: SUPER SAW MIX, NOISE RESO, FEEDBACK amount */
-static const uint8_t OSC1_C2LFO[7] = {0, 1, 0, 0, 1, 1, 1};
-static const uint8_t OSC2_C2LFO[4] = {1, 1, 1, 0};
-/* OSC2 byte 33: SQR, SAW, TRIANGLE, NOISE */
-static const uint8_t OSC2_W[4] = {MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SAW};
+static const uint8_t OSC1_C2LFO[OSC1_NW] = {0, 1, 0, 0, 1, 1, 1, 0, 1, 1};   /* (WT: CTRL2 = LFO1 -> SCAN) */
+static const uint8_t OSC2_C2LFO[OSC2_NW] = {1, 1, 1, 0, 0, 1, 1};
+/* OSC2 byte 33: SQR, SAW, TRIANGLE, NOISE, and JT-80x0's 4 SINE, 5.. WT 1.. */
+static const uint8_t OSC2_W[OSC2_NW] = {MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SAW, MV_W_SINE, W_WT, W_WT};
+/* the wave bytes as table indices (a byte past the list, which the patch's clamp never lets through: SAW) */
+#define W1_IX(v) ((v) < OSC1_NW ? (v) : 5u)
+#define W2_IX(v) ((v) < OSC2_NW ? (v) : 1u)
 
 /* a signed depth byte (64 = 0) through a JpModLaw table, with the depth knob scaled by g (Q30, the LFO1 fade:
  * the JT fades the depth CONTROL in, then applies the law), interpolated between bytes */
@@ -121,6 +143,9 @@ static uint8_t mv_vview[2][2][MV_PATCH_BYTES] MV_POOL;   /* [core][part] */
 void mv_engine_init(mv_engine_t *e)
 {
     uint32_t v;
+#if MV_FLT_X
+    mv_fltx_init();                             /* FILTER TYPE 3 / 4: the SH-101's tables (float, once) */
+#endif
     mv_patch_init(&e->patch);
     mv_patch_init(&e->lower);
     for (v = 0; v < MV_PF_N; v++) e->perf[v] = MV_PERF_DEF[v];
@@ -157,6 +182,9 @@ void mv_engine_init(mv_engine_t *e)
         mv_env_kill(&p->aenv); mv_env_kill(&p->fenv); mv_env_kill(&p->penv);
         mv_flt_reset(&p->flt);
         p->flt_key[0] = p->flt_key[1] = p->flt_key[2] = 0xFF;   /* forces the first mv_flt_set */
+#if MV_FLT_X
+        mv_fltx_reset(&p->fx, 0x6C8E9CF5u * (v + 1u));   /* (each voice its own circuit noise) */
+#endif
         p->gain = 0; p->age = 0; p->note = 0; p->gate = 0; p->clk = 0; p->sync_live = 0;
         p->g_cur = p->g_tgt = 0; p->g_on = 0; p->det_q8 = 0; p->part = MV_PART_UP;
         p->ss.hx = p->ss.hy = 0;
@@ -236,6 +264,9 @@ static void strike(mv_engine_t *e, mv_part_t *P, const uint8_t *b, mv_voice_t *p
 {
     const int fresh = !mv_env_active(&p->aenv);   /* from silence (else a steal, a retrigger, MONO's next note) */
     if (fresh) mv_flt_reset(&p->flt);           /* a silent voice starts clean */
+#if MV_FLT_X
+    if (fresh) mv_fltx_reset(&p->fx, 0x6C8E9CF5u * (uint32_t)(p - e->v + 1));
+#endif
     glide_to(P, b, p, note);
     p->note = (uint8_t)note; p->gate = 1; p->age = ++e->ages;
     p->vel = (uint8_t)vel;
@@ -597,8 +628,8 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
 {
     int32_t a[MV_CTL], c[MV_CTL];
     int32_t ae, fe, pe, mod, base, p1, p2, code, bal, g1, g2, gain, step, kb, i, rl, re, xk;
-    uint32_t w1 = OSC1_W[b[B_OSC1_WAVE] < 7u ? b[B_OSC1_WAVE] : 5u];
-    uint32_t w2 = OSC2_W[b[B_OSC2_WAVE] & 3u], dest = b[B_MOD_DEST], mode, ssaw, jfbk;
+    uint32_t w1 = OSC1_W[W1_IX(b[B_OSC1_WAVE])];
+    uint32_t w2 = OSC2_W[W2_IX(b[B_OSC2_WAVE])], dest = b[B_MOD_DEST], mode, ssaw, jfbk;
 
     (void)e;                                    /* (the profile build times through it) */
     /* envelopes, levels Q30 */
@@ -646,11 +677,13 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     /* oscillator shapes: CTRL1, with LFO1 x CTRL2 where CTRL2 is that depth (faded like every LFO1 depth) */
     ssaw = b[B_OSC1_WAVE] == 0u;
     jfbk = b[B_OSC1_WAVE] == 3u;
+    if (w1 == MV_W_WT) p->o1.wtb = (uint8_t)(b[B_OSC1_WAVE] - OSC1_WT0);   /* the bank (before its shape) */
+    if (w2 == MV_W_WT) p->o2.wtb = (uint8_t)(b[B_OSC2_WAVE] - OSC2_WT0);
     if (ssaw) mv_ssaw_set(&p->ss, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2]);
     else if (jfbk) mv_jfbk_set(&p->fb, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2]);
-    else mv_osc_shape(&p->o1, w1, b[B_OSC1_C1], OSC1_C2LFO[b[B_OSC1_WAVE] < 7u ? b[B_OSC1_WAVE] : 5u]
+    else mv_osc_shape(&p->o1, w1, b[B_OSC1_C1], OSC1_C2LFO[W1_IX(b[B_OSC1_WAVE])]
                       ? (int32_t)(((int64_t)((l1u * (int32_t)b[B_OSC1_C2] * 258) >> 15) * l1g) >> 30) : 0);
-    mv_osc_shape(&p->o2, w2, b[B_OSC2_C1], OSC2_C2LFO[b[B_OSC2_WAVE] & 3u]
+    mv_osc_shape(&p->o2, w2, b[B_OSC2_C1], OSC2_C2LFO[W2_IX(b[B_OSC2_WAVE])]
                  ? (int32_t)(((int64_t)((l1u * (int32_t)b[B_OSC2_C2] * 258) >> 15) * l1g) >> 30) : 0);
 
     /* balance (JT mix.balance: linear, both full at the centre), Q15 */
@@ -700,7 +733,7 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
                     uint32_t pw = p->o2.pw, dv = pw >= 0x80000000u ? pw - 0x80000000u : 0x80000000u - pw;
                     sc = XMOD_P50_Q16 - (int32_t)(((uint64_t)XMOD_PSL_Q16 * (dv >> 15)) >> 16);
                 } else {
-                    sc = wb == 1u ? XMOD_SAW_Q16 : 65536;   /* saw 0.5; triangle and noise: 1 (unmeasured) */
+                    sc = wb == 1u ? XMOD_SAW_Q16 : 65536;   /* saw 0.5; triangle, noise and SINE: 1 (unmeasured) */
                     if (sync) sc = (sc * XMOD_SYNC_Q16) >> 16;
                 }
                 {   /* the deviation at OSC2 = +-1, Q32: 69 Hz x knob steps x scale (<= 8.5e8) */
@@ -727,8 +760,9 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     pt1 = mv_prof_ticks();
     e->prof_osc += pt1 - pt0;
 #endif
-    /* filter: mode and knob bytes (control plane, only on a change), then the modulated cutoff code */
-    mode = (b[B_FLT_TYPE] == 2u ? MV_FLT_LP24 : b[B_FLT_TYPE] == 0u ? MV_FLT_HP24 : MV_FLT_BP24) + (b[B_FLT_SLOPE] ? 0u : 1u);
+    /* filter: mode and knob bytes (control plane, only on a change), then the modulated cutoff code. FILTER TYPE 3+
+     * (JT-80x0's own, mv_fltx.h) run below instead; without MV_FLT_X (the dock, VIBE, Melodee) they play the JP's LPF */
+    mode = (b[B_FLT_TYPE] == 0u ? MV_FLT_HP24 : b[B_FLT_TYPE] == 1u ? MV_FLT_BP24 : MV_FLT_LP24) + (b[B_FLT_SLOPE] ? 0u : 1u);
     if (p->flt_key[0] != mode || p->flt_key[1] != b[B_RESO] || p->flt_key[2] != b[B_CUTOFF]) {
         if (p->flt_key[0] != mode) mv_flt_reset(&p->flt);
         mv_flt_set(&p->flt, mode, b[B_RESO], b[B_CUTOFF]);
@@ -739,11 +773,23 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     mod = ((depth_faded(MV_MOD_Q8, b[B_FLT_LFO1], l1g) * l1u) >> 15)
         + by_wheel((MV_MOD_Q8[b[B_FLT_LFO2]] * l2u) >> 15, wheel);
     /* FILTER ENV: already in cutoff codes Q8 (+63 = 124 codes at full env, JE scene 17; Kris 2 Nov, option 1) */
-    code = (int32_t)b[B_CUTOFF] * 256 + (int32_t)(((int64_t)MV_FENV_Q8[b[B_FENV_DEPTH]] * fe) >> 30)
-         + (int32_t)(((int64_t)mod * SEMI_TO_CODE_Q16) >> 16)
-         + (int32_t)(((int64_t)kb * ((int32_t)p->note - 60) * (kb >= 0 ? KEY_POS_Q16 : KEY_NEG_Q16)) >> 16);
-    mv_flt_cutoff(&p->flt, code);
-    mv_flt_render(&p->flt, a, MV_CTL);
+    code = (int32_t)(((int64_t)MV_FENV_Q8[b[B_FENV_DEPTH]] * fe) >> 30) + (int32_t)(((int64_t)mod * SEMI_TO_CODE_Q16) >> 16);
+    /* OCT CTRL (the JT's filter.octave_control; Kris 2 Dec, proposal 1b): the ENV and both LFOs x (127 - byte) / 127.
+     * Byte 0 (every JP patch: 127 shown, 10.4 octaves at full ENV DEPTH) skips the multiply: exactly the JP's law.
+     * 33026 / 2^22 = 1 / 127 to 1e-6 (no division) */
+    if (b[B_OCT_CTRL]) code = (int32_t)(((int64_t)code * (127 - (int32_t)b[B_OCT_CTRL]) * 33026) >> 22);
+    code += (int32_t)b[B_CUTOFF] * 256
+          + (int32_t)(((int64_t)kb * ((int32_t)p->note - 60) * (kb >= 0 ? KEY_POS_Q16 : KEY_NEG_Q16)) >> 16);
+#if MV_FLT_X
+    if (b[B_FLT_TYPE] >= MV_FLTX_SH101)        /* the cutoff code as a MIDI note (Q8): one cutoff law for all types */
+        mv_fltx_render(&p->fx, b[B_FLT_TYPE], b[B_FLT_SLOPE], b[B_RESO],
+                       MV_FLT_ST64_Q8 + (int32_t)(((int64_t)(code - 64 * 256) * CODE_TO_SEMI_Q16) >> 16), a, MV_CTL);
+    else
+#endif
+    {
+        mv_flt_cutoff(&p->flt, code);
+        mv_flt_render(&p->flt, a, MV_CTL);
+    }
 #if MV_PROFILE
     e->prof_flt += mv_prof_ticks() - pt1;
 #endif

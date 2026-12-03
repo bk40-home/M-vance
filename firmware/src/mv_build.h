@@ -70,6 +70,32 @@
                                     Melodee module until M3's table-free model: a module's image is 60 KB in all) */
 #endif
 
+#ifndef MV_FLT_X
+/* JT-80x0's extra FILTER TYPEs (Kris 2 Dec 2026: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md): 3 SH-101,
+ * 4 MOOG (mv_fltx.h; float, mv_fltx.c built apart with the FPU's flags). 0: types 3 and 4 play the JP's LPF, and the
+ * file is not built. Off for the fm1-dock module, the VIBE port and the Melodee module (their own builds; not yet asked
+ * for) and at any rate but 44.1 kHz (MV_RATE_RT: the SH-101's coefficients are 44.1 kHz's) */
+#if defined(DINGHY_DOCK) || defined(DINGHY_VIBE) || defined(DINGHY_MELODEE) || MV_MELODEE || defined(MV_RATE_RT)
+#define MV_FLT_X 0
+#else
+#define MV_FLT_X 1
+#endif
+#endif
+#ifndef MV_WT
+/* JT-80x0's wavetables (Kris 2 Dec 2026, same proposal): OSC1 WAVE 8.. / OSC2 5.. = WT 1.. (firmware/gen/mv_wt.h, from
+ * tools/wt/wt.txt by tools/gen_wt.py; ~18 KB of flash for the two test banks). 0: those waves play SAW and the table is
+ * not built in. Off where MV_FLT_X is (the dock, VIBE, Melodee: not asked for; Melodee's module: no tables, Kris 30 Nov) */
+#if defined(DINGHY_DOCK) || defined(DINGHY_VIBE) || defined(DINGHY_MELODEE) || MV_MELODEE
+#define MV_WT 0
+#else
+#define MV_WT 1
+#endif
+#endif
+#ifndef MV_FLTX_APART
+#define MV_FLTX_APART 0     /* 1 (tools/build.py, the FM-1): mv_fltx.c is its own object with the FPU's flags. 0 (a
+                               computer): mv_voice.c includes it */
+#endif
+
 #if MV_MELODEE != 0 && MV_MELODEE != 1
 #error "mv_build.h: MV_MELODEE is 0 or 1"
 #endif
@@ -78,6 +104,12 @@
 #endif
 #if MV_TRI_TABLE != 0 && MV_TRI_TABLE != 1
 #error "mv_build.h: MV_TRI_TABLE is 0 or 1"
+#endif
+#if (MV_FLT_X != 0 && MV_FLT_X != 1) || (MV_FLTX_APART != 0 && MV_FLTX_APART != 1) || (MV_WT != 0 && MV_WT != 1)
+#error "mv_build.h: MV_FLT_X, MV_FLTX_APART and MV_WT are 0 or 1"
+#endif
+#if MV_FLT_X && defined(MV_RATE_RT)
+#error "mv_build.h: MV_FLT_X needs 44.1 kHz (the SH-101's coefficients): not with MV_RATE_RT"
 #endif
 #if (MV_DEBUG != 0 && MV_DEBUG != 1) || (MV_XFER != 0 && MV_XFER != 1) || (MV_SEQ != 0 && MV_SEQ != 1)
 #error "mv_build.h: MV_DEBUG, MV_XFER and MV_SEQ are 0 or 1"
