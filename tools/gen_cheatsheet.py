@@ -104,7 +104,7 @@ WHAT = {
     "GLOBAL|MIDI CH": "OMNI: in on all, out on 1",
     "GLOBAL|VOICES": "polyphony limit (CPU)",
     "GLOBAL|TEMPO": "arp BPM; a MIDI clock overrides it",
-    "MIDI|LOCAL": "OFF: the keys play only over MIDI (a DAW plays back)",
+    "MIDI|LOCAL": "turn right ON; OFF: the keys play only over MIDI (a DAW plays back)",
     "MIDI|CLOCK": "AUTO: follow a MIDI clock in; INT: own tempo",
     "MIDI|CLK OUT": "send MIDI clock and START / STOP on USB",
     "MIDI|BT MIDI": "Bluetooth MIDI with a Mac, iPhone or iPad; LINKED: one is connected",
@@ -142,6 +142,9 @@ WHAT = {
     "SEQ|CURSOR": "in the name",
     "SEQ|CHAR": "that character",
     "SEQ|MODE": "what SAVE does",
+    "CLICK|CLICK": "metronome: REC while recording, ON while running",
+    "CLICK|LEVEL": "its loudness",
+    "CLICK|COUNT": "1 BAR: four clicks before REC starts",
 }
 # the two columns of page 1 (the voice on the left, effects and play on the right; about the same height)
 LEFT = ["LFO", "EDIT", "ENV", "ARP"]
@@ -169,7 +172,7 @@ GETTING_AROUND = [
     ("ARP", "Tap: the arp on / off (lit when on). Hold 0.5 s: its pages"),
     ("SAVE", "Tap: the SAVE page. SAVE again: do it. Any other button: leave"),
     ("OCT - / +", "Octave -2 .. +2. Hold one, press the other: PART SELECT (- LOWER, + UPPER, both BOTH)"),
-    ("PLAY / REC", "PLAY: sequencer on / off (blinks on the beat). REC: arm the part's track; hold 1 s: clear it"),
+    ("PLAY / REC", "PLAY: sequencer on / off (blinks on the beat). REC: arm the part's track; hold 1 s: clear it. The metronome: SEQ 4/4"),
     ("Key lights", "Lit while a note plays in this octave (keys, MIDI, arp, sequencer); glowing while it rings on in its release"),
     ("* by the name", "The sound is edited and not saved (SAVE lit)"),
 ]
@@ -392,6 +395,7 @@ footer {{ margin-top: 2.5mm; color: var(--mute); font-size: 6.4pt; }}
 <li><b>WRITE</b>: the sound as edited into slot TO (a copy, if TO is another slot). The name: CURSOR and CHAR.</li>
 <li><b>SWAP</b>: the program playing and slot TO trade places (reorder the bank).</li>
 <li><b>FACTORY</b>: slot TO back to the factory sound.</li>
+<li><b>INIT</b>: the sound being edited (PANEL's part) becomes the INIT patch: filter open, full sustain. No slot is written: WRITE it when it is ready.</li>
 <li>A <b>*</b> on the home screen: the sound is edited and not saved. Saving to flash happens once nothing sounds.</li>
 </ul>
 <h2 class="p2">Kept where</h2>

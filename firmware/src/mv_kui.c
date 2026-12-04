@@ -99,7 +99,7 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
     case P_CSYNC: *idx = eng.perf[MV_PF_CSYNUP]; return MV_CSYNC_N;
     case P_DSYNC: *idx = eng.perf[MV_PF_DSYNUP]; return MV_DSYNC_N;
-    case P_SV + 3: *idx = u->sv_mode; return 3;
+    case P_SV + 3: *idx = u->sv_mode; return 4;
     case P_THEME: *idx = u->theme; return KIT_NTHEME;
     case P_COLOUR: *idx = u->colour; return 2;
     case P_RV + MV_RV_FREEZE: *idx = eng.rvb[MV_RV_FREEZE] & 1u; return 2;
@@ -112,6 +112,11 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
         const uint32_t k = p - P_ARP;
         *idx = (uint32_t)(eng.arpb[k] - MV_ARP_MIN[k]);
         return (uint32_t)(MV_ARP_MAX[k] - MV_ARP_MIN[k] + 1u);
+    }
+    if (p >= P_CK && p < P_CK + MV_CK_N && choice_name(p, eng.ckb[p - P_CK])) {   /* CLICK, COUNT */
+        const uint32_t k = p - P_CK;
+        *idx = (uint32_t)(eng.ckb[k] - MV_CK_MIN[k]);
+        return (uint32_t)(MV_CK_MAX[k] - MV_CK_MIN[k] + 1u);
     }
     if (p >= P_SQ && p < P_SQ + MV_SQ_N && choice_name(p, eng.seqb[p - P_SQ])) {
         const uint32_t k = p - P_SQ;
@@ -1203,7 +1208,7 @@ static uint32_t page_kind(const ui_page_t *pg)
     case P_LOCAL: return G_MIDI;
     case P_TOUCH: return G_KEYS;
     case P_DEBUG: return G_DEBUG;
-    case P_SQLEN: return G_SEQ;
+    case P_SQLEN: case P_CK: return G_SEQ;      /* (CLICK: the tracks and the playhead, as SEQ 1/4) */
     case P_CL: return G_CLIP;
     case P_SV: return G_SAVE;
 #if BOARD_SMK37
@@ -1250,6 +1255,13 @@ static void kui_lines(const ui_page_t *pg)
     if (pg->btn == BTN_SAVE) {                  /* what SAVE will do, and what the slot holds (or will) */
         static const char *const WHAT[3] = {"WRITE TO ", "SWAP WITH ", "FACTORY "};
         const uint32_t t = u->sv_to;
+        if (u->sv_mode == 3u) {                 /* INIT (Kris 3 Dec, A1): the sound being edited, no slot written */
+            int both;
+            const uint32_t part = ui_part(&eng, 0u, &both);
+            ks(ks(KU.la, "INIT > "), part == MV_PART_LO ? "LOWER" : both ? "BOTH" : "UPPER");
+            ks(KU.lb, "clears the sound being edited");
+            return;
+        }
         p = k2(ks(KU.la, WHAT[u->sv_mode % 3u]), t + 1u);
         p = ks(KU.lb, u->sv_mode == 2u ? "back to " : u->sv_mode == 1u ? "trades with " : "replaces ");
         kname(u->sv_mode == 2u ? MV_FACTORY[t] : mv_prog_get(u->prog, t)->b, p);

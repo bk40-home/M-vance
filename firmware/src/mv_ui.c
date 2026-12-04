@@ -36,6 +36,7 @@
 #define P_SQBAR 0x191u                          /* ROLL: the bar shown (marks the page: mvance.c draws it, mv_roll.c) */
 #define P_SQPITCH 0x192u                        /* ROLL: the lowest row shown */
 #define P_SQROOT 0x193u                         /* ROLL: TRANSPOSE's ROOT of the selected track (RAM, with its notes) */
+#define P_CK 0x1D0u                             /* CLICK: P_CK + MV_CK_* (the metronome, global, mv_click.h: Kris 3 Dec) */
 #define P_CL 0x1A0u                             /* CLIP: P_CL + 0 CLIP, 1 CURSOR, 2 CHAR, 3 MODE (the panel's own) */
 #if MV_UI_KIT
 #define P_THEME 0x1B0u                          /* GLOBAL 2/2 (the screen kit): THEME, COLOUR (the panel's, kept in flash) */
@@ -106,9 +107,11 @@ static const ui_page_t PAGES[] = {
     {"ARP", BTN_ARP, 0, 2, {P_ARP + MV_ARP_MODE, P_ARP + MV_ARP_RATE, P_ARP + MV_ARP_OCT, P_ARP + MV_ARP_GATE}},
     {"ARP", BTN_ARP, 1, 2, {P_ARP + MV_ARP_HOLD, P_ARP + MV_ARP_SWING, P_ARP + MV_ARP_CHANCE, P_ARP + MV_ARP_ORDER}},
 #if MV_SEQ
-    {"SEQ", BTN_SEQ, 0, 3, {P_SQLEN, P_SQ + MV_SQ_QUANT, P_SQ + MV_SQ_MUTELO, P_SQ + MV_SQ_MUTEUP}},   /* (Kris 6 Nov) */
-    {"SEQ", BTN_SEQ, 1, 3, {P_SQBAR, P_SQPITCH, P_SQ + MV_SQ_XPOSE, P_SQROOT}},   /* the piano roll (phase 2) */
-    {"SEQ", BTN_SEQ, 2, 3, {P_CL + 0, P_CL + 1, P_CL + 2, P_CL + 3}},          /* the clips (phase 3) */
+    {"SEQ", BTN_SEQ, 0, 4, {P_SQLEN, P_SQ + MV_SQ_QUANT, P_SQ + MV_SQ_MUTELO, P_SQ + MV_SQ_MUTEUP}},   /* (Kris 6 Nov) */
+    {"SEQ", BTN_SEQ, 1, 4, {P_SQBAR, P_SQPITCH, P_SQ + MV_SQ_XPOSE, P_SQROOT}},   /* the piano roll (phase 2) */
+    {"SEQ", BTN_SEQ, 2, 4, {P_CL + 0, P_CL + 1, P_CL + 2, P_CL + 3}},          /* the clips (phase 3) */
+    {"CLICK", BTN_SEQ, 3, 4, {P_CK + MV_CK_MODE, P_CK + MV_CK_LEVEL, P_CK + MV_CK_COUNT, P_NONE}},   /* the metronome
+                                                   (Kris 3 Dec, B3) */
 #endif
     {"SAVE", BTN_SAVE, 0, 1, {P_SV + 0, P_SV + 1, P_SV + 2, P_SV + 3}},
 };
@@ -265,6 +268,9 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_SQPITCH: return "PITCH";
     case P_SQ + MV_SQ_XPOSE: return "TRANSP";
     case P_SQROOT: return "ROOT";
+    case P_CK + MV_CK_MODE: return "CLICK";
+    case P_CK + MV_CK_LEVEL: return "LEVEL";
+    case P_CK + MV_CK_COUNT: return "COUNT";
     case P_CL + 0: return "CLIP";
     case P_CL + 1: return "CURSOR";
     case P_CL + 2: return "CHAR";
@@ -323,14 +329,15 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const ARATE[MV_ARP_NRATE] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR",
                                                     "4BAR"};                                   /* (Skiff's N_DIV) */
     static const char *const AORDER[2] = {"NOTE", "PLAYED"};
-    static const char *const SVMODE[3] = {"WRITE", "SWAP", "FACTORY"};
+    static const char *const SVMODE[4] = {"WRITE", "SWAP", "FACTORY", "INIT"};
     static const char *const KMODE[3] = {"SINGLE", "DUAL", "SPLIT"};
     static const char *const PANEL[3] = {"UPPER", "LOWER", "BOTH"};
     static const char *const ARPP[4] = {"AUTO", "UPPER", "LOWER", "BOTH"};
     static const char *const SQQ[MV_SQQ_N] = {"OFF", "1/16", "1/8", "1/16T", "1/8T"};
     static const char *const SQX[MV_SQX_N] = {"OFF", "LOWER", "UPPER", "BOTH"};   /* TRANSPOSE: its tracks */
     static const char *const CLM[2] = {"LOAD", "SAVE"};
-    static const char *const LOCAL[2] = {"ON", "OFF"};   /* (the bit is LOCAL OFF: 0 = ON, today's) */
+    static const char *const CKM[MV_CKM_N] = {"OFF", "REC", "ON"};   /* CLICK: never, recording, running */
+    static const char *const CKC[2] = {"OFF", "1 BAR"};             /* COUNT-IN */
     static const char *const CSRC[2] = {"AUTO", "INT"};
     static const char *const SYNC[MV_CSYNC_N] = {"OFF", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4",
                                                  "1/2T", "1/4.", "1/2", "1/1T", "1/2.", "1/1", "2/1T", "1/1.",
@@ -355,16 +362,18 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_SQ + MV_SQ_QUANT: return SQQ[v < MV_SQQ_N ? v : MV_SQQ_16];
     case P_SQ + MV_SQ_XPOSE: return SQX[v < MV_SQX_N ? v : 0u];
     case P_CL + 3: return CLM[v & 1u];
-    case P_LOCAL: return LOCAL[v & 1u];
+    case P_CK + MV_CK_MODE: return CKM[v < MV_CKM_N ? v : 0u];
+    case P_CK + MV_CK_COUNT: return CKC[v & 1u];
+    case P_LOCAL: return OFFON[v & 1u];         /* (v: midi_bit's, 1 ON; the bit kept is LOCAL OFF) */
     case P_CLKSRC: return CSRC[v & 1u];
     case P_CLKOUT: return OFFON[v & 1u];
-    case P_BT: return LOCAL[v & 1u];            /* (the bit is BLUETOOTH OFF, as LOCAL's: 0 = ON) */
+    case P_BT: return OFFON[v & 1u];            /* (v: midi_bit's, 1 ON; the bit kept is BLUETOOTH OFF) */
     case P_TOUCH: return OFFON[v & 1u];
     case P_PVELO: return v & 1u ? "PATCH" : "OFF";   /* (PATCH: each patch's own VELO SW decides) */
     case P_ARP + MV_ARP_MODE: return AMODE[v < MV_AM_N ? v : 0u];
     case P_ARP + MV_ARP_RATE: return ARATE[v < MV_ARP_NRATE ? v : 2u];
     case P_ARP + MV_ARP_ORDER: return AORDER[v & 1u];
-    case P_SV + 3: return SVMODE[v < 3u ? v : 0u];
+    case P_SV + 3: return SVMODE[v < 4u ? v : 0u];
     case P_PF + MV_PF_MODE: return KMODE[v < 3u ? v : 0u];
     case P_PF + MV_PF_VSPLIT: {                 /* LOWER + UPPER of the voices there are now (mv_vsplit_lo) */
         static char vsp[8];
@@ -412,12 +421,15 @@ static void num(char *s, int32_t v, int sign)
     s[i] = 0;
 }
 
-/* the MIDI page: a parameter's bit in mv_ui_t.midi, and its value 0 / 1 */
+/* the MIDI page: a parameter's bit in mv_ui_t.midi, and its value as shown, 0 / 1. LOCAL and BT MIDI keep OFF bits
+ * (0 = ON, as every record from before), so their value is the bit inverted: 1 ON, as CLK OUT's (Kris 3 Dec, C1: a
+ * turn right is ON on every switch of the page) */
 static uint32_t midi_mask(uint32_t p)
 {
     return p == P_LOCAL ? MV_MIDI_LOCALOFF : p == P_CLKSRC ? MV_MIDI_CLKINT : p == P_BT ? MV_MIDI_BTOFF : MV_MIDI_CLKOUT;
 }
-static uint32_t midi_bit(uint32_t midi, uint32_t p) { return midi & midi_mask(p) ? 1u : 0u; }
+static uint32_t midi_inv(uint32_t p) { return p == P_LOCAL || p == P_BT; }
+static uint32_t midi_bit(uint32_t midi, uint32_t p) { return (midi & midi_mask(p) ? 1u : 0u) ^ midi_inv(p); }
 
 /* the value as text (s: 8 chars), *mode BAR_..., *fill 0..1000 (BAR_UP) or -1000..1000 (BAR_MID) */
 static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *s, uint32_t *mode, int32_t *fill)
@@ -511,6 +523,13 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         return;
     }
     if (p >= P_SQ && p < P_SQ + MV_SQ_N) { copy7(s, choice_name(p, e->seqb[p - P_SQ])); return; }   /* (all choices) */
+    if (p >= P_CK && p < P_CK + MV_CK_N) {      /* CLICK: CLICK, COUNT choices; LEVEL a bar */
+        v = e->ckb[p - P_CK];
+        if ((c = choice_name(p, (uint32_t)v)) != 0) { copy7(s, c); return; }
+        num(s, v, 0);
+        *mode = BAR_UP; *fill = v * 1000 / 127;
+        return;
+    }
     if (p >= P_CL && p < P_CL + 4u) {           /* CLIP: values only (the page's two lines show the names) */
         const mv_ui_t *u = ui_self;
         if (!u) { s[0] = 0; return; }
@@ -656,9 +675,10 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         *b = (int8_t)mv_clamp((int32_t)*b + step, -5, 5);
         return *b != was ? MV_UI_SETTING : 0u;
     }
-    if (IS_MIDI(p)) {                           /* MIDI page: a turn right sets the bit, left clears it; kept in flash */
-        uint32_t m = midi_mask(p), was = u->midi;
-        u->midi = (uint8_t)(step > 0 ? u->midi | m : u->midi & ~m);
+    if (IS_MIDI(p)) {                           /* MIDI page: a turn right sets the value (ON, INT), left clears it;
+                                                   kept in flash (LOCAL: until the power goes) */
+        uint32_t m = midi_mask(p), was = u->midi, set = (step > 0) ^ midi_inv(p);
+        u->midi = (uint8_t)(set ? u->midi | m : u->midi & ~m);
         return u->midi != was ? MV_UI_SETTING : 0u;
     }
     if (p == P_PANEL) { u->panel = (uint8_t)mv_clamp((int32_t)u->panel + step, 0, MV_UI_BOTH); return 0; }
@@ -696,7 +716,7 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         else if (p == P_SV + 2u) {              /* ASCII 32..125, as the JP's names; the patch shows edited (*) */
             uint8_t *c = &e->patch.b[u->sv_pos % MV_PROG_NAME];
             *c = (uint8_t)mv_clamp((int32_t)*c + step, 32, 125);
-        } else u->sv_mode = (uint8_t)mv_clamp((int32_t)u->sv_mode + step, 0, 2);
+        } else u->sv_mode = (uint8_t)mv_clamp((int32_t)u->sv_mode + step, 0, 3);   /* (3 INIT) */
         return 0;
     }
     if (p == P_SQLEN) {                         /* SEQ LENGTH, the selected track's (BOTH: each by the step) */
@@ -736,6 +756,13 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         int32_t r = T->root == MV_SEQ_NOROOT ? 60 : T->root;
         T->root = (uint8_t)mv_clamp(r + step, 0, 127);
         return 0;
+    }
+    if (p >= P_CK && p < P_CK + MV_CK_N) {      /* CLICK: the metronome's, global, kept in flash */
+        uint32_t k = p - P_CK;
+        int32_t v0 = e->ckb[k], v = mv_clamp(v0 + step, MV_CK_MIN[k], MV_CK_MAX[k]);
+        if (v == v0) return 0;
+        e->ckb[k] = (uint8_t)v;
+        return MV_UI_SETTING;
     }
     if (p >= P_SQ && p < P_SQ + MV_SQ_N) {      /* SEQ: QUANT, MUTE, TRANSPOSE: global, kept in flash */
         uint32_t k = p - P_SQ;
@@ -961,6 +988,11 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
             u->sv_to = u->cur; u->sv_pos = 0; u->sv_mode = 0;
         } else {
             u->act = (uint8_t)(MV_SV_WRITE + u->sv_mode); u->act_to = u->sv_to;
+            if (u->act == MV_SV_INIT) {         /* INIT: the part(s) PANEL edits (SINGLE: UPPER), as the columns */
+                int both;
+                uint32_t part = ui_part(e, 0u, &both);
+                u->act_to = (uint8_t)(both ? 2u : part);
+            }
             r |= MV_UI_PROG;
             u->page = 0;                        /* done: home (the program's name and number show) */
         }
@@ -1130,7 +1162,7 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
     }
     if (pg->btn == BTN_SAVE) {                  /* the SAVE page's two lines, over the columns (a column redraw
                                                    clears them: drawn_sv is reset then) */
-        static const char *const WHAT[3] = {"OVER ", "SWAP ", "RESET "};
+        static const char *const WHAT[4] = {"OVER ", "SWAP ", "RESET ", "INIT "};
         char a[32], b[32];
         const uint8_t *nm = e->patch.b, *tn;
         uint32_t i, j = 0, t = u->sv_to;
@@ -1142,9 +1174,15 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
         }
         a[j] = 0;
         tn = u->sv_mode == 2u ? MV_FACTORY[t] : mv_prog_get(u->prog, t)->b;   /* what TO holds (or will) */
-        for (i = 0, j = 0; WHAT[u->sv_mode][i]; i++) b[j++] = WHAT[u->sv_mode][i];
-        b[j++] = (char)('0' + (t + 1u) / 10u); b[j++] = (char)('0' + (t + 1u) % 10u); b[j++] = ' ';
-        for (i = 0; i < MV_PROG_NAME; i++) b[j++] = (char)(tn[i] >= 32u && tn[i] <= 126u ? tn[i] : '?');
+        for (i = 0, j = 0; WHAT[u->sv_mode & 3u][i]; i++) b[j++] = WHAT[u->sv_mode & 3u][i];
+        if (u->sv_mode == 3u) {                 /* INIT: the sound being edited, not a slot */
+            int both;
+            const char *w = ui_part(e, 0u, &both) == MV_PART_LO ? "LOWER" : both ? "BOTH" : "UPPER";
+            for (i = 0; w[i]; i++) b[j++] = w[i];
+        } else {
+            b[j++] = (char)('0' + (t + 1u) / 10u); b[j++] = (char)('0' + (t + 1u) % 10u); b[j++] = ' ';
+            for (i = 0; i < MV_PROG_NAME; i++) b[j++] = (char)(tn[i] >= 32u && tn[i] <= 126u ? tn[i] : '?');
+        }
         b[j] = 0;
         key = show_key(a, b, 0, u->sv_mode);
         if (key != u->drawn_sv) {
@@ -1356,7 +1394,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_SV + 0u) { lo = 1; hi = MV_NPROG; }
                 else if (p == P_SV + 1u) { lo = 1; hi = MV_PROG_NAME; }
                 else if (p == P_SV + 2u) { lo = 32; hi = 125; kind = "char"; }
-                else if (p == P_SV + 3u) { lo = 0; hi = 2; }
+                else if (p == P_SV + 3u) { lo = 0; hi = 3; }
                 else if (p == P_PANEL) { lo = 0; hi = 2; }
                 else if (p == P_LSYNC) { lo = 0; hi = (int32_t)MV_LFO1_SYNC_N - 1; }
                 else if (p == P_CSYNC) { lo = 0; hi = (int32_t)MV_CSYNC_N - 1; }
@@ -1371,6 +1409,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_CL + 2u) { lo = 32; hi = 125; kind = "char"; }
                 else if (p == P_CL + 3u) { lo = 0; hi = 1; }
                 else if (p >= P_SQ && p < P_SQ + MV_SQ_N) { lo = MV_SQ_MIN[p - P_SQ]; hi = MV_SQ_MAX[p - P_SQ]; }
+                else if (p >= P_CK && p < P_CK + MV_CK_N) { lo = MV_CK_MIN[p - P_CK]; hi = MV_CK_MAX[p - P_CK]; }
                 else if (p >= P_PF && p < P_PF + MV_PF_N) {
                     static const uint8_t TOP[MV_PF_N] = {2, 127, 127, 6, 16, 16, 3, MV_LFO1_SYNC_N - 1u,
                                                          MV_LFO1_SYNC_N - 1u, MV_DSYNC_N - 1u, MV_DSYNC_N - 1u,

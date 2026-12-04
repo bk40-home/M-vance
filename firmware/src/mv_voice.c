@@ -168,6 +168,8 @@ void mv_engine_init(mv_engine_t *e)
     mv_seq_init(&e->seq);                       /* the sequencer: empty and stopped, its defaults until the settings */
 #endif
     for (v = 0; v < MV_SQ_N; v++) e->seqb[v] = MV_SQ_DEF[v];
+    for (v = 0; v < MV_CK_N; v++) e->ckb[v] = MV_CK_DEF[v];   /* the metronome: OFF until the settings load */
+    mv_click_init(&e->click, MV_FS); e->ck_acc = 0; e->ck_pre = 0;
     e->seq_run = 0; e->seq_restart = 0; e->seq_arm = 0; e->seq_clear[0] = e->seq_clear[1] = 0;
     e->seq_ext = 0; e->seq_pulse = 0; e->seq_live = 0; e->seq_armed = 0;
     e->seq_ln = 0; e->seq_lroot = MV_SEQ_NOROOT; e->seq_load = 0; e->seq_lrom = 0; e->seq_lbytes = 0;
@@ -553,10 +555,30 @@ int32_t mv_engine_point(mv_engine_t *e)
 }
 
 /* the sequencer, a block at a time (beside the arp, before the voices render it): the main loop's requests
- * (start / stop, a restart, CLEAR, a track disarmed), then its notes. Stopped and with nothing asked: nothing done */
-static void seq_block(mv_engine_t *e, uint32_t n)
+ * (start / stop, a restart, CLEAR, a track disarmed), then its notes. Stopped and with nothing asked: nothing done.
+ * at: the block's first frame in the render call (the metronome's click starts there).
+ * COUNT-IN (Kris 3 Dec, B4): REC from stopped on the panel's own clock (not a MIDI START, not a DAW's position) with
+ * COUNT-IN 1 BAR clicks a bar first; the transport starts after it (bar 1 then, its keys written from there). Until
+ * then the sequencer stays stopped (keys play, nothing is written). PLAY in the count stops it; REC off in it: no
+ * count left, the transport starts at once (as PLAY) */
+static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
 {
-    uint32_t run = e->seq_run != 0u, arm = run ? e->seq_arm & 3u : 0u, i;
+    uint32_t run = e->seq_run != 0u, arm, i, t0;
+    if (!run) e->ck_pre = 0;
+    else if (!e->seq_live && !e->ck_pre && e->ckb[MV_CK_COUNT] && !e->seq_ext && !e->seq_at && (e->seq_arm & 3u)) {
+        e->ck_pre = MV_CK_BEATS; e->ck_acc = 0;  /* the count's first beat: now */
+        mv_click_hit(&e->click, 1, e->ckb[MV_CK_LEVEL], at);
+    } else if (e->ck_pre) {
+        uint32_t beat = e->arp_beat ? e->arp_beat : 22050u;
+        e->ck_acc += n;
+        if (e->ck_acc >= beat) {
+            e->ck_acc -= beat;
+            if (--e->ck_pre) mv_click_hit(&e->click, 0, e->ckb[MV_CK_LEVEL], at);   /* (0: bar 1, the sequencer's click) */
+        }
+        if (e->ck_pre && !(e->seq_arm & 3u)) e->ck_pre = 0;   /* REC off in the count: the transport starts as PLAY */
+    }
+    if (e->ck_pre) run = 0;                     /* counting: the sequencer waits */
+    arm = run ? e->seq_arm & 3u : 0u;
     if (run != e->seq_live || (run && (e->seq_restart || e->seq_at))) {
         if (e->seq_live) mv_seq_stop(&e->seq, e->seqb, seq_emit, e);   /* its notes end, held recordings close */
         if (run && e->seq_at) mv_seq_locate(&e->seq, e->seqb, e->seq_at - 1u, seq_emit, e);   /* a DAW's position */
@@ -590,8 +612,15 @@ static void seq_block(mv_engine_t *e, uint32_t n)
     }
     /* After a MIDI START the ticks are held to the clock's pulses: the first clock after START is beat 1 (MIDI's
      * rule), so bar 1 waits for it, and pulse p is tick (p - 1) x 4. Otherwise free (TEMPO, or the clock's tempo) */
+    t0 = e->seq.ticks;
     if (run && !(e->seq_ext && !e->seq_pulse))
         mv_seq_tick(&e->seq, e->seqb, n, e->arp_beat, e->seq_ext ? (e->seq_pulse - 1u) * 4u : ~0u, seq_emit, e);
+    /* the metronome (B2): a beat's tick played this block (ON: running; REC: a track armed too), the bar's first
+     * accented. Its tick: the first multiple of a quarter at or after t0, if the ticks got past it */
+    if (e->seq_live && (e->ckb[MV_CK_MODE] == MV_CKM_ON || (e->ckb[MV_CK_MODE] == MV_CKM_REC && e->seq_armed))) {
+        const uint32_t q = (t0 + MV_SEQ_PPQN - 1u) / MV_SEQ_PPQN;
+        if (q * MV_SEQ_PPQN < e->seq.ticks) mv_click_hit(&e->click, q % MV_CK_BEATS == 0u, e->ckb[MV_CK_LEVEL], at);
+    }
 }
 
 /* PAN placeholder (Kris 1 Nov 2026, option 3: "just put a pan placeholder in"). Byte 58 LFO1 MOD = AUTO pans by
@@ -995,7 +1024,7 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
 #endif
 #if !MV_MELODEE
         arp_block(e, MV_CTL);                   /* the arp's notes for this block (it may start a voice) */
-        seq_block(e, MV_CTL);                   /* the sequencer's likewise (and its STOP's note-offs) */
+        seq_block(e, MV_CTL, k);                /* the sequencer's likewise (and its STOP's note-offs, the click) */
 #endif
         if (!any && (e->arp_live || e->seq_live))   /* (a note either just started) */
             for (v = 0; v < MV_NV; v++) any |= mv_env_active(&e->v[v].aenv);
@@ -1104,6 +1133,9 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
 #endif
         }
     }
+#if !MV_MELODEE
+    if (mv_click_ringing(&e->click)) mv_click_add(&e->click, out, n);   /* the metronome, after the limiter (B1) */
+#endif
 }
 
 int mv_engine_sounding(const mv_engine_t *e, uint32_t note)

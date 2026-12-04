@@ -209,7 +209,7 @@ static mv_roll_t roll __attribute__((section(".pool")));   /* what it shows (mai
 #define SPARE 14u
 static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4], seq[MV_SQ_N], seqf, midi,
                 theme, colour, spare[SPARE - 8u - MV_SQ_N];
-                uint8_t touch; int8_t vcurve, psens; uint8_t pvelo, spare2[4];
+                uint8_t touch; int8_t vcurve, psens; uint8_t pvelo, ck[MV_CK_N], spare2[4u - MV_CK_N];
 #if BOARD_SMK37
                 uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
 #endif
@@ -219,6 +219,8 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
  * record grew: one from before loads by its old size (KEYS_OLD), with all four 0: OFF, 0, 0, OFF. spare2: 4 for the
  * next ones (take one, keep the size) */
 #define KEYS_OLD __builtin_offsetof(__typeof__(set), touch)
+/* ck (Kris 3 Dec, B3): the metronome's CLICK, LEVEL, COUNT-IN (SEQ 4/4; eng.ckb), three of spare2's four: the record's
+ * size is the same. One from before has 0 0 0 there, read as the defaults (OFF, 80, OFF). spare2: 1 left */
 #if BOARD_SMK37
 /* fbank, fad (Kris 28 Nov, #6, the SMK-37 only): FADER BANK's bank and what each fader of each bank edits (mv_fader.h:
  * 0 the bank's default). The record grew again: one from before loads by its old size (FADERS_OLD), with the faders
@@ -693,6 +695,12 @@ static void app_main(void)
         fk_touch_set(set.vcurve, set.psens);
         fk_touch_enable(set.touch);
         eng.pvelo = set.pvelo;
+        if (bad || (!set.ck[MV_CK_MODE] && !set.ck[MV_CK_LEVEL] && !set.ck[MV_CK_COUNT]))
+            for (k = 0; k < MV_CK_N; k++) set.ck[k] = MV_CK_DEF[k];   /* CLICK: its defaults (a record from before) */
+        for (k = 0; k < MV_CK_N; k++) {         /* .. each held in range */
+            if (set.ck[k] < MV_CK_MIN[k] || set.ck[k] > MV_CK_MAX[k]) set.ck[k] = MV_CK_DEF[k];
+            eng.ckb[k] = set.ck[k];
+        }
 #if BOARD_SMK37
         if (bad || set.fbank >= MV_FD_NB) set.fbank = 0;   /* FADERS: bank PERF, and a fader that edits nothing
                                                    known back to its default */
@@ -907,6 +915,7 @@ pass:
                 set.touch = ui.touch; set.vcurve = ui.vcurve; set.psens = ui.psens; set.pvelo = ui.pvelo;
                 fk_touch_set(set.vcurve, set.psens);
                 eng.pvelo = set.pvelo;
+                for (k = 0; k < MV_CK_N; k++) set.ck[k] = eng.ckb[k];   /* CLICK (SEQ 4/4) */
 #if BOARD_SMK37
                 set.fbank = ui.fbank;           /* FADERS */
                 for (k = 0; k < MV_FD_NB * 4u; k++) set.fad[k] = ui.fad[k];
@@ -938,7 +947,7 @@ pass:
             prog_select((uint32_t)(((int32_t)ui.cur + e % (int32_t)MV_NPROG + (int32_t)MV_NPROG) % (int32_t)MV_NPROG), 1);
         }
         if (prog_req < MV_NPROG) { prog_select(prog_req, 0); prog_req = 0xFF; }   /* MIDI program change in */
-        if (r_prog) {                           /* SAVE on its page: WRITE / SWAP / FACTORY (in RAM now, to flash
+        if (r_prog) {                           /* SAVE on its page: WRITE / SWAP / FACTORY / INIT (in RAM now, to flash
                                                    once nothing sounds) */
             uint32_t to = ui.act_to % MV_NPROG;
             if (ui.act == MV_SV_WRITE) mv_prog_write(&prog, to, &eng.patch, &eng.lower, eng.perf);
@@ -946,8 +955,12 @@ pass:
             else if (ui.act == MV_SV_FACTORY) {
                 mv_prog_factory(&prog, to);
                 if (to == ui.cur) prog_to_engine(to);
+            } else if (ui.act == MV_SV_INIT) {  /* INIT (Kris 3 Dec, A1): the INIT patch into the part(s) being edited
+                                                   (the performance bytes kept); EDITED shows, no slot written */
+                if (ui.act_to != MV_PART_LO) mv_patch_init(&eng.patch);
+                if (ui.act_to != MV_PART_UP) mv_patch_init(&eng.lower);
             }
-            if (ui.act != MV_SV_FACTORY) { ui.cur = (uint8_t)to; set.prog = (uint8_t)to; dirty = 1; t_change = fm1_ms; }
+            if (ui.act != MV_SV_FACTORY && ui.act != MV_SV_INIT) { ui.cur = (uint8_t)to; set.prog = (uint8_t)to; dirty = 1; t_change = fm1_ms; }
             ui.act = MV_SV_NONE; r_prog = 0; prog_drawn = ~0u;
         }
 #if MV_SEQ
@@ -1051,7 +1064,11 @@ pass:
              * the next buffer, and restarts the arp's pattern with it, as an incoming START does; stopping sends STOP */
             static uint32_t mco_run;
             uint32_t ext = !(ui.midi & MV_MIDI_CLKINT) && clk_seen && fm1_ms - clk_last < 500u;
-            uint32_t live = (ui.midi & MV_MIDI_CLKOUT) && !ext, run = eng.seq_run && !eng.seq_ext;
+            /* a COUNT-IN (Kris 3 Dec): START and the arp's restart wait for bar 1. Counting: the ISR's count, or one it
+             * is about to start (REC from stopped, armed, COUNT-IN on: the same test as seq_block's) */
+            uint32_t count = eng.ck_pre || (eng.seq_run && !eng.seq_live && eng.ckb[MV_CK_COUNT] && !eng.seq_ext &&
+                                            (eng.seq_arm & 3u));
+            uint32_t live = (ui.midi & MV_MIDI_CLKOUT) && !ext, run = eng.seq_run && !eng.seq_ext && !count;
             mco_live = live;
             if (run != mco_run) {
                 mco_run = run;

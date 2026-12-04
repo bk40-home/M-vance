@@ -132,7 +132,9 @@ enum { MV_CL_LOAD, MV_CL_SAVE };                /* CLIP MODE */
 enum { MV_CLM_NONE, MV_CLM_LOADED, MV_CLM_SAVED, MV_CLM_EMPTY, MV_CLM_BUSY, MV_CLM_RO, MV_CLM_LONG };   /* CLIP: what it came to */
 #define MV_ROLL_ROWS 23u                        /* ROLL: note rows shown (8 px each: about 2 octaves) */
 enum { MV_OV_NONE, MV_OV_PART, MV_OV_CLEAR, MV_OV_LONG };   /* overlays (LONG: REC refused, a flash clip too long) */
-enum { MV_SV_NONE, MV_SV_WRITE, MV_SV_SWAP, MV_SV_FACTORY };
+enum { MV_SV_NONE, MV_SV_WRITE, MV_SV_SWAP, MV_SV_FACTORY, MV_SV_INIT };   /* INIT (Kris 3 Dec, A1): the INIT patch into
+                                                   the sound being edited, act_to: MV_PART_UP / MV_PART_LO, 2 both;
+                                                   no slot written */
 enum { MV_UI_UPPER, MV_UI_LOWER, MV_UI_BOTH };   /* PANEL */
 
 void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog);

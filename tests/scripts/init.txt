@@ -1,0 +1,23 @@
+# INIT (Kris 3 Dec, A1: claude/jt80x0-metro-init-local-proposal-2026-12-03.md). FM-1 ids: SAVE 9; enc PRESETS 6,
+# KNOB4 (MODE) enc 5. Boot on 01 (Pluck 01): a key held 1 s plucks and dies; SAVE page, MODE +3: INIT ("INIT > UPPER");
+# SAVE: home, the program EDITED, the sound the INIT patch: the same key held 1 s sustains (open saw, full sustain);
+# SAVE page again: slot 01 still holds Pluck 01 ("replaces Pluck 01"); PRESETS +1 -1: Pluck 01 back, not edited.
+# tests/run_host.sh tests/scripts/init.txt -> build/host/mvance.wav and the screens
+200 keys 0x80
+1200 keys 0
+1600 btn 9
+1700 enc 5 3
+1800 shot
+1900 btn 9
+2000 shot
+2100 keys 0x80
+3100 keys 0
+3500 btn 9
+3600 shot
+3700 btn 8
+3800 enc 6 1
+3900 enc 6 -1
+4000 shot
+4100 keys 0x80
+5100 keys 0
+5600 end

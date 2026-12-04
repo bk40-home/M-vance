@@ -79,6 +79,7 @@
 #include "mv_reverb.h"
 #include "mv_arp.h"
 #include "mv_seq.h"
+#include "mv_click.h"
 #include "mv_lim.h"
 #include "mv_perf.h"                         /* the performance bytes: MV_PF_*, MV_KEY_*, MV_TO_* */
 #if MV_FLT_X
@@ -199,6 +200,12 @@ typedef struct {
     volatile uint32_t seq_at;                   /* a start or jump to song tick seq_at - 1 (0: none): mv_seq_locate in place
                                                    of bar 1 (a DAW's position: JT-80x0 on VIBE FM; the FM-1 sets none) */
     uint8_t seq_live, seq_armed;                /* the transport and the arming the ISR is running with */
+    volatile uint8_t ckb[MV_CK_N];              /* the metronome's settings: CLICK, LEVEL, COUNT-IN (global; the panel,
+                                                   mv_click.h; Kris 3 Dec) */
+    mv_click_t click;                           /* the metronome's click (ISR) */
+    uint32_t ck_acc;                            /* the COUNT-IN: samples into its beat .. */
+    volatile uint8_t ck_pre;                    /* .. and its beats still to come (0: not counting; the main loop
+                                                   holds CLK OUT's START until it is 0) */
     mv_seq_ev_t seq_lbuf[MV_SEQ_NEV];           /* a clip to load (phase 3): the main loop fills it, then asks .. */
     uint16_t seq_ln;                            /* .. its events, .. */
     uint8_t seq_lroot;                          /* .. its ROOT, .. */

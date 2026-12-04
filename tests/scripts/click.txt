@@ -1,0 +1,27 @@
+# The metronome (Kris 3 Dec, B1-B4: claude/jt80x0-metro-init-local-proposal-2026-12-03.md). FM-1 ids: SEQ 11, PLAY 12,
+# REC 13; KNOB1..3 enc 2..4. No keys: the WAV holds only clicks (120 BPM: a beat every 500 ms).
+#   SEQ x4: SEQ 4/4 CLICK; KNOB1 +1 REC; KNOB3 +1 COUNT-IN 1 BAR
+#   1.0 s  REC: the count, clicks at 1.0 1.5 2.0 2.5 (the first accented), then bar 1 at 3.0 (accented), 3.5 4.0 ..
+#   6.0 s  REC off: running, no track armed: CLICK REC stops clicking
+#   7.0 s  PLAY: stop.  7.2 s KNOB1 +1: ON.  7.5 s PLAY: clicks from 7.5 (no count: PLAY, not REC); 9.5 s PLAY: stop
+#   10.0 s KNOB3 -1: COUNT OFF. 10.5 s REC: no count, bar 1 at once (10.5, accented). 11.5 s PLAY: stop
+# tests/run_host.sh tests/scripts/click.txt -> build/host/mvance.wav and the screens
+100 btn 11
+200 btn 11
+300 btn 11
+400 btn 11
+500 enc 2 1
+600 enc 4 1
+700 shot
+1000 btn 13
+6000 btn 13
+6100 shot
+7000 btn 12
+7200 enc 2 1
+7300 shot
+7500 btn 12
+9500 btn 12
+10000 enc 4 -1
+10500 btn 13
+11500 btn 12
+12000 end
