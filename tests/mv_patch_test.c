@@ -30,17 +30,22 @@ static void test_table(void)
         CHECK(seen[i] <= 1, "byte %u in two parameters", (unsigned)i);
     CHECK(MV_PARAMS[MV_P_CUTOFF].off == 41 && MV_PARAMS[MV_P_OSC1_WAVE].off == 30, "known offsets");
     CHECK(MV_PARAMS[MV_P_CUTOFF].cc == 74 && MV_PARAMS[MV_P_RESO].cc == 71, "known CCs");
-    CHECK(MV_PARAMS[MV_P_OSC2_WAVE].max == 6 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[3], "NOISE") == 0,
+    CHECK(MV_PARAMS[MV_P_OSC2_WAVE].max == 5 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[3], "NOISE") == 0,
           "OSC2 wave 3 is NOISE");
-    /* JT-80x0's values past the JP's (Kris 2 Dec): OSC1 7 / OSC2 4 SINE, 8.. / 5.. WT, FILTER TYPE 3 SH-101, 4 MOOG */
-    CHECK(MV_PARAMS[MV_P_OSC1_WAVE].max == 9 && strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[7], "SINE") == 0 &&
+    /* JT-80x0's values past the JP's (Kris 2 Dec): OSC1 7 / OSC2 4 SINE, 8 / 5 WT, FILTER TYPE 3 SH-101, 4 MOOG */
+    CHECK(MV_PARAMS[MV_P_OSC1_WAVE].max == 8 && strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[7], "SINE") == 0 &&
           strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[4], "SINE") == 0, "SINE on both oscillators");
-    CHECK(strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[8], "WT 1") == 0 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[6], "WT 2") == 0,
-          "WT 1, WT 2 on both oscillators");
+    CHECK(strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[8], "WT") == 0 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[5], "WT") == 0,
+          "one WT on both oscillators");
+    /* TABLE (Kris 4 Dec): the JP-8080's EXT TRIGGER bytes 246 / 247, ids kept (149, 150), the banks of tools/wt/wt.txt */
+    CHECK(MV_P_OSC1_TABLE == 149 && MV_P_OSC2_TABLE == 150 && MV_PARAMS[MV_P_OSC1_TABLE].off == 246 &&
+          MV_PARAMS[MV_P_OSC2_TABLE].off == 247 && MV_PARAMS[MV_P_OSC1_TABLE].min == 0 &&
+          MV_PARAMS[MV_P_OSC1_TABLE].max == MV_PARAMS[MV_P_OSC2_TABLE].max && MV_PARAMS[MV_P_OSC1_TABLE].def == 0 &&
+          MV_PARAMS[MV_P_OSC1_TABLE].disp == MV_D_ENUM, "TABLE at 246 / 247, ids 149 / 150");
     CHECK(MV_PARAMS[MV_P_FLT_TYPE].max == 4 && strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[3], "SH-101") == 0 &&
           strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[4], "MOOG") == 0, "FILTER TYPE 3 SH-101, 4 MOOG");
-    /* OCT CTRL (Kris 2 Dec): byte 240, stored inverted; the ids of the JE's parameters unchanged (EXT_TRIG_DST 150) */
-    CHECK(MV_PARAMS[MV_P_OCT_CTRL].off == 240 && MV_PARAMS[MV_P_OCT_CTRL].disp == MV_D_INV && MV_P_EXT_TRIG_DST == 150,
+    /* OCT CTRL (Kris 2 Dec): byte 240, stored inverted; the ids of the JE's parameters unchanged (OSC2_TABLE 150) */
+    CHECK(MV_PARAMS[MV_P_OCT_CTRL].off == 240 && MV_PARAMS[MV_P_OCT_CTRL].disp == MV_D_INV && MV_P_OSC2_TABLE == 150,
           "OCT CTRL at 240, after the JE's");
 }
 
@@ -160,7 +165,22 @@ static void test_sysex(void)
     mv_patch_init(&b);
     b.b[30] = 99; b.b[0] = 3; b.b[74] = 0x7F; b.b[75] = 0x7F;
     CHECK(mv_patch_sanitize(&b) == 3, "sanitize count");
-    CHECK(b.b[30] == 9 && b.b[0] == ' ' && mv_param_get(&b, MV_P_C_LFO1_RATE) == 254, "sanitize values");
+    CHECK(b.b[30] == 8 && b.b[0] == ' ' && mv_param_get(&b, MV_P_C_LFO1_RATE) == 254, "sanitize values");
+    /* the 3 Dec WT 2 (OSC1 WAVE 9, OSC2 6) loads as WT with TABLE 2 (Kris 4 Dec); WT 1 (8 / 5) keeps TABLE as stored */
+    mv_patch_init(&b);
+    b.b[30] = 9; b.b[33] = 6;
+    CHECK(mv_patch_sanitize(&b) == 2 && b.b[30] == 8 && b.b[33] == 5 && b.b[246] == 1 && b.b[247] == 1,
+          "old WT 2 -> WT, TABLE 2 on both oscillators");
+    mv_patch_init(&b);
+    b.b[30] = 8; b.b[33] = 5;
+    CHECK(mv_patch_sanitize(&b) == 0 && b.b[30] == 8 && b.b[246] == 0 && b.b[247] == 0, "WT 1 unchanged: TABLE 1");
+    /* a JP-8000 patch (239 bytes) sets TABLE to the first bank, not the last patch's */
+    mv_patch_init(&b);
+    b.b[246] = 1; b.b[247] = 1;
+    m3[8] = 0x40; m3[9] = 0x00;
+    for (k = 0; k < 239; k++) m3[10 + k] = a.b[k];
+    m3[10 + 239] = rol_sum(m3 + 6, 4 + 239); m3[10 + 240] = 0xF7;
+    CHECK(mv_sysex_parse(m3, 251, &b, 0) == MV_SX_OK && b.b[246] == 0 && b.b[247] == 0, "JP-8000: TABLE 1");
 }
 
 int main(void)

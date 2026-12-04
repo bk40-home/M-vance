@@ -20,7 +20,7 @@ enum {
     B_AENV_A, B_AENV_D, B_AENV_S, B_AENV_R, B_PAN_MODE,
     B_TONE_BASS = 59, B_TONE_TREBLE = 60, B_BEND_UP = 67, B_BEND_DOWN = 68, B_PORTA_SW, B_PORTA_TIME, B_MONO,
     B_LEGATO, B_OSC_SHIFT = 73, B_MORPH_BEND = 152, B_VELO_SW = 155, B_OCT_CTRL = 240, B_UNISON = 243, B_UNI_DET = 244,
-    B_PATCH_GAIN = 245
+    B_PATCH_GAIN = 245, B_OSC1_TABLE = 246, B_OSC2_TABLE = 247
 };
 
 #define LOG2_CTL 4u                             /* MV_CTL = 16 frames */
@@ -49,25 +49,23 @@ enum { MODE_POLY, MODE_MONO, MODE_UNISON };     /* play modes (mv_ev_drain) */
 #define W_JVTRI MV_W_TRIMOD                     /* (no JvTRI table: TRI-MOD stands in for TRIANGLE; mv_build.h MV_TRI_TABLE) */
 #endif
 /* OSC1 byte 30: SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK, SQR, SAW, TRIANGLE, and JT-80x0's own (Kris 2 Dec): 7 SINE,
- * 8.. the wavetable banks WT 1.. -> the waves ported so far (SUPER SAW and FEEDBACK have their own renderers, mv_ssaw /
+ * 8 WT (its bank: byte 246 OSC1 TABLE; Kris 4 Dec, one WT wave) -> the waves ported so far (SUPER SAW and FEEDBACK have their own renderers, mv_ssaw /
  * mv_jfbk; their entries here are unused) */
 #if MV_WT
 #define W_WT MV_W_WT
 #else
 #define W_WT MV_W_SAW                           /* (no tables built in, mv_build.h MV_WT: SAW stands in) */
 #endif
-#define OSC1_WT0 8u                             /* OSC1's first WT value; OSC2's: 5 */
-#define OSC2_WT0 5u
-#define OSC1_NW 10u
-#define OSC2_NW 7u
+#define OSC1_NW 9u
+#define OSC2_NW 6u
 static const uint8_t OSC1_W[OSC1_NW] = {MV_W_SAW, MV_W_TRIMOD, MV_W_SAW, MV_W_SAW, MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SINE,
-                                        W_WT, W_WT};
+                                        W_WT};
 /* which waves read CTRL2 as LFO1 -> CTRL1 depth (PWM, SHAPE, OFFSET): OSC1 TRI MOD / SQR / SAW / TRI, OSC2
  * SQR / SAW / TRI. The others: SUPER SAW MIX, NOISE RESO, FEEDBACK amount */
-static const uint8_t OSC1_C2LFO[OSC1_NW] = {0, 1, 0, 0, 1, 1, 1, 0, 1, 1};   /* (WT: CTRL2 = LFO1 -> SCAN) */
-static const uint8_t OSC2_C2LFO[OSC2_NW] = {1, 1, 1, 0, 0, 1, 1};
-/* OSC2 byte 33: SQR, SAW, TRIANGLE, NOISE, and JT-80x0's 4 SINE, 5.. WT 1.. */
-static const uint8_t OSC2_W[OSC2_NW] = {MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SAW, MV_W_SINE, W_WT, W_WT};
+static const uint8_t OSC1_C2LFO[OSC1_NW] = {0, 1, 0, 0, 1, 1, 1, 0, 1};   /* (WT: CTRL2 = LFO1 -> SCAN) */
+static const uint8_t OSC2_C2LFO[OSC2_NW] = {1, 1, 1, 0, 0, 1};
+/* OSC2 byte 33: SQR, SAW, TRIANGLE, NOISE, and JT-80x0's 4 SINE, 5 WT (its bank: byte 247 OSC2 TABLE) */
+static const uint8_t OSC2_W[OSC2_NW] = {MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SAW, MV_W_SINE, W_WT};
 /* the wave bytes as table indices (a byte past the list, which the patch's clamp never lets through: SAW) */
 #define W1_IX(v) ((v) < OSC1_NW ? (v) : 5u)
 #define W2_IX(v) ((v) < OSC2_NW ? (v) : 1u)
@@ -706,8 +704,8 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     /* oscillator shapes: CTRL1, with LFO1 x CTRL2 where CTRL2 is that depth (faded like every LFO1 depth) */
     ssaw = b[B_OSC1_WAVE] == 0u;
     jfbk = b[B_OSC1_WAVE] == 3u;
-    if (w1 == MV_W_WT) p->o1.wtb = (uint8_t)(b[B_OSC1_WAVE] - OSC1_WT0);   /* the bank (before its shape) */
-    if (w2 == MV_W_WT) p->o2.wtb = (uint8_t)(b[B_OSC2_WAVE] - OSC2_WT0);
+    if (w1 == MV_W_WT) p->o1.wtb = b[B_OSC1_TABLE];   /* the bank: TABLE (before its shape; mv_osc holds it in range) */
+    if (w2 == MV_W_WT) p->o2.wtb = b[B_OSC2_TABLE];
     if (ssaw) mv_ssaw_set(&p->ss, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2]);
     else if (jfbk) mv_jfbk_set(&p->fb, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2]);
     else mv_osc_shape(&p->o1, w1, b[B_OSC1_C1], OSC1_C2LFO[W1_IX(b[B_OSC1_WAVE])]

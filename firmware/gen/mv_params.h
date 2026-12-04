@@ -184,8 +184,8 @@ enum mv_param_id {
     MV_P_UNISON = 146,              /* byte 243: switch; voice.unison */
     MV_P_UNISON_DET = 147,          /* byte 244: unison_detune; voice.unison_detune */
     MV_P_PATCH_GAIN = 148,          /* byte 245: enum; - */
-    MV_P_EXT_TRIG = 149,            /* byte 246: none; - */
-    MV_P_EXT_TRIG_DST = 150,        /* byte 247: none; - */
+    MV_P_OSC1_TABLE = 149,          /* byte 246: enum; wavetable bank */
+    MV_P_OSC2_TABLE = 150,          /* byte 247: enum; wavetable bank */
     MV_P_OCT_CTRL = 151,            /* byte 240: oct_ctrl; FilterSection octaveControl */
 };
 
@@ -193,8 +193,8 @@ static const char *const MV_N_LFO1_WAVE[] = {"TRIANGLE", "SAWTOOTH", "SQUARE", "
 static const char *const MV_N_LFO2_DSEL[] = {"PITCH", "FILTER", "AMP"};
 static const char *const MV_N_RING[] = {"OFF", "ON"};
 static const char *const MV_N_MOD_DEST[] = {"OSC1+2", "OSC2", "X-MOD"};
-static const char *const MV_N_OSC1_WAVE[] = {"SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE", "SINE", "WT 1", "WT 2"};
-static const char *const MV_N_OSC2_WAVE[] = {"SQR (PWM)", "SAW", "TRIANGLE", "NOISE", "SINE", "WT 1", "WT 2"};
+static const char *const MV_N_OSC1_WAVE[] = {"SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE", "SINE", "WT"};
+static const char *const MV_N_OSC2_WAVE[] = {"SQR (PWM)", "SAW", "TRIANGLE", "NOISE", "SINE", "WT"};
 static const char *const MV_N_OSC2_SYNC[] = {"OFF", "ON"};
 static const char *const MV_N_FLT_TYPE[] = {"HPF", "BPF", "LPF", "SH-101", "MOOG"};
 static const char *const MV_N_FLT_SLOPE[] = {"-12dB/oct", "-24dB/oct"};
@@ -212,8 +212,8 @@ static const char *const MV_N_OSC2_EXT[] = {"OFF", "ON"};
 static const char *const MV_N_VMOD_SEND[] = {"OFF", "ON"};
 static const char *const MV_N_UNISON[] = {"OFF", "ON"};
 static const char *const MV_N_PATCH_GAIN[] = {"+-0 DB", "+6 DB", "+12 DB"};
-static const char *const MV_N_EXT_TRIG[] = {"OFF", "ON"};
-static const char *const MV_N_EXT_TRIG_DST[] = {"FILTER", "AMP", "FILTER & AMP"};
+static const char *const MV_N_OSC1_TABLE[] = {"BLEND", "SQUARES"};
+static const char *const MV_N_OSC2_TABLE[] = {"BLEND", "SQUARES"};
 
 static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {16, 1, 0, 3, 0, 0, MV_D_ENUM, MV_SEC_LFO1, MV_ST_HAVE, 255, "WAVE", MV_N_LFO1_WAVE},
@@ -230,10 +230,10 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {27, 1, 0, 127, 64, 64, MV_D_SIGNED, MV_SEC_PENV, MV_ST_HAVE, 25, "DEPTH", 0},
     {28, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_PENV, MV_ST_HAVE, 26, "ATTACK", 0},
     {29, 1, 0, 127, 64, 0, MV_D_NUM, MV_SEC_PENV, MV_ST_HAVE, 27, "DECAY", 0},
-    {30, 1, 0, 9, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_HAVE, 255, "WAVE", MV_N_OSC1_WAVE},
+    {30, 1, 0, 8, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_HAVE, 255, "WAVE", MV_N_OSC1_WAVE},
     {31, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_HAVE, 4, "CTRL1", 0},
     {32, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_HAVE, 76, "CTRL2", 0},
-    {33, 1, 0, 6, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "WAVE", MV_N_OSC2_WAVE},
+    {33, 1, 0, 5, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "WAVE", MV_N_OSC2_WAVE},
     {34, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "SYNC", MV_N_OSC2_SYNC},
     {35, 1, 0, 50, 25, 25, MV_D_RANGE, MV_SEC_OSC2, MV_ST_ADAPT, 21, "RANGE", 0},
     {36, 1, 0, 100, 50, 50, MV_D_CENT, MV_SEC_OSC2, MV_ST_ADAPT, 77, "FINE", 0},
@@ -365,8 +365,8 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {243, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_ADAPT, 255, "UNISON", MV_N_UNISON},
     {244, 1, 0, 50, 10, 0, MV_D_NUM, MV_SEC_VOICE, MV_ST_ADAPT, 255, "UNIDET", 0},
     {245, 1, 0, 2, 0, 0, MV_D_ENUM, MV_SEC_AMP, MV_ST_NEW, 255, "GAIN", MV_N_PATCH_GAIN},
-    {246, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_DROP, 255, "EXTTRIG", MV_N_EXT_TRIG},
-    {247, 1, 0, 2, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_DROP, 255, "TRIGDST", MV_N_EXT_TRIG_DST},
+    {246, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_NEW, 255, "TABLE", MV_N_OSC1_TABLE},
+    {247, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_NEW, 255, "TABLE", MV_N_OSC2_TABLE},
     {240, 1, 0, 127, 127, 0, MV_D_INV, MV_SEC_FILT, MV_ST_NEW, 255, "OCT CTL", 0},
 };
 

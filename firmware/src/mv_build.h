@@ -82,7 +82,8 @@
 #endif
 #endif
 #ifndef MV_WT
-/* JT-80x0's wavetables (Kris 2 Dec 2026, same proposal): OSC1 WAVE 8.. / OSC2 5.. = WT 1.. (firmware/gen/mv_wt.h, from
+/* JT-80x0's wavetables (Kris 2 Dec 2026, same proposal): OSC1 WAVE 8 / OSC2 5 = WT, its bank TABLE (bytes 246 / 247,
+ * Kris 4 Dec) (firmware/gen/mv_wt.h, from
  * tools/wt/wt.txt by tools/gen_wt.py; ~18 KB of flash for the two test banks). 0: those waves play SAW and the table is
  * not built in. Off where MV_FLT_X is (the dock, VIBE, Melodee: not asked for; Melodee's module: no tables, Kris 30 Nov) */
 #if defined(DINGHY_DOCK) || defined(DINGHY_VIBE) || defined(DINGHY_MELODEE) || MV_MELODEE

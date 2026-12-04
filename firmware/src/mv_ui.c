@@ -63,9 +63,9 @@ static const ui_page_t PAGES[] = {
     {"LFO", BTN_LFO, 0, 3, {16, 17, 18, 24}},                  /* LFO1 WAVE RATE FADE, LFO1 & ENV DEST */
     {"LFO", BTN_LFO, 1, 3, {19, 20, 25, 26}},                  /* LFO2 RATE, DEPTH SELECT, PITCH LFO1 / LFO2 */
     {"LFO", BTN_LFO, 2, 3, {P_LSYNC, P_NONE, P_NONE, P_NONE}}, /* LFO1 SYNC (the part's: a performance byte) */
-    {"OSC 1", BTN_EDIT, 0, 1, {30, 31, 32, P_NONE}},           /* WAVE CTRL1 CTRL2 */
+    {"OSC 1", BTN_EDIT, 0, 1, {30, 31, 32, 246}},              /* WAVE CTRL1 CTRL2 TABLE (WT's bank, Kris 4 Dec) */
     {"OSC 2", BTN_EDIT, 0, 2, {33, 37, 38, 34}},               /* WAVE CTRL1 CTRL2 SYNC */
-    {"OSC 2", BTN_EDIT, 1, 2, {35, 36, P_NONE, P_NONE}},       /* RANGE FINE/WIDE */
+    {"OSC 2", BTN_EDIT, 1, 2, {35, 36, 247, P_NONE}},          /* RANGE FINE/WIDE TABLE (WT's bank, Kris 4 Dec) */
     {"OSC COMMON", BTN_EDIT, 0, 1, {21, 22, 23, 73}},          /* RING X-MOD BALANCE SHIFT */
     {"PITCH ENV", BTN_ENV, 0, 1, {27, 28, 29, P_NONE}},        /* DEPTH ATTACK DECAY */
     {"FILTER", BTN_SEL, 0, 3, {39, 40, 41, 42}},               /* TYPE SLOPE CUTOFF RESO */
@@ -213,11 +213,11 @@ static const char *btn_name(uint32_t b)
  * table's 7-character forms, the rest are the table's (mv_params.h) */
 static const char *col_label(const mv_engine_t *e, uint32_t p)
 {
-    /* (then JT-80x0's: SINE, OSC1 7 / OSC2 4: no shape, CTRL1 / CTRL2 unused; WT 1, WT 2: SCAN, LFO1 -> SCAN) */
-    static const char *const C1A[10] = {"DETUNE", "OFFSET", "CUTOFF", "HARMON", "PW", "SHAPE", "SHAPE", "-", "SCAN", "SCAN"};
-    static const char *const C1B[10] = {"MIX", "LFO1", "RESO", "FEEDBK", "PWM", "LFO1", "LFO1", "-", "LFO1", "LFO1"};
-    static const char *const C2A[7] = {"PW", "SHAPE", "SHAPE", "CUTOFF", "-", "SCAN", "SCAN"};
-    static const char *const C2B[7] = {"PWM", "LFO1", "LFO1", "RESO", "-", "LFO1", "LFO1"};
+    /* (then JT-80x0's: SINE, OSC1 7 / OSC2 4: no shape, CTRL1 / CTRL2 unused; WT, OSC1 8 / OSC2 5: SCAN, LFO1 -> SCAN) */
+    static const char *const C1A[9] = {"DETUNE", "OFFSET", "CUTOFF", "HARMON", "PW", "SHAPE", "SHAPE", "-", "SCAN"};
+    static const char *const C1B[9] = {"MIX", "LFO1", "RESO", "FEEDBK", "PWM", "LFO1", "LFO1", "-", "LFO1"};
+    static const char *const C2A[6] = {"PW", "SHAPE", "SHAPE", "CUTOFF", "-", "SCAN"};
+    static const char *const C2B[6] = {"PWM", "LFO1", "LFO1", "RESO", "-", "LFO1"};
     const uint8_t *b = ui_patch(e, p)->b;
     switch (p) {
     case P_PF + MV_PF_MODE: return "MODE";
@@ -285,10 +285,10 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_THEME: return "THEME";
     case P_COLOUR: return "COLOUR";
 #endif
-    case 31: return C1A[b[30] < 10u ? b[30] : 5u];
-    case 32: return C1B[b[30] < 10u ? b[30] : 5u];
-    case 37: return C2A[b[33] < 7u ? b[33] : 1u];
-    case 38: return C2B[b[33] < 7u ? b[33] : 1u];
+    case 31: return C1A[b[30] < 9u ? b[30] : 5u];
+    case 32: return C1B[b[30] < 9u ? b[30] : 5u];
+    case 37: return C2A[b[33] < 6u ? b[33] : 1u];
+    case 38: return C2B[b[33] < 6u ? b[33] : 1u];
     case 16: case 19: return p == 16u ? "WAVE" : "RATE 2";
     case 17: return "RATE 1";
     case 20: return "DEPTH>";
@@ -309,14 +309,23 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
 
 /* short names for the choices (7 characters or fewer: one column); 0 = a number. The table's own lists
  * (MV_N_...) are for SysEx / logs and longer than a column */
+/* a TABLE column (bytes 246 / 247) is in use: its oscillator's WAVE is WT (OSC1 8, OSC2 5). Any other column: 1 */
+static int wt_table_on(const mv_engine_t *e, uint32_t p)
+{
+    const uint8_t *b;
+    if (p != 246u && p != 247u) return 1;
+    b = ui_patch(e, p)->b;
+    return p == 246u ? b[30] == 8u : b[33] == 5u;
+}
+
 static const char *choice_name(uint32_t p, uint32_t v)
 {
     static const char *const OFFON[2] = {"OFF", "ON"};
     static const char *const LW[4] = {"TRI", "SAW", "SQR", "RANDOM"};
     static const char *const DEST[3] = {"OSC1+2", "OSC2", "X-MOD"};
     static const char *const DSEL[3] = {"PITCH", "FILTER", "AMP"};
-    static const char *const W1[10] = {"SSAW", "TRIMOD", "NOISE", "FBK", "SQR", "SAW", "TRI", "SINE", "WT 1", "WT 2"};
-    static const char *const W2[7] = {"SQR", "SAW", "TRI", "NOISE", "SINE", "WT 1", "WT 2"};   /* (SINE, WT: JT-80x0's) */
+    static const char *const W1[9] = {"SSAW", "TRIMOD", "NOISE", "FBK", "SQR", "SAW", "TRI", "SINE", "WT"};
+    static const char *const W2[6] = {"SQR", "SAW", "TRI", "NOISE", "SINE", "WT"};   /* (SINE, WT: JT-80x0's) */
     static const char *const FT[5] = {"HPF", "BPF", "LPF", "SH-101", "MOOG"};   /* 3, 4: JT-80x0's own (mv_fltx.h) */
     static const char *const SL[2] = {"-12", "-24"};
     static const char *const PAN[3] = {"OFF", "AUTO", "MANUAL"};
@@ -348,7 +357,11 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case 16: return LW[v & 3u];
     case 20: return DSEL[v < 3u ? v : 0u];
     case 24: return DEST[v < 3u ? v : 0u];
-    case 30: return W1[v < 10u ? v : 0u];
+    case 30: return W1[v < 9u ? v : 0u];
+    case 246: case 247: {                       /* TABLE: the bank's name (tools/wt/wt.txt) */
+        const mv_param_t *d = &MV_PARAMS[MV_PARAM_AT[p]];
+        return d->names[v <= (uint32_t)d->max ? v : 0u];
+    }
     case 33: return W2[v < 7u ? v : 0u];
     case 39: return FT[v < 5u ? v : 2u];
     case 40: return SL[v & 1u];
@@ -574,6 +587,7 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
     }
     d = &MV_PARAMS[MV_PARAM_AT[p]];
     v = mv_param_get(ui_patch(e, p), MV_PARAM_AT[p]);
+    if (!wt_table_on(e, p)) { copy7(s, "-"); return; }   /* TABLE with its WAVE not WT: unused, as CTRL's "-" */
     if ((c = choice_name(p, (uint32_t)v)) != 0) { copy7(s, c); return; }
     if (d->disp == MV_D_SIGNED || d->disp == MV_D_CENT || d->disp == MV_D_RANGE) {
         int32_t up = d->max - d->centre, dn = d->centre - d->min, span = up > dn ? up : dn;

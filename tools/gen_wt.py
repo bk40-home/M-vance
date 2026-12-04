@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """JT-80x0 wavetables (Kris 2 Dec 2026: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md): the banks of
-tools/wt/wt.txt -> firmware/gen/mv_wt.h, the table OSC1 WT 1.. / OSC2 WT 1.. read (mv_osc.c MV_W_WT).
+tools/wt/wt.txt -> firmware/gen/mv_wt.h, the table WAVE WT reads, its bank the oscillator's TABLE (mv_osc.c MV_W_WT; the TABLE names: gen_params.py).
 
 Each wave is one single cycle (a .wav file of any length, or an array of the JT-8000's generated AKWF headers). It is
 made band-limited ONCE here, as JT-80x0's other table (JvTRI) is: its spectrum (FFT) cut to each level's top harmonic and

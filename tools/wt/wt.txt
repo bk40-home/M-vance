@@ -1,10 +1,12 @@
 # JT-80x0 wavetable banks (Kris 2 Dec 2026: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md, decisions 8a /
 # 9 / 10). tools/gen_wt.py reads this and writes firmware/gen/mv_wt.h. A bank is a [NAME] line, then its waves in the
-# order CTRL1 (SCAN) sweeps them, 2..32 each; a bank's place here is its WAVE value (OSC1 WT 1 = 8, WT 2 = 9; OSC2 5, 6).
+# order CTRL1 (SCAN) sweeps them, 2..32 each; a bank's place here is its TABLE value (OSC 1 knob 4 / OSC 2 2/2 knob 3,
+# with WAVE WT: Kris 4 Dec), and its [NAME] (7 characters at most) is what TABLE shows. Adding a bank: list it here, run
+# python3 tools/gen_wt.py and python3 tools/gen_params.py (the TABLE range and names), nothing else.
 # A wave is either a .wav file (one single cycle, any length, 16-bit; a path relative to this folder or absolute: an
 # AKWF pack's own files) or, for these defaults, the JT-8000's generated AKWF headers: <bank folder>/<array name>.
 # These two are TEST DEFAULTS until Kris's own set: the JT's AKWF "Bw" banks (AKWF: check the pack's licence before
-# publishing a set). The panel names them WT 1 / WT 2 (tools/mvance-params.yaml names_add).
+# publishing a set).
 [BLEND]
 AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0001
 AKWF_BwBlended/akwf_akwf_bwblended_akwf_blended_0002

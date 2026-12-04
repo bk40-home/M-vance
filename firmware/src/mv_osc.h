@@ -29,7 +29,8 @@ typedef struct {
     const int16_t *ta, *tb;                     /* JvTRI: this level of the two frames around SHAPE */
     int32_t tm;                                 /* JvTRI: position between them, Q14 */
     uint32_t tlog2;                             /* JvTRI: log2 of the level's length */
-    uint8_t wtb;                                /* WT: the bank (0 = WT 1), set by the voice before mv_osc_shape */
+    uint8_t wtb;                                /* WT: the bank (the patch's TABLE, 0 = the first), set by the voice
+                                                   before mv_osc_shape */
 } mv_osc_t;
 
 enum { MV_W_SQR, MV_W_SAW, MV_W_TRIMOD, MV_W_JVTRI, MV_W_SINE, MV_W_WT };   /* the waves mv_osc_render draws. JT-80x0's

@@ -24,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 JE = ROOT / "docs/ref/parameterDescriptions_je.json"
 OVL = ROOT / "tools/mvance-params.yaml"
 OUT = ROOT / "firmware/gen/mv_params.h"
+WT = ROOT / "tools/wt/wt.txt"                    # the wavetable banks: their [NAME]s are the TABLE values (wt_table)
 NBYTES = 248
 NAME_LEN = 16
 INIT_NAME = "INIT PATCH"
@@ -65,6 +66,17 @@ def c_str(s):
 def snake(name):
     s = re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
     return re.sub(r"[^A-Z0-9_]", "", s)
+
+
+def wt_banks():
+    """the [NAME] of each bank in tools/wt/wt.txt, in order (gen_wt.py's order: MV_WT_FIRST / MV_WT_N)"""
+    names = [m.group(1).strip() for m in re.finditer(r"^\[([^\]]+)\]", WT.read_text(encoding="utf-8"), re.M)]
+    if not names:
+        fail(f"{WT}: no [BANK] lines")
+    for n in names:
+        if len(n) > 7 or not all(32 <= ord(c) <= 126 for c in n):
+            fail(f"{WT}: bank name {n!r}: 7 printable characters at most (the panel shows it)")
+    return names
 
 
 def main():
@@ -115,6 +127,10 @@ def main():
                 mx += len(o["names_add"])
         else:
             fail(f"byte {off}: unknown value list {tt!r}")
+        if o.get("wt_table"):                           # JT-80x0's TABLE (Kris 4 Dec): a JP-8080 byte JT-80x0 ignored,
+            names, disp = wt_banks(), "ENUM"            # its id kept; the value picks the WT bank, named from wt.txt
+            mn, mx = 0, len(names) - 1
+            d = dict(d, default=0)
         centre = (mx + 1) // 2 if disp in ("SIGNED", "CENT", "RANGE") else 0
         if tt == "oscShift":
             centre = 2

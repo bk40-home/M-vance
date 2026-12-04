@@ -49,6 +49,14 @@ uint32_t mv_patch_sanitize(mv_patch_t *p)
         if (p->b[i] > 0x7Fu) { p->b[i] &= 0x7Fu; fixed++; }
     for (i = MV_NAME_OFF; i < MV_NAME_OFF + MV_NAME_LEN; i++)   /* the name: printable ASCII (JE: 32..125) */
         if (p->b[i] < 32u || p->b[i] > 125u) { p->b[i] = ' '; fixed++; }
+    /* JT-80x0's WT 2 of 3 Dec (OSC1 WAVE 9 / OSC2 6, before TABLE, Kris 4 Dec): WT with TABLE 2, so a patch saved
+     * then sounds the same (a JP never sends those values) */
+    if (p->b[MV_PARAMS[MV_P_OSC1_WAVE].off] == 9u) {
+        p->b[MV_PARAMS[MV_P_OSC1_WAVE].off] = 8u; p->b[MV_PARAMS[MV_P_OSC1_TABLE].off] = 1u; fixed++;
+    }
+    if (p->b[MV_PARAMS[MV_P_OSC2_WAVE].off] == 6u) {
+        p->b[MV_PARAMS[MV_P_OSC2_WAVE].off] = 5u; p->b[MV_PARAMS[MV_P_OSC2_TABLE].off] = 1u; fixed++;
+    }
     for (id = 0; id < MV_NPARAMS; id++) {
         int32_t v = mv_param_get(p, id);
         const mv_param_t *d = &MV_PARAMS[id];
@@ -134,7 +142,11 @@ int mv_sysex_parse(const uint8_t *msg, uint32_t n, mv_patch_t *p, int32_t *patch
         p->b[(uint32_t)off + i] = msg[10u + i];
     /* a whole JP-8000 patch (239 bytes from the start) does not reach byte 240, JT-80x0's OCT CTRL: set it as the JP
      * plays (0 = full), so the import does not keep the last patch's (the JP-8080's 248 bytes carry it: 0 from a JP) */
-    if (off == 0 && len >= 239u && len <= 240u) p->b[MV_PARAMS[MV_P_OCT_CTRL].off] = 0;
+    if (off == 0 && len >= 239u && len <= 240u) {
+        p->b[MV_PARAMS[MV_P_OCT_CTRL].off] = 0;
+        p->b[MV_PARAMS[MV_P_OSC1_TABLE].off] = p->b[MV_PARAMS[MV_P_OSC2_TABLE].off] = 0;   /* TABLE (Kris 4 Dec): the
+                                                   first bank, not the last patch's (read only with WAVE WT) */
+    }
     mv_patch_sanitize(p);
     if (patch_no) *patch_no = pn;
     return MV_SX_OK;

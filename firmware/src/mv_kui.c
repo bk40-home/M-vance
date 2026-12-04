@@ -84,7 +84,7 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     if (IS_PATCH(p)) {
         const mv_param_t *d = &MV_PARAMS[MV_PARAM_AT[p]];
         const int32_t v = PV(p);
-        if (!choice_name(p, (uint32_t)v)) return 0;
+        if (!wt_table_on(&eng, p) || !choice_name(p, (uint32_t)v)) return 0;   /* (TABLE off its WT: "-") */
         *idx = (uint32_t)(v - d->min);
         return (uint32_t)(d->max - d->min + 1);
     }
@@ -363,7 +363,7 @@ static int32_t w_jp1(uint32_t w, uint32_t ph, int32_t c1, int32_t c2)
     case 4: return w_pulse(ph, 32768u + (uint32_t)c1 * 30000u / 127u);   /* SQR: CTRL1 the width */
     case 6: return w_tri(ph);
     case 7: return w_sin(ph);                   /* SINE (JT-80x0's own) */
-    case 8: case 9: return mv_wt_draw(w - 8u, (uint32_t)c1, ph);   /* WT 1, WT 2 at SCAN (JT-80x0's own) */
+    case 8: return mv_wt_draw((uint32_t)PV(246), (uint32_t)c1, ph);   /* WT: its TABLE at SCAN (JT-80x0's own) */
     default: return w_saw(ph);                  /* SUPER SAW's middle saw, SAW */
     }
 }
@@ -374,7 +374,7 @@ static int32_t w_jp2(uint32_t w, uint32_t ph, int32_t c1)   /* OSC2: SQR SAW TRI
     case 1: return w_saw(ph);
     case 2: return w_tri(ph);
     case 4: return w_sin(ph);
-    case 5: case 6: return mv_wt_draw(w - 5u, (uint32_t)c1, ph);
+    case 5: return mv_wt_draw((uint32_t)PV(247), (uint32_t)c1, ph);   /* WT: its TABLE at SCAN */
     default: return w_rnd(ph >> 9);
     }
 }

@@ -24,12 +24,13 @@ params:
   28:  {key: PENV_A,       label: ATTACK,  sec: PENV,  status: HAVE,  law: jp_env_tau,    jt: JpEnvLaw}
   29:  {key: PENV_D,       label: DECAY,   sec: PENV,  status: HAVE,  law: jp_env_tau,    jt: JpEnvLaw}
   30:  {key: OSC1_WAVE,    label: WAVE,    sec: OSC1,  status: HAVE,  law: enum,          jt: OscCore 13/20/noise/21/12/18/19,
-        names_add: [SINE, WT 1, WT 2]}   # JT-80x0's own (Kris 2 Dec): 7 SINE (the JT's Wave::Sine), 8.. the wavetable
-                                         # banks of tools/wt/wt.txt (one name a bank, in its order); the JP sends 0..6
+        names_add: [SINE, WT]}   # JT-80x0's own (Kris 2 Dec): 7 SINE (the JT's Wave::Sine), 8 WT (its bank: byte 246
+                                 # OSC1 TABLE; Kris 4 Dec, one WT wave); the JP sends 0..6
   31:  {key: OSC1_C1,      label: CTRL1,   sec: OSC1,  status: HAVE,  law: per_wave,      jt: per wave (DETUNE/OFFSET/FREQ/HARM/PW/SHAPE)}
   32:  {key: OSC1_C2,      label: CTRL2,   sec: OSC1,  status: HAVE,  law: per_wave,      jt: per wave (MIX/LFO1/RESO/FBK/PWM/LFO1)}
   33:  {key: OSC2_WAVE,    label: WAVE,    sec: OSC2,  status: HAVE,  law: enum,          jt: BLP/JvSAW/JvTRI/noise,
-        names_add: [SINE, WT 1, WT 2]}   # JT-80x0's own (Kris 2 Dec): 4 SINE, 5.. the wavetable banks; the JP sends 0..3
+        names_add: [SINE, WT]}   # JT-80x0's own (Kris 2 Dec): 4 SINE, 5 WT (its bank: byte 247 OSC2 TABLE, Kris 4 Dec);
+                                 # the JP sends 0..3
   34:  {key: OSC2_SYNC,    label: SYNC,    sec: OSC2,  status: HAVE,  law: switch,        jt: OscSection sync}
   35:  {key: OSC2_RANGE,   label: RANGE,   sec: OSC2,  status: ADAPT, law: osc2_range,    jt: osc2.pitch_offset (+WIDE)}
   36:  {key: OSC2_FINE,    label: FINE,    sec: OSC2,  status: ADAPT, law: osc2_fine,     jt: Osc2Fine (+WIDE table)}
@@ -89,5 +90,8 @@ params:
   243: {key: UNISON,       label: UNISON,  sec: VOICE, status: ADAPT, law: switch,        jt: voice.unison}
   244: {key: UNISON_DET,   label: UNIDET,  sec: VOICE, status: ADAPT, law: unison_detune, jt: voice.unison_detune}
   245: {key: PATCH_GAIN,   label: GAIN,    sec: AMP,   status: NEW,   law: enum,          jt: "-"}
-  246: {key: EXT_TRIG,     label: EXTTRIG, sec: VOICE, status: DROP,  law: none,          jt: "-"}
-  247: {key: EXT_TRIG_DST, label: TRIGDST, sec: VOICE, status: DROP,  law: none,          jt: "-"}
+  # JT-80x0's own (Kris 4 Dec 2026, claude/jt80x0-wt-table-select-proposal-2026-12-04.md, T1): the JP-8080's EXT TRIGGER
+  # bytes (JT-80x0 has no trigger input) hold the WT wave's bank, read only when that oscillator's WAVE is WT (a JP never
+  # sends WT, so a JP-8080 patch plays as before). Same parameter ids. Values: the banks of tools/wt/wt.txt, by [NAME]
+  246: {key: OSC1_TABLE,   label: TABLE,   sec: OSC1,  status: NEW,   law: enum,          jt: wavetable bank, wt_table: true}
+  247: {key: OSC2_TABLE,   label: TABLE,   sec: OSC2,  status: NEW,   law: enum,          jt: wavetable bank, wt_table: true}
