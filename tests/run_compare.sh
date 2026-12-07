@@ -4,7 +4,7 @@
 #   JT_SRC=/path/to/Jteensy8000/src OUT=/some/dir sh tests/run_compare.sh
 # cmp_osc: SQR / JvSAW / Tri-mod vs OscCore (pass -60 dB);  cmp_filter: the six JP filter modes vs JpFilter's
 # maths in double (pass -50 dB); cmp_ssaw: Super Saw vs SupersawOsc (pass -60 dB);
-# cmp_jfbk: feedback osc vs JpFeedbackOsc (pass -60 dB); cmp_fx: Multi-FX / DISTORTION / delay / limiter vs FxChain
+# cmp_jfbk: feedback osc vs its equations in double (pass -50 dB) and vs JpFeedbackOsc (shown); cmp_fx: Multi-FX / DISTORTION / delay / limiter vs FxChain
 # (pass -50 dB, at the JT's 48 kHz); cmp_rv: the plate vs PlateReverb (pass -40 dB re its wet, 48 kHz). Each prints its grid and exits non-zero past its pass mark.
 set -e
 cd "$(dirname "$0")/.."

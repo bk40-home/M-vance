@@ -191,7 +191,7 @@ void mv_engine_init(mv_engine_t *e)
         p->ss.key_ok = 0;
         mv_ssaw_set(&p->ss, 0, 0, 0);
         p->ss.rng = 0x9E3779B9u * (v + 1u);     /* each voice its own phase sequence */
-        mv_jfbk_init(&p->fb, 0x2246822Bu * (v + 1u));
+        mv_jfbk_init(&p->fb, e->jf_line[v]);
         mv_flt_reset(&p->nf[0]); mv_flt_reset(&p->nf[1]);
         p->nkey[0][0] = p->nkey[1][0] = 0xFF;   /* forces the first mv_flt_lp */
         p->nrng = 0x2F6E2B1u + v * 65537u;      /* (decimal: the build reads hex 0x1xxxx as a register address) */

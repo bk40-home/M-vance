@@ -45,15 +45,6 @@ def refresh_laws():
     if len(lut) != 256:
         fail(f"SupersawOsc.cpp: detune LUT has {len(lut)} entries")
     laws["ssaw_detune_lut"] = lut
-    # the JFBK maps (JE-8086 grids, 8 feedback rows x 9 harmonics columns) and constants, from JpFeedbackOsc.cpp
-    src = (jt / "core/dsp/JpFeedbackOsc.cpp").read_text(encoding="utf-8")
-    for name in ("kLog2BlocksC3", "kLog2BlocksC5", "kLockPull", "kChaos", "kWander",
-                 "kSawGainC3", "kSawGainC5", "kBlockGainC3", "kBlockGainC5"):
-        m = re.search(name + r"\[kFbRows\]\[kHarmCols\][^=]*=\s*\{(.*?)\n\};", src, re.S)
-        vals = [float(x.rstrip("f")) for x in re.findall(r"-?\d+\.\d+f", m.group(1))] if m else []
-        if len(vals) != 72:
-            fail(f"JpFeedbackOsc.cpp: {name} has {len(vals)} values")
-        laws["jfbk_" + name] = vals
     # the JP tone law (FxChain.cpp, 2026-10-23 delivery): corners and the step -> gain constants
     src2 = (jt / "core/dsp/FxChain.cpp").read_text(encoding="utf-8")
     for name in ("kToneBassHz", "kToneTrebHz", "kBassBoostA", "kTrebK"):
@@ -61,11 +52,6 @@ def refresh_laws():
         if not m:
             fail(f"FxChain.cpp: {name} not found")
         laws["tone_" + name] = float(m.group(1))
-    for name in ("kAnchorSplitHz", "kHpTau", "kMaxInnerInc", "kWanderStep", "kWanderLeak"):
-        m = re.search(r"constexpr float " + name + r"\s*=\s*([-0-9.e]+)f", src)
-        if not m:
-            fail(f"JpFeedbackOsc.cpp: {name} not found")
-        laws["jfbk_" + name] = float(m.group(1))
     out = json.dumps(laws, indent=1)
     LAWS.write_text(out, encoding="utf-8")
     print(f"gen_tables: laws refreshed from {jt}")
@@ -137,7 +123,7 @@ def q(x, bits):
 # are; with MV_RATE_RT (the VIBE build) the same items come for 44.1 and 48 kHz, suffixed _44K / _48K, and the engine
 # reads them through mv_rate (firmware/src/mv_rate.h), chosen at start by mv_rate_set(fs).
 RATE_DEP = ("MV_FS", "MV_INC_TOP", "MV_ENV_COEF", "MV_LFO1_INC", "MV_LFO2_INC", "MV_FLT_CEIL_LP_Q8",
-            "MV_FLT_G_CEIL_HB_Q26", "MV_FLT_G_Q26", "MV_JFBK_SPLIT_INC", "MV_JFBK_HPA_Q31", "MV_TONE_BASS_A_Q31",
+            "MV_FLT_G_CEIL_HB_Q26", "MV_FLT_G_Q26", "MV_JFBK_SERVO_Q16", "MV_JFBK_GLIDE_Q31", "MV_TONE_BASS_A_Q31",
             "MV_TONE_TREB_A_Q31", "MV_NOISE_G_Q26", "MV_PORTA_Q31")
 RT_RATES = ((44100, "44K"), (48000, "48K"))
 
@@ -260,7 +246,6 @@ def header(FS, L):
         nz_g.append(q(math.tan(math.pi * fc / FS), 26))
         (b0, r0), (b1, r1) = (NZ_ANCH[0], NZ_ANCH[1]) if b <= 64 else (NZ_ANCH[1], NZ_ANCH[2])
         nz_r.append(q(math.exp(math.log(r0) + (b - b0) / (b1 - b0) * (math.log(r1) - math.log(r0))), 31))
-    jf = {k[5:]: v for k, v in L.items() if k.startswith("jfbk_")}
     # tone (FxChain): per step (byte - 64) the TPT one-pole gain G = g / (1 + g), g = tan(pi fc / fs), Q31, and
     # the shelf delta (plateau gain - 1), Q16. bass fc = 445 / max(Gp, 1), treble fc = 951 x max(Gp, 1)
     to = {k[5:]: v for k, v in L.items() if k.startswith("tone_")}
@@ -338,19 +323,10 @@ def header(FS, L):
     table("uint32_t", "MV_SSAW_DETUNE_Q24", ssaw_lut, "Super Saw detune depth per detune position (Szabo, from "
           "the JT's SupersawOsc.cpp kDetuneLut), Q24, 256 entries over 0..1")
     w("")
-    w("/* JFBK (JpFeedbackOsc): the JE-8086 grids, 8 feedback rows (bytes 0 32 48 64 80 96 112 127) x 9 harmonics")
-    w(" * columns (0 16 32 48 64 80 96 112 127), row-major, Q16; and its constants at this rate */")
-    for name, key in (("MV_JFBK_L2B_C3_Q16", "kLog2BlocksC3"), ("MV_JFBK_L2B_C5_Q16", "kLog2BlocksC5"),
-                      ("MV_JFBK_PULL_Q16", "kLockPull"), ("MV_JFBK_CHAOS_Q16", "kChaos"),
-                      ("MV_JFBK_WANDER_Q16", "kWander"),
-                      ("MV_JFBK_SAWG_C3_Q16", "kSawGainC3"), ("MV_JFBK_SAWG_C5_Q16", "kSawGainC5"),
-                      ("MV_JFBK_BLKG_C3_Q16", "kBlockGainC3"), ("MV_JFBK_BLKG_C5_Q16", "kBlockGainC5")):
-        table("int32_t", name, [q(x, 16) for x in jf[key]], f"JpFeedbackOsc {key}", per=9)
-    w(f"#define MV_JFBK_SPLIT_INC {q(jf['kAnchorSplitHz'] / FS, 32)}u   /* {jf['kAnchorSplitHz']} Hz: the C5 map at or above */")
-    w(f"#define MV_JFBK_HPA_Q31 {q(jf['kHpTau'] / (jf['kHpTau'] + 1 / FS), 31)}u   /* tau {jf['kHpTau']} s at fs */")
-    w(f"#define MV_JFBK_MAX_INNER {q(jf['kMaxInnerInc'], 32)}u")
-    w(f"#define MV_JFBK_WANDER_STEP_Q16 {q(jf['kWanderStep'], 16)}")
-    w(f"#define MV_JFBK_WANDER_LEAK_Q16 {q(jf['kWanderLeak'], 16)}")
+    w("/* JFBK (the JP's feedback loop, mv_osc.h): its two time constants at this rate. The in-loop DC servo: the JP's")
+    w(" * u / 256 a sample at 88.2 kHz, as a multiple of u / 128 (Q16). The knobs' glide: 23 ms, one pole (Q31) */")
+    w(f"#define MV_JFBK_SERVO_Q16 {q(44100 / FS, 16)}")
+    w(f"#define MV_JFBK_GLIDE_Q31 {(1 << 21) if FS == 44100 else q(1 / (0.023 * FS), 31)}")
     table("uint32_t", "MV_TONE_BASS_A_Q31", tb_a, "tone BASS (byte 59): TPT one-pole gain of the shelf's low pass, Q31")
     table("int32_t", "MV_TONE_BASS_D_Q16", tb_d, "tone BASS: plateau gain - 1, Q16 (-1 .. +21.2)")
     table("uint32_t", "MV_TONE_TREB_A_Q31", tt_a, "tone TREBLE (byte 60): TPT one-pole gain, Q31 (HP = x - LP)")

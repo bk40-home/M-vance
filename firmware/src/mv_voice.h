@@ -226,6 +226,8 @@ typedef struct {
 #if MV_PROFILE
     volatile uint32_t prof_osc, prof_flt;       /* MV_PROFILE: ticks spent in the oscillators / the filter */
 #endif
+    int16_t jf_line[MV_NV][MV_JFBK_LEN];        /* FEEDBACK OSC: each voice's delay line (mv_build.h; last, so the
+                                                   other members keep their small offsets) */
 } mv_engine_t;
 
 

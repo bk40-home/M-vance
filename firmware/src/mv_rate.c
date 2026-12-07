@@ -8,7 +8,7 @@
 /* one rate's set: K is the tables' suffix (44K, 48K), R the rate. The line lengths are mv_fx.h's formulas at R */
 #define MV_RATE_ROW(K, R) { R, MV_INC_TOP_##K, MV_ENV_COEF_##K, MV_LFO1_INC_##K, MV_LFO2_INC_##K, \
     MV_FLT_G_Q26_##K, MV_NOISE_G_Q26_##K, MV_PORTA_Q31_##K, MV_TONE_BASS_A_Q31_##K, MV_TONE_TREB_A_Q31_##K, \
-    MV_FLT_G_N_##K, MV_FLT_CEIL_LP_Q8_##K, MV_FLT_G_CEIL_HB_Q26_##K, MV_JFBK_SPLIT_INC_##K, MV_JFBK_HPA_Q31_##K, \
+    MV_FLT_G_N_##K, MV_FLT_CEIL_LP_Q8_##K, MV_FLT_G_CEIL_HB_Q26_##K, MV_JFBK_SERVO_Q16_##K, MV_JFBK_GLIDE_Q31_##K, \
     MV_XMOD_STEP_Q32_##K, MV_GLIDE_SNAP_##K, (R) * 50u / 1000u + 2u, (R) * MV_DLY_MS / 1000u + 3u, \
     RV_HIDAMP_##K, RV_LODAMP_##K, RV_MLP_##K, RV_MHP_##K }
 

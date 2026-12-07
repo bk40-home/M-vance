@@ -6,6 +6,19 @@
 #if MV_WT
 #include "mv_wt.h"                               /* the wavetables (tools/gen_wt.py) */
 #endif
+#if MV_WT_AUD
+/* the audition bank (mv_osc.h): RAM, filled by the editor page. aud_n 0 = off (the hot path pays one test, at
+ * control rate, in mv_osc_shape and the screen's picture) */
+static int16_t aud_tab[MV_WT_AUD_MAX * MV_WT_SPF];
+static uint32_t aud_n;
+int16_t *mv_wt_aud_buf(uint32_t *spf, uint32_t *max)
+{
+    if (spf) *spf = MV_WT_SPF;
+    if (max) *max = MV_WT_AUD_MAX;
+    return aud_tab;
+}
+void mv_wt_aud_set(uint32_t n) { aud_n = n >= 2u && n <= MV_WT_AUD_MAX ? n : 0u; }
+#endif
 #if MV_TRI_TABLE
 #include "mv_jvtri.h"                            /* the reduced JvTRI table (60 KB, flash) */
 #endif
@@ -84,14 +97,19 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
 #if MV_WT
     } else if (wave == MV_W_WT) {
         /* SCAN (k) over the bank's waves: the pair around it and the fraction (Q14); the level as JvTRI's */
-        const uint32_t nb = o->wtb < MV_WT_BANKS ? o->wtb : 0u, nf = MV_WT_N[nb];
+        const uint32_t nb = o->wtb < MV_WT_BANKS ? o->wtb : 0u;
+        const int16_t *bank = MV_WT_TAB + (uint32_t)MV_WT_FIRST[nb] * MV_WT_SPF;   /* its first wave */
+        uint32_t nf = MV_WT_N[nb];
+#if MV_WT_AUD
+        if (aud_n) { bank = aud_tab; nf = aud_n; }   /* auditioning (the editor page): that bank, whatever TABLE */
+#endif
         const uint32_t pos = (uint32_t)(((uint64_t)(uint32_t)k * (nf - 1u)) >> 4);   /* Q20 x waves -> Q16 */
         uint32_t j = pos >> 16, lv = 0;
         if (j >= nf - 1u) { j = nf - 2u; o->tm = 16384; }
         else o->tm = (int32_t)((pos & 0xFFFFu) >> 2);
         while (lv + 1u < MV_WT_LEVELS && (uint64_t)MV_WT_HARM[lv] * o->inc > 0x80000000ull) lv++;
         o->tlog2 = MV_WT_LOG2[lv];
-        o->ta = MV_WT_TAB + ((uint32_t)MV_WT_FIRST[nb] + j) * MV_WT_SPF + MV_WT_OFF[lv];
+        o->ta = bank + j * MV_WT_SPF + MV_WT_OFF[lv];
         o->tb = o->ta + MV_WT_SPF;
 #endif
     } else {
@@ -209,10 +227,15 @@ void mv_osc_render_sync(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n, co
 int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16)
 {
 #if MV_WT
-    const uint32_t nb = bank < MV_WT_BANKS ? bank : 0u, nf = MV_WT_N[nb];
+    const uint32_t nb = bank < MV_WT_BANKS ? bank : 0u;
+    const int16_t *w0 = MV_WT_TAB + (uint32_t)MV_WT_FIRST[nb] * MV_WT_SPF;   /* the bank's first wave */
+    uint32_t nf = MV_WT_N[nb];
+#if MV_WT_AUD
+    if (aud_n) { w0 = aud_tab; nf = aud_n; }    /* auditioning: its picture, as it plays */
+#endif
     const uint32_t pos = (ctrl1 > 127u ? 127u : ctrl1) * (nf - 1u) * 256u / 127u;   /* Q8 waves */
     const uint32_t j = pos >> 8 >= nf - 1u ? nf - 2u : pos >> 8, fr = pos - (j << 8);   /* (fr 256 at the top) */
-    const int16_t *a = MV_WT_TAB + ((uint32_t)MV_WT_FIRST[nb] + j) * MV_WT_SPF + MV_WT_OFF[2], *b = a + MV_WT_SPF;
+    const int16_t *a = w0 + j * MV_WT_SPF + MV_WT_OFF[2], *b = a + MV_WT_SPF;
     const uint32_t i = (ph16 & 0xFFFFu) >> 10;  /* level 2: 64 samples */
     return (a[i] * (int32_t)(256u - fr) + b[i] * (int32_t)fr) >> 9;   /* Q15 -> Q14 */
 #else
@@ -304,112 +327,94 @@ void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n)
     s->hx = hx; s->hy = hy;
 }
 
-/* ==== Feedback oscillator (law and cost in mv_osc.h) ==== */
-static const uint8_t JF_FB_AXIS[8] = {0, 32, 48, 64, 80, 96, 112, 127};          /* feedback byte rows */
-static const uint8_t JF_H_AXIS[9] = {0, 16, 32, 48, 64, 80, 96, 112, 127};       /* harmonics byte columns */
+/* ==== Feedback oscillator (the loop and its formats in mv_osc.h) ==== */
+/* the JP's coefficient bytes */
+#define JF_SAW_IN    70                          /* / 128: the saw into the loop sum */
+#define JF_TAP1_IN   40                          /* / 128: the one-period tap into the sum */
+#define JF_FB_SCALE  51u                         /* / 64: the FEEDBACK gain at the knob's top */
+#define JF_LOOP_OUT  42                          /* / 64: written to the line */
+#define JF_OUT_Q15   42852                       /* JT kOutGain (1 / 1.4) / 0.5462 */
+#define JF_ONE       (1 << 20)                   /* full scale of the loop's signals, Q20 */
+#define JF_MASK      (MV_JFBK_LEN - 1u)
+#define JF_MAX_P     ((MV_JFBK_LEN - 2u) << 12)  /* longest tap, Q12 (the interpolation reads one further) */
+#define JF_MAX_INC   1932735283u                 /* the JT's 0.45 fs as a phase step */
 
-/* bilinear read of an 8 x 9 Q16 grid at (feedback, harmonics) bytes: the JT's, in knob bytes (byte / 127 on
- * both its axes and its inputs cancels). Control rate. */
-static int32_t jf_bilinear(const int32_t *t, uint32_t fb, uint32_t h)
+/* d samples back (Q12, >= 1; the newest sample is wr - 1), Q20. The JP's interpolation: a 7-bit fraction, the
+ * weights summing to 127 / 128 */
+static inline int32_t jf_tap(const int16_t *line, uint32_t wr, uint32_t d)
 {
-    uint32_t r = 0, c = 0;
-    int32_t fr, fc, top, bot;
-    while (r < 6u && fb > JF_FB_AXIS[r + 1]) r++;
-    while (c < 7u && h > JF_H_AXIS[c + 1]) c++;
-    fr = mv_clamp((int32_t)(((int32_t)fb - JF_FB_AXIS[r]) * 65536) / (JF_FB_AXIS[r + 1] - JF_FB_AXIS[r]), 0, 65536);
-    fc = mv_clamp((int32_t)(((int32_t)h - JF_H_AXIS[c]) * 65536) / (JF_H_AXIS[c + 1] - JF_H_AXIS[c]), 0, 65536);
-    top = t[r * 9 + c] + (int32_t)(((int64_t)(t[r * 9 + c + 1] - t[r * 9 + c]) * fc) >> 16);
-    bot = t[(r + 1) * 9 + c] + (int32_t)(((int64_t)(t[(r + 1) * 9 + c + 1] - t[(r + 1) * 9 + c]) * fc) >> 16);
-    return top + (int32_t)(((int64_t)(bot - top) * fr) >> 16);
+    const uint32_t k = d >> 12;
+    const int32_t fr = (int32_t)((d >> 5) & 127u);
+    return (line[(wr - k) & JF_MASK] * (127 - fr) + line[(wr - k - 1u) & JF_MASK] * fr) >> 2;   /* Q22 -> Q20 */
 }
 
-/* 2^x for x = 0..~5.1 in Q16, result Q16: whole octaves by shift, the fraction from MV_EXP2N_Q31 (2^f =
- * 2 x 2^-(1 - f)), linear between its 1/256-octave entries */
-static uint32_t jf_exp2_q16(int32_t x)
+void mv_jfbk_init(mv_jfbk_t *f, int16_t *line)
 {
-    uint32_t i = (uint32_t)x >> 16, k = 65536u - ((uint32_t)x & 0xFFFFu);   /* 1 - f, Q16 (1..65536) */
-    uint32_t j = k >> 8, fr = k & 255u, v;
-    v = j >= 256u ? MV_EXP2N_Q31[256] : MV_EXP2N_Q31[j] - (uint32_t)(((uint64_t)(MV_EXP2N_Q31[j] - MV_EXP2N_Q31[j + 1]) * fr) >> 8);
-    return (v >> 14) << i;                      /* Q31 x 2 -> Q16 (>> 15, x 2), then the octaves */
-}
-
-void mv_jfbk_init(mv_jfbk_t *f, uint32_t seed)
-{
-    f->ph = f->psi = 0; f->inc = f->inner = 0; f->blocks = 65536;
-    f->pull = 65536; f->chaos = f->wander = 0; f->saw_g = 46811; f->blk_g = 0;   /* 1 / 1.4 = kSawLevel */
-    f->walk = 0; f->hx = f->hy = 0; f->hpa = MV_JFBK_HPA_Q31;
-    f->rng = seed | 1u;
-    f->key_h = f->key_f = f->key_c5 = 0xFF;
+    uint32_t i;
+    f->line = line;
+    for (i = 0; i < MV_JFBK_LEN; i++) line[i] = 0;
+    f->wr = 0; f->ph = 0; f->inc = 0; f->key_inc = 0; f->period = JF_MAX_P;
+    f->h = f->g = f->ht = f->gt = 0; f->servo = 0;
+    f->snap = 1; f->clear = 0;
 }
 
 void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0)
 {
-    f->ph = ph0; f->psi = 0;                    /* inner falling edge on the master wrap */
-    f->hx = f->hy = 0; f->walk = 0;
+    /* every fresh note passes here, whatever its wave: the line is cleared by mv_jfbk_set, so only a voice that
+     * plays FEEDBACK pays for it */
+    f->ph = ph0;
+    f->clear = 1;
 }
 
 void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedback)
 {
-    uint32_t c5;
+    uint32_t c, i;
     if (harmonics > 127u) harmonics = 127u;
     if (feedback > 127u) feedback = 127u;
-    if (inc > 1932735283u) inc = 1932735283u;   /* the JT's 0.45 fs */
-    c5 = inc >= MV_JFBK_SPLIT_INC;
+    if (inc > JF_MAX_INC) inc = JF_MAX_INC;
     f->inc = inc;
-    if (f->key_h != harmonics || f->key_f != feedback || f->key_c5 != c5) {   /* the law: only on a change */
-        f->key_h = (uint8_t)harmonics; f->key_f = (uint8_t)feedback; f->key_c5 = (uint8_t)c5;
-        if (!feedback) {                        /* zero feedback: the exact JP base, saw -> high-pass */
-            f->blocks = 65536; f->pull = 65536; f->chaos = 0; f->wander = 0; f->saw_g = 46811; f->blk_g = 0;
-        } else {
-            int32_t l2 = jf_bilinear(c5 ? MV_JFBK_L2B_C5_Q16 : MV_JFBK_L2B_C3_Q16, feedback, harmonics);
-            f->blocks = jf_exp2_q16(l2 < 0 ? 0 : l2);   /* never fewer than one block */
-            f->pull = mv_clamp(jf_bilinear(MV_JFBK_PULL_Q16, feedback, harmonics), 0, 65536);
-            f->chaos = jf_bilinear(MV_JFBK_CHAOS_Q16, feedback, harmonics);
-            f->wander = (int32_t)(((int64_t)jf_bilinear(MV_JFBK_WANDER_Q16, feedback, harmonics)
-                                   * MV_JFBK_WANDER_STEP_Q16) >> 16);
-            /* F3a: measured saw and block gains, same anchor as the counts (saw x kSawLevel 1/1.4 = 46811 Q16). */
-            f->saw_g = (int32_t)(((int64_t)46811 * jf_bilinear(c5 ? MV_JFBK_SAWG_C5_Q16 : MV_JFBK_SAWG_C3_Q16,
-                                                               feedback, harmonics)) >> 16);
-            f->blk_g = jf_bilinear(c5 ? MV_JFBK_BLKG_C5_Q16 : MV_JFBK_BLKG_C3_Q16, feedback, harmonics);
-        }
+    if (inc != f->key_inc) {                    /* P = 2^32 / inc samples (the divide only when the pitch moves) */
+        f->key_inc = inc;
+        f->period = inc > 0xFFFFFFFFu / (MV_JFBK_LEN - 2u)
+                        ? mv_udiv64_32((uint64_t)1 << 44, inc) : JF_MAX_P;   /* (lowest notes: held at the line) */
+        if (f->period > JF_MAX_P) f->period = JF_MAX_P;
     }
-    {   /* the inner step follows the pitch every block, Nyquist-guarded */
-        uint64_t in = ((uint64_t)f->blocks * inc) >> 16;
-        f->inner = in > MV_JFBK_MAX_INNER ? MV_JFBK_MAX_INNER : (uint32_t)in;
+    /* H / 254, Q30; g = 51/64 (1 - (1 - FB/127)^2): (127^2 - (127 - FB)^2) / 127^2, x 51 x 2^12 then x 2^12 = Q30 */
+    c = 127u - feedback;
+    f->ht = (int32_t)(harmonics * (uint32_t)((1u << 30) / 254u));
+    f->gt = (int32_t)(((16129u - c * c) * JF_FB_SCALE * 4096u / 16129u) << 12);
+    if (f->snap) { f->h = f->ht; f->g = f->gt; f->snap = 0; }
+    if (f->clear) {
+        for (i = 0; i < MV_JFBK_LEN; i++) f->line[i] = 0;
+        f->wr = 0; f->servo = 0; f->clear = 0;
     }
 }
 
 void mv_jfbk_render(mv_jfbk_t *f, int32_t *out, uint32_t n)
 {
-    uint32_t ph = f->ph, psi = f->psi, inc = f->inc, inner = f->inner, i;
-    const int32_t pull = f->pull, chaos = f->chaos, wander = f->wander, sg = f->saw_g, bg = f->blk_g;
-    const uint32_t a = f->hpa;
-    int32_t hx = f->hx, hy = f->hy;
+    int16_t *const line = f->line;
+    uint32_t wr = f->wr, ph = f->ph, i;
+    const uint32_t inc = f->inc, p = f->period;
+    const int32_t ht = f->ht, gt = f->gt, kg = MV_JFBK_GLIDE_Q31, ks = MV_JFBK_SERVO_Q16;
+    int32_t h = f->h, g = f->g, servo = f->servo;
     for (i = 0; i < n; i++) {
-        uint32_t old = ph;
-        int32_t v, blk;
+        const int32_t x = (int32_t)(ph >> 11) - JF_ONE;   /* the saw 2 ph - 1, Q20 */
+        uint32_t d2;
+        int32_t b1, b2, s, u, w;
+        h += (int32_t)(((int64_t)(ht - h) * kg) >> 31);
+        g += (int32_t)(((int64_t)(gt - g) * kg) >> 31);
+        d2 = (uint32_t)(((uint64_t)p * (uint32_t)((1 << 29) + h)) >> 30);   /* P (0.5 + h), Q12 */
+        b1 = mv_clamp(2 * jf_tap(line, wr, p), -JF_ONE, JF_ONE);
+        b2 = mv_clamp(2 * jf_tap(line, wr, d2), -JF_ONE, JF_ONE);
+        s = mv_clamp(((x * JF_SAW_IN) >> 7) + ((b1 * JF_TAP1_IN) >> 7) + (int32_t)(((int64_t)g * b2) >> 30),
+                     -JF_ONE, JF_ONE);
+        u = mv_clamp(s - (s >> 9) + (servo >> 7), -JF_ONE, JF_ONE);
+        servo -= (int32_t)(((int64_t)u * ks) >> 16);      /* Q27: I -= kI u */
+        w = (u * JF_LOOP_OUT) >> 6;
+        line[wr] = (int16_t)((w + 16) >> 5);              /* Q15 (|w| <= 42/64: no overflow) */
+        wr = (wr + 1u) & JF_MASK;
+        out[i] = (int32_t)(((int64_t)w * JF_OUT_Q15) >> 20);   /* Q20 x Q15 -> Q15 */
         ph += inc;
-        if (ph < old) {                         /* master wrap: pull psi toward a whole inner cycle */
-            int32_t e = (int32_t)psi;           /* signed distance to the nearest boundary, Q32 */
-            psi -= (uint32_t)(int32_t)(((int64_t)pull * e) >> 16);
-            if (wander > 0) {                   /* leaky random walk (drift cells only) */
-                uint32_t x = f->rng;
-                int64_t d;
-                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
-                f->rng = x;
-                d = (((int64_t)wander * (int32_t)x) >> 15) - ((f->walk * MV_JFBK_WANDER_LEAK_Q16) >> 16);
-                f->walk += d;
-                psi += (uint32_t)d;
-            }
-        }
-        /* inner rate, modulated by the output in the chaos cells (chaos Q16 x out Q15 = Q31) */
-        psi += chaos ? inner + (uint32_t)(int32_t)(((int64_t)inner * (((int64_t)chaos * (hy >> 9)) >> 15)) >> 16) : inner;
-        blk = psi < 0x80000000u ? -32768 : 32768;
-        v = (int32_t)(((int64_t)sg * ((int32_t)(ph >> 16) - 32768) + (int64_t)bg * blk) >> 16);   /* Q15 */
-        /* fixed-time one-pole high-pass, Q24, rounded */
-        hy = (int32_t)(((int64_t)a * ((int64_t)hy + (v << 9) - hx) + (1ll << 30)) >> 31);
-        hx = v << 9;
-        out[i] = hy >> 9;
     }
-    f->ph = ph; f->psi = psi; f->hx = hx; f->hy = hy;
+    f->wr = wr; f->ph = ph; f->h = h; f->g = g; f->servo = servo;
 }

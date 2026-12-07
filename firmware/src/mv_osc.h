@@ -16,6 +16,7 @@
 #pragma once
 #include <stdint.h>
 #include "mv_fixed.h"
+#include "mv_build.h"                            /* MV_JFBK_LEN */
 
 typedef struct {
     uint32_t ph;                                /* phase, Q32 */
@@ -45,6 +46,14 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15);
 void mv_osc_render(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n);
 /* the screens' picture of a WT bank (mv_kui.c): its wave at SCAN ctrl1 (0..127), phase ph16 (0..65535), Q14 (+-16384) */
 int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16);
+/* the AUDITION bank (mv_build.h MV_WT_AUD; Kris 7 Dec, wavetables A2): waves in RAM, laid out as mv_wt.h's (each wave
+ * *spf int16 samples, its 7 levels at MV_WT_OFF), at most *max waves. mv_wt_aud_buf: where to write them (spf, max
+ * may be NULL). mv_wt_aud_set(n): n = 2..max waves now in it, played by every WT oscillator whatever its TABLE (and
+ * drawn so); 0 (or any other n): off, the TABLEs play again. Write the waves first, then set n; between the app's
+ * passes only (the simulator's JavaScript calls are) */
+#define MV_WT_AUD_MAX 32u
+int16_t *mv_wt_aud_buf(uint32_t *spf, uint32_t *max);
+void mv_wt_aud_set(uint32_t n);
 /* X-MOD carrier: the step of frame i is inc + dinc[i] (any sign: through-zero FM runs the phase backwards) */
 void mv_osc_render_fm(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n, const int32_t *dinc);
 /* hard-sync slave: frame i restarts at phase reset[i] (the master wrapped inside it), MV_NO_RESET = run on.
@@ -75,28 +84,33 @@ void mv_ssaw_key(mv_ssaw_t *s);                 /* key down: seven random phases
 void mv_ssaw_set(mv_ssaw_t *s, uint32_t inc, uint32_t detune, uint32_t mix);
 void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n);   /* writes n frames, Q15 (up to +-3 x) */
 
-/* ---- Feedback oscillator (OSC1 wave 3, "JFBK"): the JT-8000's JpFeedbackOsc (JP-flavoured, sign-off option 1,
- * 2026-10-23), fixed point, checked against it sample by sample (tools/compare/cmp_jfbk.cpp).
- *   master saw (naive) at the note; an inner two-level "block" oscillator at N x the note, N from the JE-8086
- *   grids by FEEDBACK x HARMONICS (C3 map below F#4, C5 map at or above: nearest anchor, D3a), pulled toward the
- *   master at each master wrap (lock), with a leaky random walk (wander) and output-driven rate (chaos) in the
- *   cells where the JE never settles; the saw is KEPT at a measured gain (F3a, scene 20: the JE never drops it),
- *   the blocks added on top; a fixed 1.92 ms one-pole high-pass (the exact JP base at zero feedback).
- *   HARMONICS = CTRL1, FEEDBACK = CTRL2.
- * The law (seven bilinear reads, one exp2) runs only when FEEDBACK, HARMONICS or the anchor changes. Per frame:
- * two phases, a compare, the high-pass, a few multiply-adds. */
+/* ---- Feedback oscillator (OSC1 wave 3, "JFBK"): the JP-8000's own feedback delay loop, as the JT-8000's
+ * JpFeedbackOsc (route A, 2026-12-07; project doc osc-shapes/jfbk-A1-algorithm-2026-12-07.md), in fixed point and
+ * compared with it (tools/compare/cmp_jfbk.cpp). Our own description of the algorithm; no ROM data.
+ *
+ *   x  = saw in [-1, 1);  P = one period in samples (fs / f0)
+ *   t1 = line[P];  t2 = line[P (0.5 + H / 254)]        (linear, 7-bit fraction, the JP's weights: sum 127/128)
+ *   s  = sat(70/128 x + 40/128 sat(2 t1) + g sat(2 t2)),  g = 51/64 (1 - (1 - FB / 127)^2)
+ *   u  = sat((1 - 1/512) s + I);  I -= kI u            (the in-loop DC servo: this IS the JP's high-pass)
+ *   w  = 42/64 u -> the line;  out = w x 1.3077        (FEEDBACK 0 keeps the level the old JFBK had)
+ *
+ * HARMONICS = CTRL1, FEEDBACK = CTRL2. H / 254 and g glide to the knobs per frame (one pole, 23 ms): no zipper.
+ * Signals Q20, coefficients Q30, the line int16 Q15, the servo Q27. P is set once a block (mv_jfbk_set).
+ * Storage: the caller's, MV_JFBK_LEN int16 per oscillator (mv_build.h), given to mv_jfbk_init.
+ * Cost per frame: 2 interpolated reads, 1 write, 2 glide steps, the servo; no tables, no divides. */
 typedef struct {
-    uint32_t ph, psi;                           /* master and inner phase, Q32 */
-    uint32_t inc, inner, blocks;                /* steps per frame (Q32); inner cycles per master cycle (Q16) */
-    int32_t pull, chaos, wander, saw_g, blk_g;  /* law, Q16 (wander: cycles per master wrap) */
-    int64_t walk;                               /* accumulated wander, Q32 cycles (leaky, may exceed a cycle) */
-    int32_t hx, hy;                             /* high-pass state, Q24 */
-    uint32_t hpa;                               /* high-pass a (Q31): MV_JFBK_HPA_Q31 at this rate */
-    uint32_t rng;                               /* xorshift32 for the wander */
-    uint8_t key_h, key_f, key_c5;               /* what the law was computed for (0xFF: not yet) */
+    int16_t *line;                              /* MV_JFBK_LEN samples, Q15 (the caller's) */
+    uint32_t wr;                                /* next write index */
+    uint32_t ph, inc;                           /* saw phase and step per frame, Q32 */
+    uint32_t period, key_inc;                   /* P in samples, Q12, and the step it was made for */
+    int32_t h, g;                               /* tap 2's position - 1/2, and its gain: glided, Q30 */
+    int32_t ht, gt;                             /* where they glide to, Q30 */
+    int32_t servo;                              /* I, Q27 */
+    uint8_t snap;                               /* 1: the first set takes the knobs at once (no glide up from 0) */
+    uint8_t clear;                              /* 1: a new note: the line and servo are cleared at the next set */
 } mv_jfbk_t;
 
-void mv_jfbk_init(mv_jfbk_t *f, uint32_t seed);
-void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0);  /* key down: master at ph0, inner aligned, high-pass cleared */
-void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedback);   /* per block */
+void mv_jfbk_init(mv_jfbk_t *f, int16_t *line);
+void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0);  /* key down from silence: saw at ph0, loop memory cleared (the glides run on) */
+void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedback);   /* per block, before render */
 void mv_jfbk_render(mv_jfbk_t *f, int32_t *out, uint32_t n);   /* writes n frames, Q15 */

@@ -198,6 +198,16 @@ EMSCRIPTEN_KEEPALIVE void wsim_sysex_in(const uint8_t *p, int n)
     (void)p; (void)n;                           /* (a build without the program transfer: nothing takes it) */
 #endif
 }
+/* the wavetable audition bank (Kris 7 Dec 2026: wavetables A2; mv_osc.h mv_wt_aud_*): the editor's Wavetables panel
+ * (sim/wt-panel.js) writes waves at wsim_wt_buf (int16, wsim_wt_spf() samples a wave, at most wsim_wt_max() waves),
+ * then wsim_wt_set(n): every WT oscillator plays those n waves, whatever its TABLE. wsim_wt_set(0): off */
+#if MV_WT_AUD
+#include "mv_osc.h"
+EMSCRIPTEN_KEEPALIVE int16_t *wsim_wt_buf(void) { return mv_wt_aud_buf(NULL, NULL); }
+EMSCRIPTEN_KEEPALIVE int wsim_wt_spf(void) { uint32_t s; (void)mv_wt_aud_buf(&s, NULL); return (int)s; }
+EMSCRIPTEN_KEEPALIVE int wsim_wt_max(void) { uint32_t m; (void)mv_wt_aud_buf(NULL, &m); return (int)m; }
+EMSCRIPTEN_KEEPALIVE void wsim_wt_set(int n) { mv_wt_aud_set(n > 0 ? (uint32_t)n : 0u); }
+#endif
 EMSCRIPTEN_KEEPALIVE void wsim_midi(int st, int d1, int d2)
 {
     mq[mq_w % 64u][0] = (uint8_t)st; mq[mq_w % 64u][1] = (uint8_t)d1;

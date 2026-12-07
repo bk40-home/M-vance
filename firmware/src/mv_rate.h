@@ -25,7 +25,7 @@ typedef struct {
     const uint32_t *flt_g, *noise_g, *porta, *tone_bass_a, *tone_treb_a;
     uint32_t flt_g_n;                           /* entries in flt_g */
     int32_t flt_ceil_lp_q8;                     /* the LP ceiling, 0.49 fs, as a cutoff code (Q8) */
-    uint32_t flt_g_ceil_hb, jfbk_split, jfbk_hpa, xmod_step, glide_snap;
+    uint32_t flt_g_ceil_hb, jfbk_servo, jfbk_glide, xmod_step, glide_snap;
     uint32_t fx_mlen, fx_dlen;                  /* mv_fx's line lengths at this rate (the lines: MV_RATE_FS_MAX) */
     const uint32_t *rv_hidamp, *rv_lodamp, *rv_mlp, *rv_mhp;    /* mv_rv_tables.h, this rate's */
 } mv_rate_t;
@@ -42,8 +42,8 @@ int mv_rate_set(uint32_t fs);
 #define MV_FLT_G_N           (mv_rate->flt_g_n)
 #define MV_FLT_CEIL_LP_Q8    (mv_rate->flt_ceil_lp_q8)
 #define MV_FLT_G_CEIL_HB_Q26 (mv_rate->flt_g_ceil_hb)
-#define MV_JFBK_SPLIT_INC    (mv_rate->jfbk_split)
-#define MV_JFBK_HPA_Q31      (mv_rate->jfbk_hpa)
+#define MV_JFBK_SERVO_Q16    (mv_rate->jfbk_servo)
+#define MV_JFBK_GLIDE_Q31    (mv_rate->jfbk_glide)
 #define MV_TONE_BASS_A_Q31   (mv_rate->tone_bass_a)
 #define MV_TONE_TREB_A_Q31   (mv_rate->tone_treb_a)
 #define MV_NOISE_G_Q26       (mv_rate->noise_g)

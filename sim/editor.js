@@ -15,6 +15,8 @@
 //   write       Write to slot: the edit's 4 DT1s to 03 pp on the FM-1 (bank/fm1-midi.js; the FM-1 saves it)
 //   sequences   the Sequences panel (seq-panel.js, Kris 20 Nov): the two tracks and the clips of the device the
 //               sound is on (the sim; linked, the FM-1), over the sequencer's SysEx area 04 (mv_seqx.h)
+//   wavetables  the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2): a folder of WAVs auditioned in the sim's
+//               engine (its audition bank: every WT oscillator plays it), frames picked, kept, exported as a bank list
 //   mirror      linked, the sim also mirrors what the FM-1 plays (mirror.js, Kris 22 Nov): the tracks the panel reads
 //               from it, its clock and START / STOP (CLK OUT on), its keys' notes and the notes played here, so the
 //               muted sim's screen (scope, keys, SEQ pages) shows it
@@ -27,8 +29,10 @@ import { mountPages } from './pages.js?v=__BUILD__';
 import { startEngine } from './engine.js?v=__BUILD__';
 import { mountSeq } from './seq-panel.js?v=__BUILD__';
 import { Mirror } from './mirror.js?v=__BUILD__';
+import { mountWt } from './wt-panel.js?v=__BUILD__';
 
 const NPROG = 64;                          // program slots on the FM-1
+const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
 const KEEP_WAIT_MS = 1500;                 // Keep: the library answers within this, or it is not open
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -255,7 +259,7 @@ async function loadUrl() {
 async function start() {
   try { engine = await startEngine({ base: './', stamp: '?v=__BUILD__', screen: $('screen') }); }
   catch (e) {                              // no simulator built: nothing to edit
-    $('sound').hidden = true; document.querySelector('details.pages').hidden = true; $('nosim').style.display = 'block';
+    $('sound').hidden = true; $('wt').hidden = true; document.querySelector('details.pages').hidden = true; $('nosim').style.display = 'block';
     console.warn('editor: no simulator:', e.message);
     return;
   }
@@ -285,6 +289,16 @@ async function start() {
   mountPages(engine.M, $('pages'), { sizeInput: $('tileSize'),
     // FM-1-wide settings, not the sound's: greyed while linked (they would change the sim only)
     pageEditable: (title, btn) => !(link.fm1 && (['REVERB', 'GLOBAL', 'MIDI'].includes(title) || ['ARP', 'SEQ'].includes(btn))) });
+  // the Wavetables panel (Kris 7 Dec: wavetables A2): a folder of WAVs auditioned in the sim's engine (wt-panel.js)
+  mountWt($('wt'), { M: engine.M, status,
+    useOsc1: () => {                         // the edit's OSC1 WAVE to WT (an ordinary edit: Revert undoes it)
+      if (!link || comparing) return;
+      const s = soundCopy(link.cur);
+      s.up[OSC1_WAVE] = WAVE_WT;
+      link.load(s);
+      status('OSC1 WAVE is WT in the edit: turn OSC1 CTRL1 (SCAN) on the tiles to sweep the wavetable.', 'ok');
+    },
+    note: () => (link && link.fm1 ? '(Linked: you hear the FM-1, which has no audition bank yet: unlink to hear it here.)' : '') });
   $('audio').addEventListener('click', () => engine.startAudio().then(() => { $('audio').textContent = '▶ Audio on'; }));
   if (chan) chan.postMessage({ type: 'hello' });   // (an Edit sent while this page was opening comes again)
   soundUi();

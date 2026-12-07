@@ -97,6 +97,31 @@
   .pk-list input[type=number] { width:3.2em; }
   .picker .bad { color:var(--warn); }
   .pk-help { margin-top:6px; color:var(--dim); }
+  /* the Wavetables panel (wt-panel.js, Kris 7 Dec) */
+  .wt-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+  .wt label.btn { cursor:pointer; border:1px solid var(--line); border-radius:6px; padding:.2rem .5rem; }
+  .wt select, .wt input[type=text] { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.2rem .4rem; }
+  .wt-find { width:10em; }
+  .wt-state { font-size:.85rem; color:var(--dim); margin-bottom:6px; }
+  .wt-state.bad { color:var(--warn); }
+  .wt-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
+  .wt-list { list-style:none; margin:0; padding:0; max-height:360px; overflow:auto; border-top:1px solid var(--line); font-size:.85rem; }
+  .wt-list:focus { outline:1px solid var(--theme); }
+  .wt-list li { padding:3px 6px; border-bottom:1px solid var(--line); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .wt-list li:hover, .wt-list li.sel { background:var(--raised); }
+  .wt-list li.on { color:var(--theme); font-weight:600; }
+  .wt-list small, .wt-side small { color:var(--dim); }
+  .wt-k { display:inline-block; width:1em; color:var(--theme); }
+  .wt-side { font-size:.85rem; display:flex; flex-direction:column; gap:6px; }
+  .wt-pickbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .wt-pickbar[hidden] { display:none; }
+  .wt-pick { width:9em; font-family:ui-monospace,monospace; }
+  .wt-kepthead { border-top:1px solid var(--line); padding-top:6px; color:var(--theme); display:flex; gap:6px; align-items:center; }
+  .wt-kept { list-style:none; margin:0; padding:0; max-height:220px; overflow:auto; }
+  .wt-kept li { padding:2px 0; }
+  .wt-kept li span { font-family:ui-monospace,monospace; font-weight:600; }
+  .wt-kept button { padding:0 .4rem; }
+  @media (max-width:760px) { .wt-cols { grid-template-columns:1fr; } }
 </style>
 <header class="kit-top">
   <span class="badge">EDITOR</span>
@@ -139,6 +164,7 @@
   </div>
 </section>
 <section class="seqs" id="seq"></section>
+<section class="seqs wt" id="wt"></section>   <!-- the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2) -->
 <p class="help bad" id="nosim">The simulator is not built here (sim/build.sh), so there is nothing to edit.</p>
 <details class="pages" open>
   <summary>All pages <label>size <input id="tileSize" type="range" min="168" max="480" step="24" value="240" title="240: the screen's own size (sharpest)"></label></summary>

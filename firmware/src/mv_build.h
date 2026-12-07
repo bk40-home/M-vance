@@ -70,6 +70,21 @@
                                     Melodee module until M3's table-free model: a module's image is 60 KB in all) */
 #endif
 
+#ifndef MV_JFBK_LEN
+/* FEEDBACK OSC (OSC1 wave 3): its delay line, int16 samples per voice, a power of two (mv_osc.h mv_jfbk_t). The loop is
+ * one period long, so pitch is exact down to fs / (LEN - 2): 1024 = 43 Hz (F1), 512 = 86 Hz (F2), 2048 = 22 Hz (F0).
+ * Below that the loop is held at the line's end (the note still sounds). RAM: MV_NV x LEN x 2 B in the engine. The FM-1
+ * (12 voices): 1024 = 24 KB; 2048 (48 KB) did not fit its free .bss on 7 Dec. The fm1-dock module: 512 = 8 KB */
+#if defined(DINGHY_DOCK)
+#define MV_JFBK_LEN 512u
+#else
+#define MV_JFBK_LEN 1024u
+#endif
+#endif
+#if MV_JFBK_LEN < 256u || MV_JFBK_LEN > 8192u || (MV_JFBK_LEN & (MV_JFBK_LEN - 1u))
+#error "mv_build.h: MV_JFBK_LEN is a power of two, 256..8192"
+#endif
+
 #ifndef MV_FLT_X
 /* JT-80x0's extra FILTER TYPEs (Kris 2 Dec 2026: claude/jt80x0-jt-waves-filters-octctrl-proposal-2026-12-02.md): 3 SH-101,
  * 4 MOOG (mv_fltx.h; float, mv_fltx.c built apart with the FPU's flags). 0: types 3 and 4 play the JP's LPF, and the
@@ -92,6 +107,17 @@
 #define MV_WT 1
 #endif
 #endif
+#ifndef MV_WT_AUD
+/* the wavetable AUDITION bank (Kris 7 Dec 2026: wavetables/wt-pack-proposal-2026-12-04.md, A2): up to
+ * MV_WT_AUD_MAX waves in RAM (36 KB) that the editor page fills (sim/wt-panel.js); while it holds waves, every WT
+ * oscillator plays it instead of its TABLE's bank (mv_osc.h mv_wt_aud_*). The online simulator only for now; the
+ * FM-1 gets one at A3, once its free RAM is known (decision 6). 0: not built, the firmware bit for bit as before */
+#if defined(DINGHY_WEBSIM) && MV_WT
+#define MV_WT_AUD 1
+#else
+#define MV_WT_AUD 0
+#endif
+#endif
 #ifndef MV_FLTX_APART
 #define MV_FLTX_APART 0     /* 1 (tools/build.py, the FM-1): mv_fltx.c is its own object with the FPU's flags. 0 (a
                                computer): mv_voice.c includes it */
@@ -106,7 +132,7 @@
 #if MV_TRI_TABLE != 0 && MV_TRI_TABLE != 1
 #error "mv_build.h: MV_TRI_TABLE is 0 or 1"
 #endif
-#if (MV_FLT_X != 0 && MV_FLT_X != 1) || (MV_FLTX_APART != 0 && MV_FLTX_APART != 1) || (MV_WT != 0 && MV_WT != 1)
+#if (MV_FLT_X != 0 && MV_FLT_X != 1) || (MV_FLTX_APART != 0 && MV_FLTX_APART != 1) || (MV_WT != 0 && MV_WT != 1) || (MV_WT_AUD != 0 && MV_WT_AUD != 1)
 #error "mv_build.h: MV_FLT_X, MV_FLTX_APART and MV_WT are 0 or 1"
 #endif
 #if MV_FLT_X && defined(MV_RATE_RT)
