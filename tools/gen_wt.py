@@ -13,8 +13,22 @@ its shape between levels and the waves of a bank are all equally loud.
   size    576 samples a wave (1152 B of flash): 16 waves 18 KB
 
   python3 tools/gen_wt.py [--akwf <JT-8000 src/data/akwf>]   (default: ../Jteensy8000/src/data/akwf beside this repo)
+                          [--list <wt.txt>] [--out <mv_wt.h>]  (defaults: tools/wt/wt.txt -> firmware/gen/mv_wt.h;
+                                                                tools/audition.py wt uses them for a scratch build)
+
+WAV input (Kris 4 Dec 2026, wavetables/wt-pack-proposal-2026-12-04.md A1): 16 / 24 / 32-bit PCM or 32 / 64-bit float,
+any channels (the first is used). A file with a Serum `clm ` chunk ("<!>2048 ...") holds FRAMES of that many samples
+(a multi-cycle wavetable); any other file is one single cycle of its whole length (as before). On a wave line, `@`
+picks frames, each one a wave of the bank, in the order given:
+  ARP_Saw.wav               frame 0 (a single-cycle file: its one cycle)
+  ARP_Saw.wav @ 3           frame 3
+  ARP_Saw.wav @ 0,7,12      those frames
+  ARP_Saw.wav @ 0-255/32    0, 32, 64 .. 224 (a range, optional /step; both ends counted from 0)
+  ARP_Saw.wav @ even 8      8 frames evenly spaced, first and last included (a morph table's shape kept)
+  ARP_Saw.wav @ all         every frame (the bank's 32-wave limit still holds)
+Items mix: `@ 0, 10-20/5, 255`.
 """
-import argparse, re, sys, wave
+import argparse, re, struct, sys
 from pathlib import Path
 import numpy as np
 
@@ -30,11 +44,84 @@ def fail(m):
 
 
 def read_wav(p):
-    w = wave.open(str(p))
-    if w.getsampwidth() != 2:
-        fail(f"{p}: 16-bit WAV only")
-    x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2").astype(float)
-    return x.reshape(-1, w.getnchannels())[:, 0] / 32768.0
+    """-> (frames, n): an array of shape (frames, n) of the file's first channel, full scale 1.0. Its own RIFF walk
+    (Python's wave module reads PCM only; Serum tables are float). A `clm ` chunk "<!>N" sets the frame length N;
+    without one the whole file is one frame. 16-bit PCM scales by 1/32768 exactly as the 16-bit-only reader did, so
+    existing banks build byte for byte the same."""
+    try:
+        d = Path(p).read_bytes()
+    except OSError as e:
+        fail(f"{p}: {e.strerror}")
+    if len(d) < 12 or d[:4] != b"RIFF" or d[8:12] != b"WAVE":
+        fail(f"{p}: not a RIFF WAVE file")
+    fmt = data = None
+    flen = 0
+    i = 12
+    while i + 8 <= len(d):                              # the chunks: id, length, body (padded to even)
+        cid, n = d[i:i + 4], struct.unpack_from("<I", d, i + 4)[0]
+        body = d[i + 8:i + 8 + n]
+        if cid == b"fmt ":
+            fmt = struct.unpack_from("<HHIIHH", body)   # tag, channels, rate, bytes/s, block, bits
+            if fmt[0] == 0xFFFE and len(body) >= 26:    # WAVE_FORMAT_EXTENSIBLE: the real tag is the sub-format's
+                fmt = (struct.unpack_from("<H", body, 24)[0],) + fmt[1:]
+        elif cid == b"data":
+            data = body
+        elif cid == b"clm ":                            # Serum: "<!>2048 ..." = samples a frame
+            m = re.match(rb"<!>(\d+)", body)
+            flen = int(m.group(1)) if m else 0
+        i += 8 + n + (n & 1)
+    if fmt is None or data is None:
+        fail(f"{p}: no fmt or data chunk")
+    tag, ch, bits = fmt[0], fmt[1], fmt[5]
+    if tag == 1 and bits == 16:
+        x = np.frombuffer(data[:len(data) // 2 * 2], "<i2").astype(float) / 32768.0
+    elif tag == 1 and bits == 24:
+        b = np.frombuffer(data[:len(data) // 3 * 3], np.uint8).reshape(-1, 3).astype(np.int32)
+        v = b[:, 0] | (b[:, 1] << 8) | (b[:, 2] << 16)
+        x = np.where(v >= 1 << 23, v - (1 << 24), v).astype(float) / 8388608.0
+    elif tag == 1 and bits == 32:
+        x = np.frombuffer(data[:len(data) // 4 * 4], "<i4").astype(float) / 2147483648.0
+    elif tag == 3 and bits in (32, 64):
+        x = np.frombuffer(data[:len(data) // (bits // 8) * (bits // 8)], "<f4" if bits == 32 else "<f8").astype(float)
+    else:
+        fail(f"{p}: format tag {tag}, {bits}-bit: 16/24/32-bit PCM or 32/64-bit float only")
+    x = x[:len(x) // ch * ch].reshape(-1, ch)[:, 0]
+    if flen <= 0:
+        flen = len(x)                                   # a single cycle: the whole file
+    if flen < 2 or len(x) < flen:
+        fail(f"{p}: {len(x)} samples, frames of {flen}")
+    if len(x) % flen:
+        print(f"gen_wt: {p}: {len(x) % flen} samples past the last whole frame of {flen}, ignored", file=sys.stderr)
+    return x[:len(x) // flen * flen].reshape(-1, flen), flen
+
+
+def pick(spec, nf, where):
+    """`@` spec -> frame indices (see the docstring); every one checked against the file's nf frames."""
+    out = []
+    for it in (s.strip() for s in spec.split(",")):
+        m = re.fullmatch(r"even\s+(\d+)", it)
+        if m:
+            k = int(m.group(1))
+            if not 1 <= k <= nf:
+                fail(f"{where}: even {k}: the file has {nf} frames")
+            out += [0] if k == 1 else [round(j * (nf - 1) / (k - 1)) for j in range(k)]
+            continue
+        if it == "all":
+            out += list(range(nf))
+            continue
+        m = re.fullmatch(r"(\d+)(?:\s*-\s*(\d+))?(?:\s*/\s*(\d+))?", it)
+        if not m:
+            fail(f"{where}: can't read frame pick {it!r}")
+        a = int(m.group(1))
+        b = int(m.group(2)) if m.group(2) else a
+        s = int(m.group(3)) if m.group(3) else 1
+        if b < a or s < 1:
+            fail(f"{where}: {it!r}: range runs backwards or step < 1")
+        out += list(range(a, b + 1, s))
+    for f in out:
+        if not 0 <= f < nf:
+            fail(f"{where}: frame {f}: the file has {nf} (0..{nf - 1})")
+    return out
 
 
 _hdr = {}
@@ -70,10 +157,15 @@ def levels(x):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--akwf", default=str(ROOT.parent / "Jteensy8000/src/data/akwf"))
+    ap.add_argument("--list", default=str(LIST), help="the bank list (default tools/wt/wt.txt)")
+    ap.add_argument("--out", default=str(OUT), help="the header written (default firmware/gen/mv_wt.h)")
+    ap.add_argument("--only", type=int, default=0, metavar="N",
+                    help="keep only bank N (1 = the list's first): tools/audition.py wt, one bank a build at TABLE 0")
     a = ap.parse_args()
     akwf = Path(a.akwf)
+    lst, out = Path(a.list).resolve(), Path(a.out).resolve()
     banks = []
-    for ln in LIST.read_text().splitlines():
+    for ln in lst.read_text().splitlines():
         ln = ln.split("#", 1)[0].strip()
         if not ln:
             continue
@@ -82,10 +174,22 @@ def main():
         elif not banks:
             fail("a wave before the first [BANK]")
         else:
-            p = Path(ln) if Path(ln).is_absolute() else LIST.parent / ln
-            banks[-1][1].append((ln, read_wav(p) if ln.lower().endswith(".wav") else read_akwf(akwf, ln)))
+            ref, _, spec = (s.strip() for s in ln.partition("@"))   # "<file or AKWF array> [@ frames]"
+            if ref.lower().endswith(".wav"):
+                p = Path(ref) if Path(ref).is_absolute() else lst.parent / ref
+                fr, _ = read_wav(p)
+                for f in pick(spec, len(fr), ref) if spec else [0]:
+                    banks[-1][1].append((f"{ref} @ {f}", fr[f]))
+            elif spec:
+                fail(f"{ref}: `@` picks frames of a .wav only")
+            else:
+                banks[-1][1].append((ln, read_akwf(akwf, ln)))
     if not banks:
         fail("no banks")
+    if a.only:
+        if not 1 <= a.only <= len(banks):
+            fail(f"--only {a.only}: the list has {len(banks)} banks")
+        banks = [banks[a.only - 1]]
     for nm, ws in banks:
         if not 2 <= len(ws) <= 32:
             fail(f"[{nm}]: {len(ws)} waves (2..32)")
@@ -114,8 +218,10 @@ def main():
     for i in range(0, len(data), 16):
         L.append("    " + ", ".join(map(str, data[i:i + 16])) + ",")
     L += ["};", ""]
-    OUT.write_text("\n".join(L), encoding="utf-8")
-    print(f"gen_wt: {len(banks)} banks, {len(data) // spf} waves, {len(data) * 2} B -> {OUT.relative_to(ROOT)}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(L), encoding="utf-8")
+    shown = out.relative_to(ROOT) if out.is_relative_to(ROOT) else out
+    print(f"gen_wt: {len(banks)} banks, {len(data) // spf} waves, {len(data) * 2} B -> {shown}")
 
 
 if __name__ == "__main__":

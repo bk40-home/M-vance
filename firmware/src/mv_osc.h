@@ -80,9 +80,10 @@ void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n);   /* writes n frame
  *   master saw (naive) at the note; an inner two-level "block" oscillator at N x the note, N from the JE-8086
  *   grids by FEEDBACK x HARMONICS (C3 map below F#4, C5 map at or above: nearest anchor, D3a), pulled toward the
  *   master at each master wrap (lock), with a leaky random walk (wander) and output-driven rate (chaos) in the
- *   cells where the JE never settles; saw -> blocks crossfade over FEEDBACK 10..40 %; a fixed 1.92 ms one-pole
- *   high-pass (the exact JP base at zero feedback). HARMONICS = CTRL1, FEEDBACK = CTRL2.
- * The law (five bilinear reads, one exp2) runs only when FEEDBACK, HARMONICS or the anchor changes. Per frame:
+ *   cells where the JE never settles; the saw is KEPT at a measured gain (F3a, scene 20: the JE never drops it),
+ *   the blocks added on top; a fixed 1.92 ms one-pole high-pass (the exact JP base at zero feedback).
+ *   HARMONICS = CTRL1, FEEDBACK = CTRL2.
+ * The law (seven bilinear reads, one exp2) runs only when FEEDBACK, HARMONICS or the anchor changes. Per frame:
  * two phases, a compare, the high-pass, a few multiply-adds. */
 typedef struct {
     uint32_t ph, psi;                           /* master and inner phase, Q32 */

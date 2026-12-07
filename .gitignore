@@ -17,3 +17,6 @@ docs/flash/firmware/
 # VIBE FM build: the engine copied from firmware/ by vibe/build.sh (firmware/ is the source)
 /vibe/jt80x0/engine/
 /vibe/test/events.h
+
+# Wavetable sources not cleared for publishing (ESW etc.: wavetables/wt-pack-proposal-2026-12-04.md decision 8a)
+/tools/wt/local/

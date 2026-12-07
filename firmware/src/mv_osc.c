@@ -305,7 +305,6 @@ void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n)
 }
 
 /* ==== Feedback oscillator (law and cost in mv_osc.h) ==== */
-#define JF_INV_SPAN_Q16 ((int32_t)((65536ll * 65536ll) / MV_JFBK_MIX_SPAN_Q16))   /* 1 / 0.30 (compile time) */
 static const uint8_t JF_FB_AXIS[8] = {0, 32, 48, 64, 80, 96, 112, 127};          /* feedback byte rows */
 static const uint8_t JF_H_AXIS[9] = {0, 16, 32, 48, 64, 80, 96, 112, 127};       /* harmonics byte columns */
 
@@ -362,18 +361,16 @@ void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedba
         if (!feedback) {                        /* zero feedback: the exact JP base, saw -> high-pass */
             f->blocks = 65536; f->pull = 65536; f->chaos = 0; f->wander = 0; f->saw_g = 46811; f->blk_g = 0;
         } else {
-            int32_t l2 = jf_bilinear(c5 ? MV_JFBK_L2B_C5_Q16 : MV_JFBK_L2B_C3_Q16, feedback, harmonics), m;
+            int32_t l2 = jf_bilinear(c5 ? MV_JFBK_L2B_C5_Q16 : MV_JFBK_L2B_C3_Q16, feedback, harmonics);
             f->blocks = jf_exp2_q16(l2 < 0 ? 0 : l2);   /* never fewer than one block */
             f->pull = mv_clamp(jf_bilinear(MV_JFBK_PULL_Q16, feedback, harmonics), 0, 65536);
             f->chaos = jf_bilinear(MV_JFBK_CHAOS_Q16, feedback, harmonics);
             f->wander = (int32_t)(((int64_t)jf_bilinear(MV_JFBK_WANDER_Q16, feedback, harmonics)
                                    * MV_JFBK_WANDER_STEP_Q16) >> 16);
-            /* mix = clamp((fb / 127 - start) / span, 0, 1): saw -> blocks */
-            m = (int32_t)(((int64_t)((int32_t)(feedback * 65536u / 127u) - MV_JFBK_MIX_START_Q16)
-                           * JF_INV_SPAN_Q16) >> 16);    /* x 1 / span: no 64-bit division on the chip */
-            m = mv_clamp(m, 0, 65536);
-            f->blk_g = m;
-            f->saw_g = (int32_t)(((int64_t)(65536 - m) * 46811) >> 16);   /* (1 - mix) x 1 / 1.4 */
+            /* F3a: measured saw and block gains, same anchor as the counts (saw x kSawLevel 1/1.4 = 46811 Q16). */
+            f->saw_g = (int32_t)(((int64_t)46811 * jf_bilinear(c5 ? MV_JFBK_SAWG_C5_Q16 : MV_JFBK_SAWG_C3_Q16,
+                                                               feedback, harmonics)) >> 16);
+            f->blk_g = jf_bilinear(c5 ? MV_JFBK_BLKG_C5_Q16 : MV_JFBK_BLKG_C3_Q16, feedback, harmonics);
         }
     }
     {   /* the inner step follows the pitch every block, Nyquist-guarded */

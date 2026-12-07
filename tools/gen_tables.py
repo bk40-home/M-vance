@@ -47,7 +47,8 @@ def refresh_laws():
     laws["ssaw_detune_lut"] = lut
     # the JFBK maps (JE-8086 grids, 8 feedback rows x 9 harmonics columns) and constants, from JpFeedbackOsc.cpp
     src = (jt / "core/dsp/JpFeedbackOsc.cpp").read_text(encoding="utf-8")
-    for name in ("kLog2BlocksC3", "kLog2BlocksC5", "kLockPull", "kChaos", "kWander"):
+    for name in ("kLog2BlocksC3", "kLog2BlocksC5", "kLockPull", "kChaos", "kWander",
+                 "kSawGainC3", "kSawGainC5", "kBlockGainC3", "kBlockGainC5"):
         m = re.search(name + r"\[kFbRows\]\[kHarmCols\][^=]*=\s*\{(.*?)\n\};", src, re.S)
         vals = [float(x.rstrip("f")) for x in re.findall(r"-?\d+\.\d+f", m.group(1))] if m else []
         if len(vals) != 72:
@@ -60,7 +61,7 @@ def refresh_laws():
         if not m:
             fail(f"FxChain.cpp: {name} not found")
         laws["tone_" + name] = float(m.group(1))
-    for name in ("kAnchorSplitHz", "kMixFbStart", "kMixFbSpan", "kHpTau", "kMaxInnerInc", "kWanderStep", "kWanderLeak"):
+    for name in ("kAnchorSplitHz", "kHpTau", "kMaxInnerInc", "kWanderStep", "kWanderLeak"):
         m = re.search(r"constexpr float " + name + r"\s*=\s*([-0-9.e]+)f", src)
         if not m:
             fail(f"JpFeedbackOsc.cpp: {name} not found")
@@ -341,11 +342,11 @@ def header(FS, L):
     w(" * columns (0 16 32 48 64 80 96 112 127), row-major, Q16; and its constants at this rate */")
     for name, key in (("MV_JFBK_L2B_C3_Q16", "kLog2BlocksC3"), ("MV_JFBK_L2B_C5_Q16", "kLog2BlocksC5"),
                       ("MV_JFBK_PULL_Q16", "kLockPull"), ("MV_JFBK_CHAOS_Q16", "kChaos"),
-                      ("MV_JFBK_WANDER_Q16", "kWander")):
+                      ("MV_JFBK_WANDER_Q16", "kWander"),
+                      ("MV_JFBK_SAWG_C3_Q16", "kSawGainC3"), ("MV_JFBK_SAWG_C5_Q16", "kSawGainC5"),
+                      ("MV_JFBK_BLKG_C3_Q16", "kBlockGainC3"), ("MV_JFBK_BLKG_C5_Q16", "kBlockGainC5")):
         table("int32_t", name, [q(x, 16) for x in jf[key]], f"JpFeedbackOsc {key}", per=9)
     w(f"#define MV_JFBK_SPLIT_INC {q(jf['kAnchorSplitHz'] / FS, 32)}u   /* {jf['kAnchorSplitHz']} Hz: the C5 map at or above */")
-    w(f"#define MV_JFBK_MIX_START_Q16 {q(jf['kMixFbStart'], 16)}")
-    w(f"#define MV_JFBK_MIX_SPAN_Q16 {q(jf['kMixFbSpan'], 16)}")
     w(f"#define MV_JFBK_HPA_Q31 {q(jf['kHpTau'] / (jf['kHpTau'] + 1 / FS), 31)}u   /* tau {jf['kHpTau']} s at fs */")
     w(f"#define MV_JFBK_MAX_INNER {q(jf['kMaxInnerInc'], 32)}u")
     w(f"#define MV_JFBK_WANDER_STEP_Q16 {q(jf['kWanderStep'], 16)}")
