@@ -99,7 +99,7 @@ WHAT = {
     "PERFORM|SPLIT": "LOWER below it; touch, then press a key",
     "PERFORM|BALANCE": "LOWER .. UPPER, 64 both full",
     "PERFORM|PANEL": "the part the pages edit (header U/L)",
-    "PERFORM|VOICES": "the 8 voices: LOWER + UPPER",
+    "PERFORM|VOICES": "the voices: LOWER + UPPER",
     "PERFORM|ARP": "the part(s) the arp plays",
     "PERFORM|CH LO": "LOWER's MIDI channel (0: GLOBAL)",
     "PERFORM|CH UP": "UPPER's MIDI channel (0: GLOBAL)",

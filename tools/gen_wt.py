@@ -33,7 +33,11 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
-LIST = ROOT / "tools/wt/wt.txt"
+# the bank list: a LOCAL factory list wins when it exists (Kris 8 Dec 2026: factory_wt.bat writes it, from the editor's
+# Export; tools/wt/local/ is git-ignored, so a set not cleared for publishing never enters the repo's list). Without
+# it: the published defaults. tools/gen_params.py picks the same file (its TABLE names)
+LOCAL_LIST = ROOT / "tools/wt/local/factory.txt"
+LIST = LOCAL_LIST if LOCAL_LIST.exists() else ROOT / "tools/wt/wt.txt"
 OUT = ROOT / "firmware/gen/mv_wt.h"
 LENS = [256, 128, 64, 32, 32, 32, 32]
 HARM = [127, 63, 31, 15, 8, 4, 2]          # (below each length's Nyquist bin)
@@ -146,6 +150,8 @@ def levels(x):
         Y[1:k + 1] = X[1:k + 1]                         # DC out, harmonics 1..h
         out.append(np.fft.irfft(Y * n, n))
     peak = max(np.abs(l).max() for l in out)
+    if peak == 0:                                       # a silent (or DC-only) frame, e.g. a table's fade-in frame 0:
+        return [np.zeros(n, int) for n in LENS]         # it plays silence (as sim/wt-panel.js), not NaN garbage
     out = [np.round(l / peak * 32767).astype(int) for l in out]
     for l, h in zip(out, HARM):                         # self-check: nothing past the level's top harmonic but rounding
         sp = np.abs(np.fft.rfft(l))
@@ -157,13 +163,16 @@ def levels(x):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--akwf", default=str(ROOT.parent / "Jteensy8000/src/data/akwf"))
-    ap.add_argument("--list", default=str(LIST), help="the bank list (default tools/wt/wt.txt)")
+    ap.add_argument("--list", default=str(LIST), help="the bank list (default tools/wt/local/factory.txt if it exists, "
+                                                      "else tools/wt/wt.txt)")
     ap.add_argument("--out", default=str(OUT), help="the header written (default firmware/gen/mv_wt.h)")
     ap.add_argument("--only", type=int, default=0, metavar="N",
                     help="keep only bank N (1 = the list's first): tools/audition.py wt, one bank a build at TABLE 0")
     a = ap.parse_args()
     akwf = Path(a.akwf)
     lst, out = Path(a.list).resolve(), Path(a.out).resolve()
+    if lst == LOCAL_LIST.resolve():
+        print(f"gen_wt: the LOCAL factory list {LOCAL_LIST.relative_to(ROOT)} (factory_wt.bat off: back to tools/wt/wt.txt)")
     banks = []
     for ln in lst.read_text().splitlines():
         ln = ln.split("#", 1)[0].strip()

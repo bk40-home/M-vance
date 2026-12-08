@@ -22,14 +22,14 @@
 //               muted sim's screen (scope, keys, SEQ pages) shows it
 // Nothing is sent to the FM-1 unless Connect, then Link or Write. ?load=/path.syx (same site): that file's first
 // program becomes the sound (the sound-match tool's "Open in editor").
-import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261207220957';
-import { FM1 } from './bank/fm1-midi.js?v=20261207220957';
-import { Link, GAP_MS } from './bank/link.js?v=20261207220957';
-import { mountPages } from './pages.js?v=20261207220957';
-import { startEngine } from './engine.js?v=20261207220957';
-import { mountSeq } from './seq-panel.js?v=20261207220957';
-import { Mirror } from './mirror.js?v=20261207220957';
-import { mountWt } from './wt-panel.js?v=20261207220957';
+import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261208220118';
+import { FM1 } from './bank/fm1-midi.js?v=20261208220118';
+import { Link, GAP_MS } from './bank/link.js?v=20261208220118';
+import { mountPages } from './pages.js?v=20261208220118';
+import { startEngine } from './engine.js?v=20261208220118';
+import { mountSeq } from './seq-panel.js?v=20261208220118';
+import { Mirror } from './mirror.js?v=20261208220118';
+import { mountWt } from './wt-panel.js?v=20261208220118';
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -257,7 +257,7 @@ async function loadUrl() {
 }
 
 async function start() {
-  try { engine = await startEngine({ base: './', stamp: '?v=20261207220957', screen: $('screen') }); }
+  try { engine = await startEngine({ base: './', stamp: '?v=20261208220118', screen: $('screen') }); }
   catch (e) {                              // no simulator built: nothing to edit
     $('sound').hidden = true; $('wt').hidden = true; document.querySelector('details.pages').hidden = true; $('nosim').style.display = 'block';
     console.warn('editor: no simulator:', e.message);

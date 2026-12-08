@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* Host test of the FEEDBACK OSC (mv_jfbk, firmware/src/mv_osc.c), the checks of the 7 Dec port brief, against the
- * JE-8086 figures the JT-8000's test_jp_feedback.cpp uses: FEEDBACK 0 is the JP's high-passed saw (HARMONICS inert),
- * the 8 scene-20 cells (fundamental within 6 dB, level change within 1 dB), the lowest notes held at the line, a
- * new note starting clean, and knob / pitch thrash staying bounded and repeatable. Host only (double to measure). */
+/* Host test of the FEEDBACK OSC (mv_jfbk, firmware/src/mv_osc.c), against the JE-8086 figures the JT-8000's
+ * test_jp_feedback.cpp uses (port brief, revised 8 Dec for A4): FEEDBACK 0 is the JP's high-passed saw (HARMONICS
+ * nearly inert), the 8 scene-20 cells (fundamental within 6 dB, level change within 1 dB), the held-note behaviour
+ * the ear noticed (C3 HARMONICS 127 / FEEDBACK 64 keeps phasing, HARMONICS 64 settles), the hybrid's choice of loop,
+ * the lowest notes held at the line, a low (44.1 kHz loop) note starting clean, and knob / pitch thrash staying
+ * bounded and repeatable. The exact loop's bit-match with the JT is tools/compare/cmp_jfbk.cpp. Host only. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -127,9 +129,14 @@ int main(void)
             printf("jfbk fb 0 at %.1f Hz: waveform error vs the JE %.3f\n", hz[k], e);
             CHECK(e < 0.15, "fb 0 error %.3f", e);
         }
-        render(va, c3, 20, 0, 8000);
-        render(vb, c3, 110, 0, 8000);
-        CHECK(!memcmp(va, vb, 8000 * sizeof *va), "HARMONICS acts at FEEDBACK 0");
+        /* the JP's FEEDBACK 0 target is one LSB below zero: HARMONICS leaks in at about 1/128, far below hearing */
+        {
+            double e = 0, d = 0;
+            render(va, c3, 20, 0, 44100);
+            render(vb, c3, 110, 0, 44100);
+            for (i = 22050; i < 44100; i++) { e += (double)va[i] * va[i]; d += ((double)va[i] - vb[i]) * ((double)va[i] - vb[i]); }
+            CHECK(10 * log10(d / e + 1e-30) < -30, "HARMONICS at FEEDBACK 0: %.1f dB", 10 * log10(d / e + 1e-30));
+        }
     }
     /* 2. the 8 scene-20 cells */
     {
@@ -148,11 +155,13 @@ int main(void)
             lvl = 20 * log10(rms(va, a, b) / rms(vb, a, b));
             printf("jfbk %5.1f Hz H %3u FB %3u: fundamental %6.1f dB (JE %6.1f), level %+.2f dB (JE %+.1f)\n",
                    cell[k].hz, cell[k].h, cell[k].fb, f0, cell[k].f0, lvl, cell[k].lvl);
-            CHECK(fabs(f0 - cell[k].f0) < 6.0, "cell %d fundamental", k);
+            /* H127 FB127 phases (its harmonics move 4-5 dB from moment to moment, in the JE too): +-8 dB there */
+            CHECK(fabs(f0 - cell[k].f0) < (cell[k].h == 127 && cell[k].fb == 127 ? 8.0 : 6.0), "cell %d fundamental", k);
             CHECK(fabs(lvl - cell[k].lvl) < 1.0, "cell %d level", k);
         }
     }
-    /* 3. below the line's reach the loop is held at its end; a new note starts clean */
+    /* 3. the hybrid: a note whose period fits the line plays the exact loop; below, the 44.1 kHz loop, held at the
+     *    line's end at the very bottom; a 44.1 kHz-loop note starts clean */
     {
         mv_jfbk_t f;
         int32_t o[64], first[2048];
@@ -161,11 +170,15 @@ int main(void)
         CHECK(f.period == (MV_JFBK_LEN - 2u) << 12, "low note: P %u", f.period >> 12);
         mv_jfbk_set(&f, inc_of(441.0), 64, 100);
         CHECK(labs((long)f.period - (100 << 12)) < 8, "441 Hz: P %.3f", f.period / 4096.0);
+        mv_jfbk_key(&f, 0); mv_jfbk_set(&f, inc_of(c3), 64, 100);
+        CHECK(f.mode == 1, "C3 should play the exact loop");
+        mv_jfbk_key(&f, 0); mv_jfbk_set(&f, inc_of(60.0), 64, 100);
+        CHECK(f.mode == (88200.0 / 60.0 <= MV_JFBK_LEN - 2 ? 1 : 0), "60 Hz loop choice");
         mv_jfbk_key(&f, 0);
-        for (i = 0; i < 2048; i += 64) { mv_jfbk_set(&f, inc_of(c3), 64, 100); mv_jfbk_render(&f, first + i, 64); }
+        for (i = 0; i < 2048; i += 64) { mv_jfbk_set(&f, inc_of(40.0), 64, 100); mv_jfbk_render(&f, first + i, 64); }
         mv_jfbk_key(&f, 0);
         for (i = 0; i < 2048; i += 64) {
-            mv_jfbk_set(&f, inc_of(c3), 64, 100);
+            mv_jfbk_set(&f, inc_of(40.0), 64, 100);
             mv_jfbk_render(&f, o, 64);
             if (memcmp(o, first + i, sizeof o)) break;
         }
@@ -190,9 +203,39 @@ int main(void)
                 mv_jfbk_render(&f, (pass ? vb : va) + i, 16);
                 for (k = 0; k < 16; k++) { int32_t m = abs((pass ? vb : va)[i + k]); if (m > peak) peak = m; }
             }
-            CHECK(peak <= 28137, "thrash peak %d", (int)peak);   /* 42/64 x 1.3077 */
+            CHECK(peak <= 3 * 32768, "thrash peak %d", (int)peak);   /* the oscillators' Q15 bound (+-3 x) */
         }
         CHECK(!memcmp(va, vb, (LONG_N / 16 * 16) * sizeof *va), "thrash not repeatable");
+    }
+    /* 5. held C3, 3.0-5.9 s: HARMONICS 127 / FEEDBACK 64 keeps phasing, HARMONICS 64 settles, as the JE's own
+     *    oscillator (3.82 dB and 0.04 dB). Movement = median over harmonics 1..20 of their spread in dB over time */
+    {
+        static int32_t held[264600];             /* 6 s at 44.1 kHz */
+        const uint32_t hs[2] = {127, 64};
+        double mv[2];
+        int k;
+        for (k = 0; k < 2; k++) {
+            double lv[29][20], sd[20], t;
+            int r = 0, h, j;
+            render(held, c3, hs[k], 64, (uint32_t)(6.0 * FS));
+            for (t = 3.0; r < 29; t += 0.1, r++) {
+                double re[40], im[40];
+                harmonics(held, c3, t, re, im);
+                for (h = 0; h < 20; h++) lv[r][h] = 20 * log10(hypot(re[h], im[h]) + 1e-12);
+            }
+            for (h = 0; h < 20; h++) {
+                double m = 0, q = 0;
+                for (j = 0; j < 29; j++) m += lv[j][h];
+                m /= 29;
+                for (j = 0; j < 29; j++) q += (lv[j][h] - m) * (lv[j][h] - m);
+                sd[h] = sqrt(q / 29);
+            }
+            for (h = 1; h < 20; h++) { double x = sd[h]; j = h - 1; while (j >= 0 && sd[j] > x) { sd[j + 1] = sd[j]; j--; } sd[j + 1] = x; }
+            mv[k] = 0.5 * (sd[9] + sd[10]);
+        }
+        printf("jfbk held C3 FB 64: H 127 movement %.2f dB (JE 3.82), H 64 movement %.2f dB (JE 0.04)\n", mv[0], mv[1]);
+        CHECK(mv[0] > 1.0, "H127 FB64 should keep phasing: %.2f dB", mv[0]);
+        CHECK(mv[1] < 0.3, "H64 FB64 should settle: %.2f dB", mv[1]);
     }
     printf("mv_jfbk_test: %d checks, %d failed\n", checks, fails);
     return fails != 0;

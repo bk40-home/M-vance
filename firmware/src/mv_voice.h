@@ -41,6 +41,7 @@
  * Play modes (JT VoiceAllocator; JE scene 18 for legato):
  *   POLY     the same note, else a free voice, else the quietest release, else the oldest held (first nv voices)
  *   MONO     (byte 71) one voice, last-note priority; a release returns to the newest key still held
+ *            FEEDBACK OSC (OSC1 wave 3) always plays MONO, whatever bytes 70 / 71 say, as the JP (JE-8086 check)
  *   LEGATO   (byte 72) in MONO / UNISON a key while another is held only moves the pitch (no envelope restart),
  *            also on the return; off, every note and every return retriggers
  *   UNISON   (byte 243) every voice (up to nv) on the one held note, detuned evenly over -/+ DETUNE (byte 244,

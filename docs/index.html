@@ -92,7 +92,7 @@ footer p { margin: 0 0 8px; max-width: 860px; }
     <p class="lead">A JP-8000/8080-style virtual analog for the M-VAVE FM-1.</p>
     <p class="sub">Open-source firmware: the JT-8000 synth engine ported to the FM-1's integer-only chip, with its laws
       measured against the JP-8000's own firmware. Super Saw, the JP filter, the multi-effects, delay, a plate reverb,
-      an arpeggiator, a two-track sequencer and 64 programs, on eight voices.</p>
+      an arpeggiator, a two-track sequencer and 64 programs, on twelve voices.</p>
     <div class="cta">
       <a class="btn primary" href="https://github.com/bk40-home/M-vance/releases/latest">Download</a>
       <a class="btn ghost" href="sim/">Play in browser</a>
@@ -123,20 +123,20 @@ footer p { margin: 0 0 8px; max-width: 860px; }
 <section id="engine">
   <h2>The engine</h2>
   <table class="specs">
-    <tr><th>Voices</th><td>8. POLY, MONO (last note, LEGATO), UNISON (every voice on one note, DETUNE), PORTAMENTO in every mode. A VOICES limit for headroom.</td></tr>
-    <tr><th>OSC 1</th><td>SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE. CTRL 1 and CTRL 2 change job with the wave (detune and mix, pulse width and PWM, harmonics and feedback …).</td></tr>
-    <tr><th>OSC 2</th><td>SQUARE, SAW, TRIANGLE, NOISE. SYNC to OSC 1, RANGE ±25 semitones with the JP's WIDE ends, FINE.</td></tr>
+    <tr><th>Voices</th><td>12 on the FM-1's two cores (8 if the second core is off). POLY, MONO (last note, LEGATO), UNISON (every voice on one note, DETUNE), PORTAMENTO in every mode. A VOICES limit for headroom.</td></tr>
+    <tr><th>OSC 1</th><td>SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE, and JT-80x0's own SINE and WT (wavetable). CTRL 1 and CTRL 2 change job with the wave (detune and mix, pulse width and PWM, harmonics and feedback …). On WT, TABLE picks the bank, CTRL 1 scans its waves and CTRL 2 lets LFO 1 sweep them; the page draws the whole table with the wave playing lit.</td></tr>
+    <tr><th>OSC 2</th><td>SQUARE, SAW, TRIANGLE, NOISE, SINE and WT (its own TABLE). SYNC to OSC 1, RANGE ±25 semitones with the JP's WIDE ends, FINE.</td></tr>
     <tr><th>Common</th><td>RING modulator, X-MOD, BALANCE, OSC SHIFT. A PITCH ENV (attack, decay, ±4 octaves).</td></tr>
-    <tr><th>Filter</th><td>The JP filter: LPF, BPF, HPF at −12 or −24 dB, RESONANCE, KEY FOLLOW, LFO 1 and LFO 2 depths and the FILTER ENV (ADSR), each on its measured law.</td></tr>
+    <tr><th>Filter</th><td>The JP filter: LPF, BPF, HPF at −12 or −24 dB, RESONANCE, KEY FOLLOW, LFO 1 and LFO 2 depths and the FILTER ENV (ADSR), each on its measured law. JT-80x0's own: SH-101 and MOOG filter types, and OCT CTRL for finer cutoff modulation.</td></tr>
     <tr><th>Amp</th><td>AMP ENV (ADSR), LEVEL, tremolo from either LFO, AUTO PAN or a fixed pan position.</td></tr>
-    <tr><th>LFOs</th><td>LFO 1: triangle, saw, square, random, with FADE. LFO 2: triangle, brought in by the mod wheel, to pitch, filter and amp.</td></tr>
-    <tr><th>Effects</th><td>TONE (bass, treble) · MULTI-FX: super chorus, flanger, phaser, twist, freeze and DISTORTION · DELAY: five stereo patterns · a stereo plate REVERB with damping, filters and FREEZE · a limiter on the output.</td></tr>
+    <tr><th>LFOs</th><td>LFO 1: triangle, saw, square, random, with FADE, free or synced to the tempo. LFO 2: triangle, brought in by the mod wheel, to pitch, filter and amp.</td></tr>
+    <tr><th>Effects</th><td>TONE (bass, treble, up to +12 dB of gain) · MULTI-FX: super chorus, flanger, phaser, twist, freeze and DISTORTION, its rate free or synced · DELAY: five stereo patterns, its time free or synced · a stereo plate REVERB with damping, filters and FREEZE · a limiter on the output.</td></tr>
     <tr><th>Arpeggiator</th><td>From <a href="https://github.com/illuminus5/skiff">Skiff</a>: 14 modes (up, down, converge, pinky, walk, chord …), 1/4 to 4 bars with triplets, 1–4 octaves, gate, swing, chance, HOLD (latch), note order. Follows MIDI clock.</td></tr>
-    <tr><th>Layer / split</th><td>Every program is a performance: an UPPER and a LOWER patch, SINGLE, DUAL or SPLIT (LOWER below the split key, learned from a key press), the 8 voices cut between them, BALANCE, a MIDI channel each, and the arp on either part or both. From the JT-8000's performance.</td></tr>
-    <tr><th>Sequencer</th><td>Two tracks, LOWER and UPPER, recorded in real time, each playing its own part (a split's bass line under a live right hand). 1, 2, 4 or 8 bars per track, QUANT (1/16, 1/8 and triplets), overdub, MUTE, CLEAR. PLAY and REC on the panel, or MIDI START / STOP, locked to the clock. TRANSPOSE: the keys move a playing track (from its first note). A piano roll shows each track, a bar at a time. Up to 128 notes a track; 12 named clips in flash, saved from and loaded into either track.</td></tr>
+    <tr><th>Layer / split</th><td>Every program is a performance: an UPPER and a LOWER patch, SINGLE, DUAL or SPLIT (LOWER below the split key, learned from a key press), the voices cut between them in seven steps, BALANCE, a MIDI channel each, and the arp on either part or both. From the JT-8000's performance.</td></tr>
+    <tr><th>Sequencer</th><td>Two tracks, LOWER and UPPER, recorded in real time, each playing its own part (a split's bass line under a live right hand). 1 to 32 bars per track, QUANT (1/16, 1/8 and triplets), overdub, MUTE, CLEAR. PLAY and REC on the panel, or MIDI START / STOP, locked to the clock. TRANSPOSE: the keys move a playing track (from its first note). A piano roll shows each track, a bar at a time. Up to 128 notes a track; 12 named clips in flash, saved from and loaded into either track. A metronome for recording, with a one-bar count-in.</td></tr>
     <tr><th>Velocity, pressure</th><td>From the FM-1's own keys, no hardware change (GLO · KEYS, TOUCH ON): velocity on all 27 keys, pressure on F3 to C5, with a CURVE and a SENS. Pressure and MIDI channel pressure are the JP's CONTROL: each patch's 40 morph offsets move with it (BEND MORPH ON adds the bend). VELO SW PATCH applies each patch's 40 VELOCITY offsets as the JP does. Key sensing by Charles Vestal (<a href="https://github.com/charlesvestal/fm1-base">fm1-base</a>).</td></tr>
-    <tr><th>Programs</th><td>64, kept in the FM-1's flash. Rename, copy, reorder (SWAP) and restore the factory sound, all from the panel.</td></tr>
-    <tr><th>MIDI</th><td>USB-MIDI in and out, the FM-1's TRS MIDI IN. Notes with velocity, channel pressure, program change, pitch bend, mod wheel, clock and START. Every knob sends and receives the JP-8080's own CC numbers, so a DAW records the panel.</td></tr>
+    <tr><th>Programs</th><td>64, kept in the FM-1's flash. Rename, copy, reorder (SWAP), restore the factory sound or start from a plain INIT patch, all from the panel.</td></tr>
+    <tr><th>MIDI</th><td>USB-MIDI in and out, the FM-1's TRS MIDI IN, Bluetooth MIDI. Notes with velocity, channel pressure, program change, pitch bend, mod wheel, the sustain pedal (CC 64), clock and START. Every knob sends and receives the JP-8080's own CC numbers, so a DAW records the panel.</td></tr>
   </table>
 </section>
 
@@ -144,11 +144,12 @@ footer p { margin: 0 0 8px; max-width: 860px; }
   <h2>The panel</h2>
   <p class="lede">The JP-8080's sections are pages on the FM-1's screen. Tap a section button for its first page, again
     for the next; the four knobs on screen are the four knobs under it, and above them a graph of what the page does:
-    the envelope, the filter's response, the LFO with its running phase, the echoes. SELECT is the tempo. Seven themes.
+    the envelope, the filter's response, the LFO with its running phase, the whole wavetable, the echoes. SELECT is the tempo. Seven themes.
     Everything is on the <a href="cheatsheet.html">cheat sheet</a>: two A4 pages to print and keep by the FM-1, made
     from the firmware's own page table.</p>
   <div class="shots">
     <figure><img src="img/osc1.png" alt="The OSC 1 page: WAVE, and the wave's two controls"><figcaption>EDIT · OSC 1</figcaption></figure>
+    <figure><img src="img/wavetable.png" alt="The OSC 1 page on WT: every wave of the table stacked back to front, the wave playing lit"><figcaption>EDIT · OSC 1 on WT</figcaption></figure>
     <figure><img src="img/filter.png" alt="The FILTER page: TYPE, SLOPE, CUTOFF, RESO"><figcaption>SEL · FILTER</figcaption></figure>
     <figure><img src="img/filter-env.png" alt="The FILTER ENV page: attack, decay, sustain, release"><figcaption>ENV · FILTER ENV</figcaption></figure>
     <figure><img src="img/multi-fx.png" alt="The MULTI-FX page: type and level"><figcaption>FX · MULTI-FX</figcaption></figure>

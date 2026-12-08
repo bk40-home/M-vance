@@ -30,6 +30,8 @@ cc $CF -o "$OUT/mv_sine_test" tests/mv_sine_test.c -lm && "$OUT/mv_sine_test"
 cc $CF -o "$OUT/mv_jfbk_test" tests/mv_jfbk_test.c -lm && "$OUT/mv_jfbk_test"
 # the wavetable audition bank (MV_WT_AUD, Kris 7 Dec: wavetables A2; the simulator's editor fills it)
 cc $CF -Wdouble-promotion -DMV_WT_AUD=1 -o "$OUT/mv_wt_aud_test" tests/mv_wt_aud_test.c -lm && "$OUT/mv_wt_aud_test"
+# the OSC pages' whole-TABLE stack (Kris 8 Dec, 1a / 2b): the frames, where a WT oscillator reads its bank
+cc $CF -Wdouble-promotion -DMV_WT_AUD=1 -o "$OUT/mv_wt_view_test" tests/mv_wt_view_test.c -lm && "$OUT/mv_wt_view_test"
 # the rate chosen at start (mv_rate.h, the VIBE FM build): 44.1 / 48 kHz in seconds and hertz (Kris 23 Nov 2026)
 cc $CF -DMV_RATE_RT -o "$OUT/mv_rate_test" tests/mv_rate_test.c -lm
 "$OUT/mv_rate_test"

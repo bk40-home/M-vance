@@ -97,11 +97,31 @@ int main(void)
             pk = run(1500, 0);
             CHECK(pk < (1 << 23), "mode %u cut %u: peak %d (int32 headroom, no wrap)", m, w * 127, pk);
             CHECK(mv_engine_sounding(&e, 96) && !mv_engine_sounding(&e, 36), "steal the oldest (mode %u)", m);
+            /* 36 too: with FEEDBACK (wave 3) the part plays MONO, and MONO returns to a key still held */
+            mv_engine_note_off(&e, 36);
             mv_engine_note_off(&e, 48); mv_engine_note_off(&e, 60); mv_engine_note_off(&e, 72); mv_engine_note_off(&e, 96);
             e.patch.b[57] = 0;                                   /* short release */
             run(2000, 0);
             CHECK(mv_engine_quiet(&e), "mode %u: all released", m);
         }
+    {   /* FEEDBACK OSC plays one voice, as the JP: MONO and UNISON bytes off, a chord sounds only its last note;
+         * back on SAW the same chord sounds whole */
+        const uint8_t w30 = e.patch.b[30], b71 = e.patch.b[71], b243 = e.patch.b[243];
+        e.patch.b[71] = 0; e.patch.b[243] = 0; e.nv = 4; e.patch.b[57] = 0;
+        e.patch.b[30] = 3;
+        mv_engine_note_on(&e, 60, 100); mv_engine_note_on(&e, 64, 100); mv_engine_note_on(&e, 67, 100);
+        run(100, 0);
+        CHECK(mv_engine_sounding(&e, 67) && !mv_engine_sounding(&e, 60) && !mv_engine_sounding(&e, 64), "FEEDBACK: mono");
+        mv_engine_note_off(&e, 60); mv_engine_note_off(&e, 64); mv_engine_note_off(&e, 67);
+        run(2000, 0);
+        e.patch.b[30] = 5;
+        mv_engine_note_on(&e, 60, 100); mv_engine_note_on(&e, 64, 100); mv_engine_note_on(&e, 67, 100);
+        run(100, 0);
+        CHECK(mv_engine_sounding(&e, 60) && mv_engine_sounding(&e, 64) && mv_engine_sounding(&e, 67), "SAW: poly again");
+        mv_engine_note_off(&e, 60); mv_engine_note_off(&e, 64); mv_engine_note_off(&e, 67);
+        run(2000, 0);
+        e.patch.b[30] = w30; e.patch.b[71] = b71; e.patch.b[243] = b243;
+    }
     {   /* SYNC: OSC2 alone (+7 semitones, sync on) must repeat at OSC1's period. Energy at the harmonics of
          * OSC1 (440 Hz) against all energy, over 0.5 s: ~1 when locked, far less when free */
         static int16_t rec[22050];

@@ -4,12 +4,13 @@
 # screens as PNG.
 #   tests/run_host.sh [script]               your own script (tests/host.c says what a line can do)
 #   BOARD=smk37 tests/run_host.sh [script]   the SMK-37 build (velocity, pads, faders, wheels, outer keys)
+#   MV_CFLAGS=-DMV_NV=12u tests/run_host.sh   extra compiler flags (run_docs.sh: the FM-1's 12 voices, as tools/build.py)
 set -e
 cd "$(dirname "$0")/.."
 mkdir -p build/host
 N=mvance; D=
 if [ "${BOARD:-fm1}" = smk37 ]; then N=mvance-smk37; D=-DBOARD_SMK37=1; fi
-cc -O2 -Wall -Wno-unused-function -DDINGHY_HOST $D -DAPP_VER="\"${APP_VER:-dev}\"" -Ifirmware/hal -Ifirmware/src -Ifirmware/gen -o build/host/$N firmware/src/mvance.c firmware/src/mv_dsp.c
+cc -O2 -Wall -Wno-unused-function -DDINGHY_HOST $D ${MV_CFLAGS:-} -DAPP_VER="\"${APP_VER:-dev}\"" -Ifirmware/hal -Ifirmware/src -Ifirmware/gen -o build/host/$N firmware/src/mvance.c firmware/src/mv_dsp.c
 build/host/$N build/host/$N ${1:+"$1"}
 python3 - "$N" <<'PY'
 import sys

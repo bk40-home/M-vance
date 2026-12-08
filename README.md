@@ -27,18 +27,18 @@ arpeggiator, a two-track sequencer and 64 programs, on twelve voices.
 | | |
 | --- | --- |
 | **Voices** | 12 on the FM-1's two cores (8 if its second core is off; 8 on the SMK-37 and as an fm1-dock module). POLY, MONO (last note, LEGATO), UNISON (every voice on one note, DETUNE), PORTAMENTO in every mode. A VOICES limit (GLOBAL). |
-| **OSC 1** | SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE. CTRL 1 and CTRL 2 change job with the wave, as on the JP. |
-| **OSC 2** | SQUARE, SAW, TRIANGLE, NOISE. SYNC to OSC 1, RANGE ±25 semitones with the WIDE ends, FINE. |
+| **OSC 1** | SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE, and JT-80x0's own SINE and WT (wavetable). CTRL 1 and CTRL 2 change job with the wave, as on the JP. On WT, TABLE picks the bank, CTRL 1 SCANs through its waves (crossfading) and CTRL 2 lets LFO 1 sweep the scan; the page draws the whole table with the wave playing lit. |
+| **OSC 2** | SQUARE, SAW, TRIANGLE, NOISE, and SINE and WT (its own TABLE, on OSC 2 2/2). SYNC to OSC 1, RANGE ±25 semitones with the WIDE ends, FINE. |
 | **Common** | RING, X-MOD, BALANCE, OSC SHIFT. PITCH ENV: attack, decay, depth up to ±4 octaves. |
-| **Filter** | The JP filter: LPF, BPF, HPF at −12 or −24 dB, RESONANCE, KEY FOLLOW, LFO 1 / LFO 2 depths, FILTER ENV (ADSR). |
+| **Filter** | The JP filter: LPF, BPF, HPF at −12 or −24 dB, RESONANCE, KEY FOLLOW, LFO 1 / LFO 2 depths, FILTER ENV (ADSR). JT-80x0's own: SH-101 and MOOG filter types, and OCT CTRL, which scales how far the envelope and LFOs move the cutoff, for finer control. |
 | **Amp** | AMP ENV (ADSR), LEVEL, tremolo from either LFO, AUTO PAN or a fixed pan position. |
-| **LFOs** | LFO 1: triangle, saw, square, random, with FADE. LFO 2: triangle, brought in by the mod wheel. |
-| **Effects** | TONE (bass, treble), MULTI-FX (super chorus, flanger, phaser, twist, freeze, DISTORTION), DELAY (five stereo patterns, as a send), a stereo plate REVERB (global), a look-ahead limiter on the output. |
+| **LFOs** | LFO 1: triangle, saw, square, random, with FADE; free, or synced to the tempo (SYNC 1). LFO 2: triangle, brought in by the mod wheel. |
+| **Effects** | TONE (bass, treble, GAIN 0 / +6 / +12 dB), MULTI-FX (super chorus, flanger, phaser, twist, freeze, DISTORTION; the modulation rate free, synced to the tempo or to LFO 1), DELAY (five stereo patterns, as a send; its time free or synced), a stereo plate REVERB (global), a look-ahead limiter on the output. |
 | **Arpeggiator** | [Skiff](https://github.com/illuminus5/skiff)'s: 14 modes, 1/4 to 4 bars with triplets, 1–4 octaves, gate, swing, chance, HOLD (latch), note order. Its own tempo, or MIDI clock. |
 | **Layer / split** | Every program is a performance, as on the JP: an UPPER and a LOWER patch, played SINGLE, DUAL (both on every key) or SPLIT (LOWER below the split key: set it by touching SPLIT and pressing a key). The voices are cut between them in seven steps (on 12: 1+11, 3+9, 4+8, 6+6, 8+4, 9+3, 11+1; 1+7 .. 7+1 on 8), BALANCE between them, each its own MIDI channel if wanted, and the arp on either part or both (a split's left hand arpeggiates under the right). PANEL picks the part the pages edit. From the JT-8000's performance. |
-| **Sequencer** | Two tracks, LOWER and UPPER, recorded in real time, each playing its own part (a split's bass line under a live right hand). 1 to 32 bars per track, QUANT (1/16, 1/8 and triplets), overdub, MUTE, CLEAR. PLAY and REC on the panel, or MIDI START / STOP, locked to the clock. TRANSPOSE: the keys move a playing track (from its first note). A piano roll shows each track, a bar at a time. Up to 128 notes recorded a track; 12 named clips in flash, saved from and loaded into either track. Factory clips (read-only, F1, F2 ..) can be built into your own firmware from MIDI files: `python3 tools/mid2clip.py DIR` (one clip per MIDI track, looped on its shortest exact repeat, else the whole part, up to 32 bars; `tools/clips/clips.txt` overrides a loop; the output stays local). They play straight from flash, with no note limit; one of 128 notes or fewer can be recorded over (it is copied to RAM first). |
-| **Programs** | 64 in flash: 16 leads, 12 pads, 12 basses, 8 plucks and arps, 8 brass, strings and bells, 8 effects (16 is a SPLIT, 28 a DUAL). SAVE: write (rename, copy to another slot), swap (reorder), back to the factory sound. A `*` by the name: edited, not saved. |
-| **MIDI** | USB-MIDI in and out, the TRS MIDI IN. Notes, program change, pitch bend (BEND + / − per program), mod wheel, clock and START. Every knob sends and receives the JP-8080's MODE2 CC. |
+| **Sequencer** | Two tracks, LOWER and UPPER, recorded in real time, each playing its own part (a split's bass line under a live right hand). 1 to 32 bars per track, QUANT (1/16, 1/8 and triplets), overdub, MUTE, CLEAR. PLAY and REC on the panel, or MIDI START / STOP, locked to the clock. TRANSPOSE: the keys move a playing track (from its first note). A piano roll shows each track, a bar at a time. Up to 128 notes recorded a track; 12 named clips in flash, saved from and loaded into either track. Factory clips (read-only, F1, F2 ..) can be built into your own firmware from MIDI files: `python3 tools/mid2clip.py DIR` (one clip per MIDI track, looped on its shortest exact repeat, else the whole part, up to 32 bars; `tools/clips/clips.txt` overrides a loop; the output stays local). They play straight from flash, with no note limit; one of 128 notes or fewer can be recorded over (it is copied to RAM first). A metronome for recording (CLICK: while recording or always, its LEVEL, a one-bar count-in). |
+| **Programs** | 64 in flash: 16 leads, 12 pads, 12 basses, 8 plucks and arps, 8 brass, strings and bells, 8 effects (16 is a SPLIT, 28 a DUAL). SAVE: write (rename, copy to another slot), swap (reorder), back to the factory sound, or INIT (the sound being edited back to a plain starting patch: filter open, full sustain). A `*` by the name: edited, not saved. |
+| **MIDI** | USB-MIDI in and out, the TRS MIDI IN, Bluetooth MIDI. Notes, program change, pitch bend (BEND + / − per program), mod wheel, the sustain pedal (CC 64), clock and START. Every knob sends and receives the JP-8080's MODE2 CC. |
 
 Integers only. The chip has a single-precision FPU, but only one object uses it: fm1-base's key sensing
 (`fk_touch_fpu.c`, built apart by `tools/build.py`). Tables are generated by `tools/gen_tables.py` (and `gen_rv_tables.py`,
@@ -86,22 +86,23 @@ the arp, the sequencer) and glow while it rings on in its release.
 
 Every screen has the same four bands: a header (the section, the page, a pip a page, the part edited, a cell a
 voice), a graph of what the page does (the envelope, the filter's response, the LFO with its running phase, the
-echoes, the plate's tail ...), four knob cells, and a footer (program, name, tempo). Seven themes (AMBER, SEA, EMBER,
-ICE, ORCHID, CRT, PAPER) on GLOBAL 2/2, and COLOUR BY TYPE (the name's category). The screens are the screen kit
-shared with M-Vsynth2 (`firmware/src/mv_kit.*`, `mv_kui.*`); `-DMV_UI_KIT=0` builds the earlier amber panel.
+whole wavetable with the wave playing lit, the echoes, the plate's tail ...), four knob cells, and a footer (program,
+name, tempo). Seven themes (AMBER, SEA, EMBER, ICE, ORCHID, CRT, PAPER) on GLOBAL 2/2, and COLOUR BY TYPE (the name's
+category). The screens are the screen kit shared with M-Vsynth2 (`firmware/src/mv_kit.*`, `mv_kui.*`); `-DMV_UI_KIT=0`
+builds the earlier amber panel.
 
 | Button | Pages |
 | --- | --- |
-| **LFO** | LFO 1/2 (WAVE, RATE 1, FADE, DEST), LFO 2/2 (RATE 2, DEPTH SELECT, pitch LFO 1, pitch LFO 2) |
+| **LFO** | LFO 1/3 (WAVE, RATE 1, FADE, DEST), LFO 2/3 (RATE 2, DEPTH SELECT, pitch LFO 1, pitch LFO 2), LFO 3/3 (SYNC 1) |
 | **EDIT** | OSC 1, OSC 2 (2 pages), OSC COMMON |
 | **ENV** | PITCH ENV, FILTER ENV, AMP ENV |
-| **SEL** | FILTER (2 pages), AMP |
+| **SEL** | FILTER (3 pages: the third OCT CTRL), AMP |
 | **FX** | TONE, MULTI-FX, DELAY, REVERB (2 pages, global) |
 | **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO / THEME, COLOUR), MIDI (LOCAL, CLOCK, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
 | **ARP** | tap: the arp on / off; hold 0.5 s: ARP (2 pages, global) |
-| **SEQ** | 1/3: LENGTH (the selected track's), QUANT, MUTE L, MUTE U (global); 2/3: the piano roll, with BAR, PITCH, TRANSPOSE and ROOT; 3/3: the clips (CLIP, CURSOR, CHAR, MODE LOAD / SAVE: SAVE does it). **PLAY**: the sequencer on / off. **REC**: tap, arm the selected track; hold 1 s, clear it |
+| **SEQ** | 1/4: LENGTH (the selected track's), QUANT, MUTE L, MUTE U (global); 2/4: the piano roll, with BAR, PITCH, TRANSPOSE and ROOT; 3/4: the clips (CLIP, CURSOR, CHAR, MODE LOAD / SAVE: SAVE does it); 4/4: CLICK, the metronome (CLICK OFF / REC / ON, LEVEL, COUNT). **PLAY**: the sequencer on / off. **REC**: tap, arm the selected track; hold 1 s, clear it |
 | **OCT- + OCT+** | hold one, press the other: PART SELECT (OCT- LOWER, OCT+ UPPER, both BOTH): the part the pages, the knobs, REC and the keys act on. The keys and knob CCs send on that part's channel (CH UP / CH LO, or GLOBAL); BOTH plays as the mode says |
-| **SAVE** | its page: TO, CURSOR, CHAR, MODE (WRITE / SWAP / FACTORY); SAVE again does it |
+| **SAVE** | its page: TO, CURSOR, CHAR, MODE (WRITE / SWAP / FACTORY / INIT); SAVE again does it |
 
 Every knob, range and choice: the [cheat sheet](docs/cheatsheet.html). It is generated from the firmware's own page
 table (`tests/run_docs.sh`), so it shows the panel exactly as the build has it.
@@ -156,6 +157,15 @@ The factory bank is a list, `tools/bank/factory.txt`: a source bank and patch pe
 `.mid` / `.syx` in `docs/presets/`: it writes `tools/bank/auto.txt` (64 programs in the same groups, the files taking
 turns, layered performances whole, duplicates and empty init patches left out) and builds the bank from it. A program can also be designed from scratch: `INIT` as its source (the JP init
 patch) and its edits naming choices (`OSC1_WAVE=SUPERSAW FLT_TYPE=BPF MONO=ON`; `tools/make_bank.py` says how).
+**Wavetables:** the factory set is eight banks from ESW's wavetable packs (303SAW, JP800SQ, SH101SA, SH101SQ,
+ULTRASA, SAWCOLL, KICKIT, SYLENTH), built into `firmware/gen/mv_wt.h`. A bank list names each bank (`[NAME]`, what
+TABLE shows) and its waves in SCAN order, 2 to 32: single-cycle `.wav` files, or frames picked from a Serum-style table
+with `@` (`tools/gen_wt.py` says how). `python3 tools/gen_wt.py` then `python3 tools/gen_params.py` rebuild the header
+and TABLE's range and names. They read `tools/wt/local/factory.txt` when it exists (git-ignored, with the waves beside
+it; `factory_wt.bat` makes it from the editor's export), else `tools/wt/wt.txt` (two AKWF test banks, BLEND and
+SQUARES, from the JT-8000's headers). The editor's **Wavetables** panel auditions a folder of `.wav` files on the
+simulator's WT oscillators and exports the ones kept as a bank list.
+
 `python3 tools/audition.py` plays every program on the host build to
 `build/audition/NN_name.wav` with its level, to hear a bank before flashing it (Linux / macOS / WSL).
 

@@ -367,7 +367,10 @@ static void ev_play(mv_engine_t *e, uint32_t pi, uint32_t note, uint32_t vel)
     const uint32_t on = vel != 0u;
     uint32_t v, n = P->nvp, v0 = P->v0;
     if (on) P->vel_last = (uint8_t)vel;         /* (the part's last note: JP VELOCITY on its LFOs and the FX) */
-    uint32_t mode = b[B_UNISON] ? MODE_UNISON : b[B_MONO] ? MODE_MONO : MODE_POLY;
+    /* FEEDBACK OSC (OSC1 wave 3) plays one voice, last-note priority, as the JP does (JE-8086, 8 Dec 2026: a held
+     * four-note chord with FEEDBACK sounds only its last note; with SAW all four). It also keeps the 88.2 kHz loop's
+     * cost to one voice. MONO's own LEGATO byte still applies */
+    uint32_t mode = b[B_OSC1_WAVE] == 3u ? MODE_MONO : b[B_UNISON] ? MODE_UNISON : b[B_MONO] ? MODE_MONO : MODE_POLY;
     if (!n) return;                             /* a part without voices (LOWER in SINGLE) */
     if (mode != P->mode) {                      /* a mode change: the part's voices out (a one-block fade, no click)
                                                    and its stack cleared, so nothing is left stuck (as the JT) */

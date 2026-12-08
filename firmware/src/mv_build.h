@@ -71,10 +71,11 @@
 #endif
 
 #ifndef MV_JFBK_LEN
-/* FEEDBACK OSC (OSC1 wave 3): its delay line, int16 samples per voice, a power of two (mv_osc.h mv_jfbk_t). The loop is
- * one period long, so pitch is exact down to fs / (LEN - 2): 1024 = 43 Hz (F1), 512 = 86 Hz (F2), 2048 = 22 Hz (F0).
- * Below that the loop is held at the line's end (the note still sounds). RAM: MV_NV x LEN x 2 B in the engine. The FM-1
- * (12 voices): 1024 = 24 KB; 2048 (48 KB) did not fit its free .bss on 7 Dec. The fm1-dock module: 512 = 8 KB */
+/* FEEDBACK OSC (OSC1 wave 3): its delay line, int16 words per voice, a power of two (mv_osc.h mv_jfbk_t). The line holds
+ * one period. The exact (JP) loop runs at 88.2 kHz, so it plays notes down to 88200 / (LEN - 2): 1024 = 86 Hz (F2),
+ * 512 = 172 Hz (F3), 2048 = 43 Hz (F1); lower notes play the 44.1 kHz loop, exact in pitch down to 44100 / (LEN - 2)
+ * (1024 = 43 Hz), held at the line's end below that (the note still sounds). RAM: MV_NV x LEN x 2 B in the engine. The
+ * FM-1 (12 voices): 1024 = 24 KB; 2048 (48 KB) did not fit its free .bss on 7 Dec. The fm1-dock module: 512 = 8 KB */
 #if defined(DINGHY_DOCK)
 #define MV_JFBK_LEN 512u
 #else

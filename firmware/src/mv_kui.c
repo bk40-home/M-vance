@@ -21,6 +21,8 @@ static struct {
     uint32_t fad_t;                             /* a fader or FADER BANK last moved (fm1_ms; 0 never): their card */
 #endif
     const mv_ui_t *u;                           /* the panel being drawn: the live one, or a tile's copy */
+    uint8_t live;                               /* it is the screen (a tile does not read the voices) */
+    uint8_t wt_voice;                           /* WT's stack: its light followed a sounding voice (last wt_live) */
     uint32_t hot;                               /* its column in hand (0..3), 0xFF none */
     char la[40], lb[40];                        /* a screen's text lines for its panel (SAVE, CLIP, overlay ..) */
 #if MV_DEBUG
@@ -391,15 +393,108 @@ static uint32_t osc2_ratio(void)
     return r < 128u ? 128u : r > 2048u ? 2048u : r;
 }
 
+/* the OSC pages' chips: the wave; OSC2's RANGE and SYNC; the mix's RING, SYNC, X-MOD. tab: WT's stack, its TABLE and
+ * the wave lit, left of the others (NULL: none) */
+static void osc_chips(uint32_t kind, const char *tab)
+{
+    const int32_t xm = PN(22);
+    int32_t x, f;
+    char s[16], v[8];
+    uint32_t mode;
+    if (kind == G_OSC1) {
+        x = chip(PX0 + PW, PY0 - 4, PC(30), KT.theme, 2) + 4;
+        if (tab) chip(PX0 + PW - x, PY0 - 4, tab, KT.dim, 2);
+    } else if (kind == G_OSC2) {
+        x = chip(PX0 + PW, PY0 - 4, PC(33), KT.theme, 2);
+        col_value(&eng, 35u, set.ch, v, &mode, &f);
+        x += chip(PX0 + PW - x - 4, PY0 - 4, v, KT.dim, 2) + 4;
+        if (PV(34)) x += chip(PX0 + PW - x - 4, PY0 - 4, "SYNC", KT.theme, 2) + 4;
+        if (tab) chip(PX0 + PW - x - 4, PY0 - 4, tab, KT.dim, 2);
+    } else {
+        x = 0;
+        if (PV(21)) x += chip(PX0 + PW - x, PY0 - 4, "RING", KT.theme, 2) + 4;
+        if (PV(34)) x += chip(PX0 + PW - x, PY0 - 4, "SYNC", KT.theme, 2) + 4;
+        if (xm) { ku(ks(s, "X-MOD "), (uint32_t)PV(22)); chip(PX0 + PW - x, PY0 - 4, s, KT.dim, 2); }
+    }
+}
+
+/* WT (Kris 8 Dec, 1a / 2b): where the stack's light sits, in waves Q8: what the edit part's newest sounding voice
+ * plays (SCAN with LFO1 -> SCAN), else the CTRL1 knob (and always on a tile). o: 0 OSC1, 1 OSC2 */
+static uint32_t wt_live(uint32_t o, uint32_t bank)
+{
+    const uint32_t nf = mv_wt_n(bank), part = edit_part();
+    uint32_t k, best = MV_NV;
+    KU.wt_voice = 0;
+    if (nf < 2u) return 0u;
+    if (KU.live)
+        for (k = 0; k < MV_NV; k++) {
+            const mv_voice_t *vo = &eng.v[k];
+            if (vo->part != part || !(vo->gate || mv_env_active(&vo->aenv))) continue;
+            if (best == MV_NV || (int32_t)(vo->age - eng.v[best].age) > 0) best = k;
+        }
+    if (best < MV_NV) {
+        const uint32_t p = mv_wt_pos(o ? &eng.v[best].o2 : &eng.v[best].o1, bank);
+        if (p != MV_WT_NOPOS) { KU.wt_voice = 1; return p; }
+    }
+    return (uint32_t)PN(o ? 37u : 31u) * (nf - 1u) * 256u / 127u;
+}
+/* the page's key while it shows a stack (0: it does not): the light, in quarter steps, so it redraws as it moves */
+static uint32_t wt_stack_key(uint32_t kind)
+{
+    if (kind == G_OSC1 && PV(30) == 8) return 1u + (wt_live(0u, (uint32_t)PV(246)) >> 6);
+    if (kind == G_OSC2 && PV(33) == 5) return 1u + (wt_live(1u, (uint32_t)PV(247)) >> 6);
+    return 0u;
+}
+/* the whole TABLE: each wave one cycle, back (up, right) to front, each hiding what is behind it; the nearest whole
+ * wave brighter; the wave at the light (the two around it crossfaded, as it plays) in the accent, on top */
+static void g_wt_stack(uint32_t o, uint32_t bank, char *tab)
+{
+    enum { WW = 150, AMP = 14 };
+    const uint32_t nf = mv_wt_n(bank), pos = wt_live(o, bank);
+    const int32_t sx = PW - WW - 2, yf = PY1 - AMP - 3, yb = PY0 + AMP + 16;   /* the back wave's offset; front, back rows */
+    const uint32_t span = (nf - 1u) << 8, lit = (pos + 128u) >> 8, step = (nf + 15u) / 16u;   /* at most 16 drawn (+ lit) */
+    uint32_t jj, fr;
+    int32_t j, x, x0, y0;
+    char v[8];
+    uint32_t mode;
+    int32_t f;
+    *tab = 0;
+    if (nf < 2u) return;
+    for (j = (int32_t)nf - 1; j >= 0; j--) {
+        if ((uint32_t)j % step && (uint32_t)j != nf - 1u && (uint32_t)j != lit) continue;   /* (big banks: every step-th) */
+        x0 = PX0 + j * sx / (int32_t)(nf - 1u);
+        y0 = yf - j * (yf - yb) / (int32_t)(nf - 1u);
+        for (x = 0; x <= WW; x++)
+            yv[x] = (int16_t)(y0 * 16 - mv_wt_frame(bank, (uint32_t)j, (uint32_t)x * 65535u / WW) * AMP * 16 / 16384);
+        under(yv, WW + 1, x0, (y0 + AMP + 1) * 16, KT.surf);
+        curve(yv, WW + 1, x0, 16, mix565(KT.surf, KT.theme, (uint32_t)j == lit ? 11u : 5u), 0);
+    }
+    x0 = PX0 + (int32_t)((uint32_t)sx * pos / span);
+    y0 = yf - (int32_t)((uint32_t)(yf - yb) * pos / span);
+    jj = pos >> 8 >= nf - 1u ? nf - 2u : pos >> 8;
+    fr = pos - (jj << 8);                       /* (256 at the top) */
+    for (x = 0; x <= WW; x++) {
+        const uint32_t ph = (uint32_t)x * 65535u / WW;
+        const int32_t w = (mv_wt_frame(bank, jj, ph) * (int32_t)(256u - fr) + mv_wt_frame(bank, jj + 1u, ph) * (int32_t)fr) >> 8;
+        yv[x] = (int16_t)(y0 * 16 - w * AMP * 16 / 16384);
+    }
+    curve(yv, WW + 1, x0, 24, KT.accent, 0);
+    col_value(&eng, o ? 247u : 246u, set.ch, v, &mode, &f);   /* TABLE's name, and the wave lit of how many */
+    ku(ks(ku(ks(ks(tab, v), " "), (lit < nf ? lit : nf - 1u) + 1u), "/"), nf);
+}
+
 static void g_osc(uint32_t kind)
 {
     const int32_t mid = (PY0 + PY1) / 2 + 3, amp = 30;
     const uint32_t w1 = (uint32_t)PV(30), w2 = (uint32_t)PV(33), r2 = osc2_ratio(), cyc = 2u;
     const int32_t c1 = PN(31), c2 = PN(32), d1 = PN(37), xm = PN(22), bal = PS(23);
     int32_t x, j;
-    char s[16], v[8];
-    uint32_t mode;
-    int32_t f;
+    if ((kind == G_OSC1 && w1 == 8u) || (kind == G_OSC2 && w2 == 5u)) {   /* WT: the whole TABLE (Kris 8 Dec) */
+        char tab[24];
+        g_wt_stack(kind == G_OSC2, (uint32_t)PV(kind == G_OSC2 ? 247u : 246u), tab);
+        osc_chips(kind, tab[0] ? tab : 0);
+        return;
+    }
     grid(8, 4);
     fill(PX0, mid, PW, 1, KT.line);
     if (kind == G_OSC1 && w1 == 0u) {           /* SUPER SAW: six more saws drifting by DETUNE, as bright as MIX */
@@ -431,18 +526,7 @@ static void g_osc(uint32_t kind)
         yv[x] = (int16_t)(mid * 16 - v1 * amp * 16 / 16384);
     }
     plot(PW + 1, KT.theme, 0, 0, 0);
-    if (kind == G_OSC1) chip(PX0 + PW, PY0 - 4, PC(30), KT.theme, 2);
-    else if (kind == G_OSC2) {
-        x = chip(PX0 + PW, PY0 - 4, PC(33), KT.theme, 2);
-        col_value(&eng, 35u, set.ch, v, &mode, &f);
-        x += chip(PX0 + PW - x - 4, PY0 - 4, v, KT.dim, 2) + 4;
-        if (PV(34)) chip(PX0 + PW - x - 4, PY0 - 4, "SYNC", KT.theme, 2);
-    } else {
-        x = 0;
-        if (PV(21)) x += chip(PX0 + PW - x, PY0 - 4, "RING", KT.theme, 2) + 4;
-        if (PV(34)) x += chip(PX0 + PW - x, PY0 - 4, "SYNC", KT.theme, 2) + 4;
-        if (xm) { ku(ks(s, "X-MOD "), (uint32_t)PV(22)); chip(PX0 + PW - x, PY0 - 4, s, KT.dim, 2); }
-    }
+    osc_chips(kind, 0);
 }
 
 static void g_amp(void)
@@ -1307,6 +1391,7 @@ static void kui_page(const mv_ui_t *u, int live)
     uint32_t kind = page_kind(pg), k, key, ms = 40u;
     kit_knob_t kn;
     KU.u = u;
+    KU.live = (uint8_t)(live != 0);
     KU.hot = 0xFFu;
     for (k = 0; k < 4u; k++) if (hot_of(u, k)) KU.hot = k;
     kui_head_page(u, pg);
@@ -1343,6 +1428,10 @@ static void kui_page(const mv_ui_t *u, int live)
     if (kind == G_FADER) key = hsh(key, fad_key() ^ (uint32_t)fad_card() << 31);
 #endif
     if (kind == G_LFO1 || kind == G_LFO2) { key = hsh(key, fm1_ms / 80u); ms = 80u; }   /* the dot runs */
+    if (kind == G_OSC1 || kind == G_OSC2) {     /* WT's stack: its light follows what plays */
+        const uint32_t w = wt_stack_key(kind);
+        if (w) { key = hsh(key, w); if (KU.wt_voice) ms = 80u; }   /* (following a voice: as LFO's dot) */
+    }
 #if MV_DEBUG
     if (kind == G_DEBUG) key = hsh(key, KU.dbg_n);
 #endif

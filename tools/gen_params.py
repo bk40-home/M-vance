@@ -25,6 +25,8 @@ JE = ROOT / "docs/ref/parameterDescriptions_je.json"
 OVL = ROOT / "tools/mvance-params.yaml"
 OUT = ROOT / "firmware/gen/mv_params.h"
 WT = ROOT / "tools/wt/wt.txt"                    # the wavetable banks: their [NAME]s are the TABLE values (wt_table)
+if (ROOT / "tools/wt/local/factory.txt").exists():  # a LOCAL factory list wins, as in gen_wt.py (Kris 8 Dec: factory_wt.bat)
+    WT = ROOT / "tools/wt/local/factory.txt"
 NBYTES = 248
 NAME_LEN = 16
 INIT_NAME = "INIT PATCH"

@@ -244,6 +244,61 @@ int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16)
 #endif
 }
 
+/* ==== the screens' stack of a WT bank (mv_osc.h) ==== */
+#if MV_WT
+static const int16_t *wt_bank(uint32_t bank, uint32_t *nf)   /* its first wave and its count, as mv_wt_draw finds them */
+{
+    const uint32_t nb = bank < MV_WT_BANKS ? bank : 0u;
+#if MV_WT_AUD
+    if (aud_n) { *nf = aud_n; return aud_tab; }
+#endif
+    *nf = MV_WT_N[nb];
+    return MV_WT_TAB + (uint32_t)MV_WT_FIRST[nb] * MV_WT_SPF;
+}
+#endif
+
+uint32_t mv_wt_n(uint32_t bank)
+{
+#if MV_WT
+    uint32_t nf;
+    (void)wt_bank(bank, &nf);
+    return nf;
+#else
+    (void)bank;
+    return 0u;
+#endif
+}
+
+int32_t mv_wt_frame(uint32_t bank, uint32_t j, uint32_t ph16)
+{
+#if MV_WT
+    uint32_t nf;
+    const int16_t *w0 = wt_bank(bank, &nf);
+    const int16_t *a;
+    const uint32_t i = (ph16 & 0xFFFFu) >> 10, fr = ph16 & 1023u;   /* level 2: 64 samples, linear between them */
+    if (j >= nf) j = nf - 1u;
+    a = w0 + j * MV_WT_SPF + MV_WT_OFF[2];
+    return (a[i] * (int32_t)(1024u - fr) + a[(i + 1u) & 63u] * (int32_t)fr) >> 11;   /* Q15 -> Q14 */
+#else
+    (void)bank; (void)j;
+    return (int32_t)(ph16 & 0xFFFFu) / 2 - 16384;
+#endif
+}
+
+uint32_t mv_wt_pos(const mv_osc_t *o, uint32_t bank)
+{
+#if MV_WT
+    uint32_t nf, j;
+    const uintptr_t b0 = (uintptr_t)wt_bank(bank, &nf), a = (uintptr_t)o->ta;
+    if (nf < 2u || a < b0 || a >= b0 + (uintptr_t)nf * MV_WT_SPF * sizeof(int16_t)) return MV_WT_NOPOS;   /* not this bank */
+    j = (uint32_t)((a - b0) / sizeof(int16_t)) / MV_WT_SPF;   /* the lower wave of the pair (any level) */
+    return (j << 8) + ((uint32_t)o->tm >> 6);   /* + its fraction, Q14 -> Q8 (16384: the top wave, 256) */
+#else
+    (void)o; (void)bank;
+    return MV_WT_NOPOS;
+#endif
+}
+
 /* ==== Super Saw (law and cost in mv_osc.h) ==== */
 #include "mv_tables.h"
 
@@ -327,17 +382,106 @@ void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n)
     s->hx = hx; s->hy = hy;
 }
 
-/* ==== Feedback oscillator (the loop and its formats in mv_osc.h) ==== */
+/* ==== Feedback oscillator (the loops and their formats in mv_osc.h) ==== */
 /* the JP's coefficient bytes */
 #define JF_SAW_IN    70                          /* / 128: the saw into the loop sum */
 #define JF_TAP1_IN   40                          /* / 128: the one-period tap into the sum */
 #define JF_FB_SCALE  51u                         /* / 64: the FEEDBACK gain at the knob's top */
 #define JF_LOOP_OUT  42                          /* / 64: written to the line */
+#define JF_MASK      (MV_JFBK_LEN - 1u)
+#define JF_MAX_INC   1932735283u                 /* the JT's 0.45 fs as a phase step */
+
+/* ---- the JP's exact loop at 88.2 kHz (A4, 8 Dec 2026): our own integer write-up, bit-for-bit the JT-8000's
+ * JpFeedbackOsc::loopStep (tools/compare/cmp_jfbk.cpp) and, through it, the JE-8086 trace. Q23 words (+-2^23 = +-1),
+ * every shift rounds down, sat24 clips: keep them exactly as written, the rounding IS the behaviour ---- */
+#define JX_MAX_PER   ((int32_t)(MV_JFBK_LEN - 2u) * 512)    /* longest period, 1/512 loop sample */
+/* the exact loop plays a note whose period (in 88.2 kHz samples, 2^33 / inc) fits the line: inc >= 2^33 / (LEN - 2) */
+#define JX_MIN_INC   ((uint32_t)((((uint64_t)1 << 33) + (MV_JFBK_LEN - 3u)) / (MV_JFBK_LEN - 2u)))
+/* 2:1 half-band decimator, 88.2 -> 44.1 kHz, Q15 (our design: flat to 18 kHz, 53 dB down from 26.1 kHz). Taps at
+ * odd distances 1, 3 .. 15 from the centre; the even ones are zero */
+#define JX_HB_C      16418
+static const int32_t JX_HB[8] = {10373, -3255, 1727, -1019, 607, -346, 181, -93};
+/* output level, Q12: FEEDBACK 0 sits where the 44.1 kHz loop (and the JT) put it. With the half-band's Q15 gain and the
+ * loop's Q23 words: out Q15 = acc x 3.5785 >> 35 */
+#define JX_OUT_Q12   14658
+
+static inline int32_t jx_sat24(int32_t v) { return v > 0x7fffff ? 0x7fffff : (v < -0x800000 ? -0x800000 : v); }
+static inline int32_t jx_wrap24(int32_t v) { return (int32_t)((uint32_t)v << 8) >> 8; }
+/* the JP's delay-RAM word: 14-bit mantissa, 2-bit exponent (the smallest exponent that fits); decoding rounds down */
+static inline int16_t jx_pack(int32_t v)
+{
+    int e;
+    for (e = 0; e < 4; e++) {
+        const int32_t m = v >> (4 + 2 * e);
+        if (m >= -8192 && m <= 8191) return (int16_t)(uint16_t)((uint32_t)(m & 0x3fff) | ((uint32_t)e << 14));
+    }
+    return 0;
+}
+static inline int32_t jx_unpack(int16_t c)
+{
+    const uint32_t u = (uint16_t)c;
+    return ((int32_t)(u & 0x1fffu) - (int32_t)(u & 0x2000u)) * (1 << (4 + 2 * (int32_t)(u >> 14)));
+}
+/* a tap vo (1/4096 loop sample) back: the JP's 7-bit linear interpolation (weights 127/128), doubled and clipped */
+static inline int32_t jx_tap(const int16_t *line, uint32_t pos, int32_t vo)
+{
+    const int32_t d = vo >> 12, f7 = (vo >> 5) & 0x7f;
+    const int32_t a = jx_unpack(line[(pos + (uint32_t)d) & JF_MASK]);
+    const int32_t b = jx_unpack(line[(pos + (uint32_t)d + 1u) & JF_MASK]);
+    return jx_sat24(2 * ((a * (127 - f7)) >> 7) + 2 * ((b * f7) >> 7));
+}
+
+/* one loop sample (88.2 kHz); returns the JP's output word 23/64 w, Q23 */
+static int32_t jx_step(mv_jfbk_t *f)
+{
+    int16_t *const line = f->line;
+    const uint32_t pos = f->xpos;
+    const int32_t per = f->xper, h = f->xh, g = f->xg;
+    /* tap delays: d1 = P, d2 = P (0.5 + h), from the period glide (the JP's own arithmetic, low byte included) */
+    const int32_t vo1 = 8 * per;
+    const int32_t coef0 = jx_sat24(((h * 64) >> 7) + 0x200000);
+    const int32_t vo2 = ((per * (coef0 >> 16)) >> 3) + (((per >> 7) * ((coef0 >> 9) & 0x7f)) >> 3);
+    const int32_t b1 = jx_tap(line, pos, vo1), b2 = jx_tap(line, pos, vo2);
+    /* FEEDBACK gain 51/64 g: the 8-bit coefficient and its 7-bit refinement */
+    const int32_t coef2 = jx_sat24((g * 51) >> 6);
+    const int32_t s = jx_sat24(((f->xx * JF_SAW_IN) >> 7) + ((b1 * JF_TAP1_IN) >> 7)
+                               + ((b2 * (coef2 >> 16)) >> 7) + (((b2 >> 7) * ((coef2 >> 9) & 0x7f)) >> 7));
+    /* 0.998 s + the servo, which then integrates -u/256 */
+    const int32_t u = jx_sat24(((s * 127) >> 7) + (((s >> 7) * 96) >> 7) + f->xI);
+    const int32_t w = jx_sat24((u * JF_LOOP_OUT) >> 6);
+    f->xI = jx_sat24(((u * -1) >> 7) + (((u >> 7) * 64) >> 7) + f->xI);
+    line[pos & JF_MASK] = jx_pack(w);
+    /* the glides, inside the loop, rounding down: from below they stop just short of the target, on purpose */
+    f->xper = jx_sat24((jx_sat24(f->xperT - per) >> 7) + per);
+    f->xh   = jx_sat24((((jx_sat24(f->xhT - h) >> 7) * 8) >> 7) + h);
+    f->xg   = jx_sat24((((jx_sat24(f->xgT - g) >> 7) * 8) >> 7) + g);
+    f->xx   = jx_wrap24(f->xx + f->xinc);
+    f->xpos = pos - 1u;
+    return jx_sat24((w * 23) >> 6);
+}
+
+static void jx_render(mv_jfbk_t *f, int32_t *out, uint32_t n)
+{
+    uint32_t i, hn = f->hn;
+    int32_t *const hb = f->hist;
+    for (i = 0; i < n; i++) {
+        int64_t acc;
+        int k;
+        hb[hn++ & 31u] = jx_step(f);
+        hb[hn++ & 31u] = jx_step(f);
+        /* the half-band's centre is 15 loop samples back from the newest */
+        acc = (int64_t)JX_HB_C * hb[(hn - 16u) & 31u];
+        for (k = 0; k < 8; k++)
+            acc += (int64_t)JX_HB[k] * (hb[(hn - 16u - (uint32_t)(2 * k + 1)) & 31u] + hb[(hn - 16u + (uint32_t)(2 * k + 1)) & 31u]);
+        out[i] = (int32_t)((acc * JX_OUT_Q12) >> 35);
+    }
+    f->hn = hn;
+}
+
+/* ---- the 44.1 kHz loop (A2): plays the notes too low for the exact loop's line (the hybrid, Kris 8 Dec 2026) ---- */
 #define JF_OUT_Q15   42852                       /* JT kOutGain (1 / 1.4) / 0.5462 */
 #define JF_ONE       (1 << 20)                   /* full scale of the loop's signals, Q20 */
-#define JF_MASK      (MV_JFBK_LEN - 1u)
 #define JF_MAX_P     ((MV_JFBK_LEN - 2u) << 12)  /* longest tap, Q12 (the interpolation reads one further) */
-#define JF_MAX_INC   1932735283u                 /* the JT's 0.45 fs as a phase step */
 
 /* d samples back (Q12, >= 1; the newest sample is wr - 1), Q20. The JP's interpolation: a 7-bit fraction, the
  * weights summing to 127 / 128 */
@@ -348,49 +492,7 @@ static inline int32_t jf_tap(const int16_t *line, uint32_t wr, uint32_t d)
     return (line[(wr - k) & JF_MASK] * (127 - fr) + line[(wr - k - 1u) & JF_MASK] * fr) >> 2;   /* Q22 -> Q20 */
 }
 
-void mv_jfbk_init(mv_jfbk_t *f, int16_t *line)
-{
-    uint32_t i;
-    f->line = line;
-    for (i = 0; i < MV_JFBK_LEN; i++) line[i] = 0;
-    f->wr = 0; f->ph = 0; f->inc = 0; f->key_inc = 0; f->period = JF_MAX_P;
-    f->h = f->g = f->ht = f->gt = 0; f->servo = 0;
-    f->snap = 1; f->clear = 0;
-}
-
-void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0)
-{
-    /* every fresh note passes here, whatever its wave: the line is cleared by mv_jfbk_set, so only a voice that
-     * plays FEEDBACK pays for it */
-    f->ph = ph0;
-    f->clear = 1;
-}
-
-void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedback)
-{
-    uint32_t c, i;
-    if (harmonics > 127u) harmonics = 127u;
-    if (feedback > 127u) feedback = 127u;
-    if (inc > JF_MAX_INC) inc = JF_MAX_INC;
-    f->inc = inc;
-    if (inc != f->key_inc) {                    /* P = 2^32 / inc samples (the divide only when the pitch moves) */
-        f->key_inc = inc;
-        f->period = inc > 0xFFFFFFFFu / (MV_JFBK_LEN - 2u)
-                        ? mv_udiv64_32((uint64_t)1 << 44, inc) : JF_MAX_P;   /* (lowest notes: held at the line) */
-        if (f->period > JF_MAX_P) f->period = JF_MAX_P;
-    }
-    /* H / 254, Q30; g = 51/64 (1 - (1 - FB/127)^2): (127^2 - (127 - FB)^2) / 127^2, x 51 x 2^12 then x 2^12 = Q30 */
-    c = 127u - feedback;
-    f->ht = (int32_t)(harmonics * (uint32_t)((1u << 30) / 254u));
-    f->gt = (int32_t)(((16129u - c * c) * JF_FB_SCALE * 4096u / 16129u) << 12);
-    if (f->snap) { f->h = f->ht; f->g = f->gt; f->snap = 0; }
-    if (f->clear) {
-        for (i = 0; i < MV_JFBK_LEN; i++) f->line[i] = 0;
-        f->wr = 0; f->servo = 0; f->clear = 0;
-    }
-}
-
-void mv_jfbk_render(mv_jfbk_t *f, int32_t *out, uint32_t n)
+static void jf_render(mv_jfbk_t *f, int32_t *out, uint32_t n)
 {
     int16_t *const line = f->line;
     uint32_t wr = f->wr, ph = f->ph, i;
@@ -417,4 +519,84 @@ void mv_jfbk_render(mv_jfbk_t *f, int32_t *out, uint32_t n)
         ph += inc;
     }
     f->wr = wr; f->ph = ph; f->h = h; f->g = g; f->servo = servo;
+}
+
+/* ---- the oscillator ---- */
+static void jf_clear_line(mv_jfbk_t *f)
+{
+    uint32_t i;
+    for (i = 0; i < MV_JFBK_LEN; i++) f->line[i] = 0;
+}
+
+void mv_jfbk_init(mv_jfbk_t *f, int16_t *line)
+{
+    uint32_t i;
+    f->line = line;
+    jf_clear_line(f);
+    f->mode = 0; f->keyed = 1;
+    f->wr = 0; f->ph = 0; f->inc = 0; f->key_inc = 0; f->period = JF_MAX_P;
+    f->h = f->g = f->ht = f->gt = 0; f->servo = 0;
+    f->snap = 1; f->clear = 0;
+    /* the exact loop starts as a JP voice at power-on: period glide at its idle -127, the others at 0 */
+    f->xper = -127; f->xh = f->xg = 0; f->xx = 0; f->xI = 0; f->xpos = 0;
+    f->xperT = f->xhT = f->xgT = 0; f->xinc = 0;
+    for (i = 0; i < 32u; i++) f->hist[i] = 0;
+    f->hn = 0;
+}
+
+void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0)
+{
+    /* every fresh note passes here, whatever its wave. The loop for it is chosen at the next mv_jfbk_set, from its
+     * pitch. The 44.1 kHz loop starts each note clean from ph0; the exact loop free-runs, as the JP (a new note only
+     * changes its targets) */
+    f->ph = ph0;
+    f->clear = 1;
+    f->keyed = 1;
+}
+
+void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedback)
+{
+    uint32_t c;
+    if (harmonics > 127u) harmonics = 127u;
+    if (feedback > 127u) feedback = 127u;
+    if (inc > JF_MAX_INC) inc = JF_MAX_INC;
+    if (inc == 0u) inc = 1u;
+    if (f->keyed) {                              /* a new note: the exact loop if its period fits the line */
+        const uint8_t mode = inc >= JX_MIN_INC ? 1u : 0u;
+        if (mode != f->mode) { jf_clear_line(f); f->xI = 0; f->servo = 0; f->wr = 0; f->mode = mode; }
+        f->keyed = 0;
+    }
+    c = 127u - feedback;
+    if (f->mode) {
+        /* the JP's targets: period 88200 / f0 x 512 = 2^42 / inc, H 14-bit H/254, FB 14-bit 1 - (1 - FB/127)^2 */
+        uint32_t p = mv_udiv64_32((uint64_t)1 << 42, inc);
+        if (p > (uint32_t)JX_MAX_PER) p = (uint32_t)JX_MAX_PER;
+        f->xperT = (int32_t)p;
+        f->xhT = (int32_t)((harmonics * 16384u / 254u) << 9);
+        f->xgT = (16383 - (int32_t)(c * c * 16384u / 16129u)) * 512;
+        f->xinc = (int32_t)(inc >> 9);           /* the saw's step per loop sample, Q24 per period */
+        f->clear = 0;
+        return;
+    }
+    f->inc = inc;
+    if (inc != f->key_inc) {                    /* P = 2^32 / inc samples (the divide only when the pitch moves) */
+        f->key_inc = inc;
+        f->period = inc > 0xFFFFFFFFu / (MV_JFBK_LEN - 2u)
+                        ? mv_udiv64_32((uint64_t)1 << 44, inc) : JF_MAX_P;   /* (lowest notes: held at the line) */
+        if (f->period > JF_MAX_P) f->period = JF_MAX_P;
+    }
+    /* H / 254, Q30; g = 51/64 (1 - (1 - FB/127)^2): (127^2 - (127 - FB)^2) / 127^2, x 51 x 2^12 then x 2^12 = Q30 */
+    f->ht = (int32_t)(harmonics * (uint32_t)((1u << 30) / 254u));
+    f->gt = (int32_t)(((16129u - c * c) * JF_FB_SCALE * 4096u / 16129u) << 12);
+    if (f->snap) { f->h = f->ht; f->g = f->gt; f->snap = 0; }
+    if (f->clear) {
+        jf_clear_line(f);
+        f->wr = 0; f->servo = 0; f->clear = 0;
+    }
+}
+
+void mv_jfbk_render(mv_jfbk_t *f, int32_t *out, uint32_t n)
+{
+    if (f->mode) jx_render(f, out, n);
+    else jf_render(f, out, n);
 }

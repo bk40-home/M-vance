@@ -212,8 +212,8 @@ static const char *const MV_N_OSC2_EXT[] = {"OFF", "ON"};
 static const char *const MV_N_VMOD_SEND[] = {"OFF", "ON"};
 static const char *const MV_N_UNISON[] = {"OFF", "ON"};
 static const char *const MV_N_PATCH_GAIN[] = {"+-0 DB", "+6 DB", "+12 DB"};
-static const char *const MV_N_OSC1_TABLE[] = {"BLEND", "SQUARES"};
-static const char *const MV_N_OSC2_TABLE[] = {"BLEND", "SQUARES"};
+static const char *const MV_N_OSC1_TABLE[] = {"303SAW", "JP800SQ", "SH101SA", "SH101SQ", "ULTRASA", "SAWCOLL", "KICKIT", "SYLENTH"};
+static const char *const MV_N_OSC2_TABLE[] = {"303SAW", "JP800SQ", "SH101SA", "SH101SQ", "ULTRASA", "SAWCOLL", "KICKIT", "SYLENTH"};
 
 static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {16, 1, 0, 3, 0, 0, MV_D_ENUM, MV_SEC_LFO1, MV_ST_HAVE, 255, "WAVE", MV_N_LFO1_WAVE},
@@ -365,8 +365,8 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {243, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_ADAPT, 255, "UNISON", MV_N_UNISON},
     {244, 1, 0, 50, 10, 0, MV_D_NUM, MV_SEC_VOICE, MV_ST_ADAPT, 255, "UNIDET", 0},
     {245, 1, 0, 2, 0, 0, MV_D_ENUM, MV_SEC_AMP, MV_ST_NEW, 255, "GAIN", MV_N_PATCH_GAIN},
-    {246, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_NEW, 255, "TABLE", MV_N_OSC1_TABLE},
-    {247, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_NEW, 255, "TABLE", MV_N_OSC2_TABLE},
+    {246, 1, 0, 7, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_NEW, 255, "TABLE", MV_N_OSC1_TABLE},
+    {247, 1, 0, 7, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_NEW, 255, "TABLE", MV_N_OSC2_TABLE},
     {240, 1, 0, 127, 127, 0, MV_D_INV, MV_SEC_FILT, MV_ST_NEW, 255, "OCT CTL", 0},
 };
 

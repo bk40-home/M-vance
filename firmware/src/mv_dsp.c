@@ -37,8 +37,12 @@ uint32_t mv_core1_wait_ticks(void) { return 0u; }
 #endif
 #endif
 #ifndef MV_PAR_SUBMIT
+#ifndef MV_HOST_CORE1
+#define MV_HOST_CORE1 0                         /* 1: report a second core (tests/run_docs.sh: the FM-1's 12-voice panel
+                                                   on the host; every voice still renders on the one thread) */
+#endif
 int mv_core1_online(void);
-int mv_core1_online(void) { return 0; }
+int mv_core1_online(void) { return MV_HOST_CORE1; }
 uint32_t mv_core1_job_ticks(void)  { return 0u; }
 uint32_t mv_core1_wait_ticks(void) { return 0u; }
 #endif

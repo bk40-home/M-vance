@@ -7,6 +7,7 @@
 # Fails when a page's knob has no line in the cheat sheet (so a new page cannot ship undocumented).
 set -e
 cd "$(dirname "$0")/.."
+export MV_CFLAGS="-DMV_NV=12u -DMV_HOST_CORE1=1"   # the FM-1 firmware's 12 voices on two cores (tools/build.py), not the host's 8
 APP_VER=${APP_VER:-dev} sh tests/run_host.sh tests/scripts/web.txt > /dev/null
 MV_DUMP_PAGES=build/pages.json build/host/mvance build/host/mvance
 python3 tools/gen_cheatsheet.py build/pages.json docs/cheatsheet.html "${APP_VER:-dev}"
@@ -18,5 +19,7 @@ sh tests/run_host.sh tests/scripts/debug.txt > /dev/null   # the DEBUG page (GLO
 cp build/host/mvance-1700.png docs/img/debug.png
 cp build/host/mvance-1290.png docs/img/midi.png
 cp build/host/mvance-1260.png docs/img/themes.png   # GLOBAL 2/2: THEME, COLOUR (the screen kit)
+sh tests/run_host.sh tests/scripts/wt_view.txt > /dev/null   # OSC 1 on WT: the whole table, the wave lit (Kris 8 Dec)
+cp build/host/mvance-4800.png docs/img/wavetable.png
 sh flash/build.sh                                  # the firmware page (docs/flash: fm1-kit's flash.js, fm1ota.js)
-echo "run_docs: docs/cheatsheet.html, docs/img/ (11 screens), docs/flash/"
+echo "run_docs: docs/cheatsheet.html, docs/img/ (12 screens), docs/flash/"

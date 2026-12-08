@@ -46,6 +46,14 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15);
 void mv_osc_render(mv_osc_t *o, uint32_t wave, int32_t *out, uint32_t n);
 /* the screens' picture of a WT bank (mv_kui.c): its wave at SCAN ctrl1 (0..127), phase ph16 (0..65535), Q14 (+-16384) */
 int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16);
+/* the OSC pages' whole-TABLE stack (mv_kui.c, Kris 8 Dec): mv_wt_n, the waves in bank (0 without tables); mv_wt_frame,
+ * wave j of it (held to the last) at phase ph16, Q14, unblended; mv_wt_pos, where an oscillator playing bank reads it
+ * now (SCAN with LFO1 -> SCAN), in waves Q8, or MV_WT_NOPOS when it is not reading that bank. All follow the
+ * AUDITION bank as mv_wt_draw does. Main loop; mv_wt_pos only reads what the ISR left in the oscillator */
+#define MV_WT_NOPOS 0xFFFFFFFFu
+uint32_t mv_wt_n(uint32_t bank);
+int32_t mv_wt_frame(uint32_t bank, uint32_t j, uint32_t ph16);
+uint32_t mv_wt_pos(const mv_osc_t *o, uint32_t bank);
 /* the AUDITION bank (mv_build.h MV_WT_AUD; Kris 7 Dec, wavetables A2): waves in RAM, laid out as mv_wt.h's (each wave
  * *spf int16 samples, its 7 levels at MV_WT_OFF), at most *max waves. mv_wt_aud_buf: where to write them (spf, max
  * may be NULL). mv_wt_aud_set(n): n = 2..max waves now in it, played by every WT oscillator whatever its TABLE (and
@@ -85,32 +93,51 @@ void mv_ssaw_set(mv_ssaw_t *s, uint32_t inc, uint32_t detune, uint32_t mix);
 void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n);   /* writes n frames, Q15 (up to +-3 x) */
 
 /* ---- Feedback oscillator (OSC1 wave 3, "JFBK"): the JP-8000's own feedback delay loop, as the JT-8000's
- * JpFeedbackOsc (route A, 2026-12-07; project doc osc-shapes/jfbk-A1-algorithm-2026-12-07.md), in fixed point and
- * compared with it (tools/compare/cmp_jfbk.cpp). Our own description of the algorithm; no ROM data.
+ * JpFeedbackOsc (project docs osc-shapes/jfbk-A1-algorithm-2026-12-07.md, jfbk-A4-exact-2026-12-08.md). Our own
+ * description of the algorithm; no ROM data.
  *
- *   x  = saw in [-1, 1);  P = one period in samples (fs / f0)
+ *   x  = saw in [-1, 1);  P = one period
  *   t1 = line[P];  t2 = line[P (0.5 + H / 254)]        (linear, 7-bit fraction, the JP's weights: sum 127/128)
  *   s  = sat(70/128 x + 40/128 sat(2 t1) + g sat(2 t2)),  g = 51/64 (1 - (1 - FB / 127)^2)
- *   u  = sat((1 - 1/512) s + I);  I -= kI u            (the in-loop DC servo: this IS the JP's high-pass)
- *   w  = 42/64 u -> the line;  out = w x 1.3077        (FEEDBACK 0 keeps the level the old JFBK had)
+ *   u  = sat((1 - 1/512) s + I);  I -= u / 256         (the in-loop DC servo: this IS the JP's high-pass)
+ *   w  = 42/64 u -> the line
  *
- * HARMONICS = CTRL1, FEEDBACK = CTRL2. H / 254 and g glide to the knobs per frame (one pole, 23 ms): no zipper.
- * Signals Q20, coefficients Q30, the line int16 Q15, the servo Q27. P is set once a block (mv_jfbk_set).
+ * HYBRID (Kris 8 Dec 2026). Whether a held note settles or keeps phasing depends on the exact arithmetic, so a note
+ * whose period fits the line runs the EXACT loop: the JP's own 24-bit integer arithmetic (every shift rounding down,
+ * the period / HARMONICS / FEEDBACK glides inside the loop), at the JP's 88.2 kHz, two loop samples per frame and a
+ * half-band down to 44.1 kHz. It is bit-for-bit the JT-8000's loop (tools/compare/cmp_jfbk.cpp). It free-runs across
+ * notes, as the JP. Lower notes (period > LEN - 2 loop samples: 86 Hz at LEN 1024) run the 44.1 kHz loop below, which
+ * keeps the bass range in the same RAM; it starts each note clean. The loop is chosen per note, at the first set after
+ * a key (a mode change clears the line: the two loops store it differently).
+ *
+ * HARMONICS = CTRL1, FEEDBACK = CTRL2, both glided (no zipper). Output Q15; FEEDBACK 0 keeps the old JFBK's level.
  * Storage: the caller's, MV_JFBK_LEN int16 per oscillator (mv_build.h), given to mv_jfbk_init.
- * Cost per frame: 2 interpolated reads, 1 write, 2 glide steps, the servo; no tables, no divides. */
+ * Cost per frame, exact loop: 2 loop steps (each 2 interpolated reads, 1 write, ~14 multiply-adds, 5 clips, 3 glide
+ * steps) + a 9-multiply half-band; the 44.1 kHz loop: one step. No divides per frame. */
 typedef struct {
-    int16_t *line;                              /* MV_JFBK_LEN samples, Q15 (the caller's) */
+    int16_t *line;                              /* MV_JFBK_LEN words (the caller's): codes (exact) or Q15 (44.1 kHz) */
+    uint8_t mode;                               /* 1: the exact 88.2 kHz loop, 0: the 44.1 kHz loop */
+    uint8_t keyed;                              /* 1: a new note: choose the loop at the next set */
+    uint8_t snap;                               /* 44.1 kHz loop: 1 = the first set takes the knobs at once */
+    uint8_t clear;                              /* 44.1 kHz loop: 1 = a new note: line and servo cleared at the next set */
+    /* the exact loop (Q23 words; the JP's) */
+    int32_t xper, xh, xg;                       /* glides: period (1/512 loop sample), HARMONICS, FEEDBACK */
+    int32_t xperT, xhT, xgT;                    /* their targets */
+    int32_t xx, xinc;                           /* the saw (24-bit wrap) and its step per loop sample */
+    int32_t xI;                                 /* the servo */
+    uint32_t xpos;                              /* line position (counts down, as the JP) */
+    int32_t hist[32];                           /* loop output for the half-band */
+    uint32_t hn;                                /* loop samples made (wraps) */
+    /* the 44.1 kHz loop */
     uint32_t wr;                                /* next write index */
     uint32_t ph, inc;                           /* saw phase and step per frame, Q32 */
     uint32_t period, key_inc;                   /* P in samples, Q12, and the step it was made for */
     int32_t h, g;                               /* tap 2's position - 1/2, and its gain: glided, Q30 */
     int32_t ht, gt;                             /* where they glide to, Q30 */
     int32_t servo;                              /* I, Q27 */
-    uint8_t snap;                               /* 1: the first set takes the knobs at once (no glide up from 0) */
-    uint8_t clear;                              /* 1: a new note: the line and servo are cleared at the next set */
 } mv_jfbk_t;
 
 void mv_jfbk_init(mv_jfbk_t *f, int16_t *line);
-void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0);  /* key down from silence: saw at ph0, loop memory cleared (the glides run on) */
+void mv_jfbk_key(mv_jfbk_t *f, uint32_t ph0);  /* a new note (the loop is chosen at the next set) */
 void mv_jfbk_set(mv_jfbk_t *f, uint32_t inc, uint32_t harmonics, uint32_t feedback);   /* per block, before render */
 void mv_jfbk_render(mv_jfbk_t *f, int32_t *out, uint32_t n);   /* writes n frames, Q15 */

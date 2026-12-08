@@ -29,6 +29,8 @@ below says who made what.
 | --- | --- | --- |
 | Terminus font 8x16 (ter-u16n), rendered into `firmware/gen/felucca_font.h` | SIL OFL 1.1 | `assets/fonts/Terminus-LICENSE.txt` |
 | DejaVu Sans Condensed Bold, `assets/fonts/dejavu/`, rendered by `tools/gen_kit_ui.py` into `firmware/gen/mv_kit_gen.h` for the screen kit (`MV_UI_KIT=1`; not in the default build) | Bitstream Vera licence (DejaVu changes public domain) | `assets/fonts/dejavu/LICENSE` |
+| The factory wavetable banks in `firmware/gen/mv_wt.h` and the simulator (TABLE 303SAW, JP800SQ, SH101SA, SH101SQ, ULTRASA, SAWCOLL, KICKIT, SYLENTH): waves from ESW's wavetable packs (Analog, Basics, Chill, Digital), band-limited by `tools/gen_wt.py` | ESW's licence, which allows their redistribution in this firmware | ESW |
+| The two test wavetable banks BLEND and SQUARES of the default list `tools/wt/wt.txt` (built when there is no local factory list): waves of the Adventure Kid Waveforms packs AKWF_BwBlended and AKWF_BwSqu, by Kristoffer Ekstrand, through the JT-8000's generated AKWF headers | CC0 1.0 (public domain dedication) | <https://www.adventurekid.se/akrt/waveforms/adventure-kid-waveforms/> |
 | JieLi AC79 SDK: `uboot.boot`, `cfg_tool.bin`, `eq_cfg_hw.bin` are read from your SDK checkout at build time and placed in the package; no SDK files are in this tree | Apache-2.0 | <https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK> |
 
 ## The logo

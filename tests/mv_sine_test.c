@@ -58,16 +58,17 @@ int main(void)
 #if MV_WT
     {   /* the wavetables: each bank from 55 Hz to 7 kHz at SCAN 0 / 63 / 127 stays in range; the level read keeps its top
          * harmonic under fs/2 (but the last, 2 harmonics, from 11 kHz: tools/gen_wt.py checks the levels' own spectra);
-         * SCAN changes the wave */
+         * SCAN changes the wave (where the bank's first and last waves differ at that level: two captured cycles of one
+         * analog wave can be the same within 1 % at the top levels; Kris 8 Dec, the ESW factory list) */
         static const double WF[5] = {55, 440, 1760, 7040, 10000};
         static int32_t z[LEN];
         uint32_t bank, fi, sc;
         for (bank = 0; bank < MV_WT_BANKS; bank++)
             for (fi = 0; fi < 5u; fi++) {
-                double rms0 = 0, diff = 0;
+                double rms0 = 0, diff = 0, t0 = 0, td = 0;
+                uint32_t lv = 0;
                 for (sc = 0; sc <= 127u; sc = sc == 0u ? 63u : sc == 63u ? 127u : 128u) {
                     mv_osc_t o = {0};
-                    uint32_t lv;
                     o.inc = (uint32_t)(WF[fi] / FS * 4294967296.0 + 0.5);
                     o.wtb = (uint8_t)bank;
                     mv_osc_shape(&o, MV_W_WT, sc, 0);
@@ -84,7 +85,13 @@ int main(void)
                     if (sc == 127u || fi == 0u) printf("WT %u %5.0f Hz SCAN %3u: level %u (top harmonic %3u)\n",
                                                        (unsigned)bank + 1u, WF[fi], (unsigned)sc, (unsigned)lv, MV_WT_HARM[lv]);
                 }
-                CHECK(diff / rms0 > 0.01, "WT %u %.0f Hz: SCAN 0 and 127 the same", (unsigned)bank + 1u, WF[fi]);
+                if (lv < MV_WT_LEVELS) {            /* the tables themselves at SCAN 127's level: first vs last wave */
+                    const int16_t *a = MV_WT_TAB + (uint32_t)MV_WT_FIRST[bank] * MV_WT_SPF + MV_WT_OFF[lv];
+                    const int16_t *b = a + (MV_WT_N[bank] - 1u) * MV_WT_SPF;
+                    for (i = 0; i < (1u << MV_WT_LOG2[lv]); i++) { t0 += (double)a[i] * a[i]; td += (double)(b[i] - a[i]) * (b[i] - a[i]); }
+                }
+                if (t0 > 0 && td / t0 > 0.02)       /* (they differ: so must what plays) */
+                    CHECK(diff / rms0 > 0.01, "WT %u %.0f Hz: SCAN 0 and 127 the same", (unsigned)bank + 1u, WF[fi]);
             }
     }
 #endif
