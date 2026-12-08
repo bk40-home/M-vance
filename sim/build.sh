@@ -29,6 +29,7 @@ mkdir -p "$OUT/bank"                                   # the SysEx code the edit
 cp sim/bank/bank-model.js sim/bank/fm1-midi.js sim/bank/link.js sim/bank/editor.js sim/bank/editor.html "$OUT/bank/"
 sed -i "s/__BUILD__/$BUILD/g" "$OUT/bank/editor.html" "$OUT/bank/editor.js"   # (the editor too: Part B)
 emcc -O2 -DDINGHY_WEBSIM -DAPP_VER='"sim"' \
+    -DMV_NV=12u -DMV_HOST_CORE1=1 \
     -Ifirmware/hal -Ifirmware/src -Ifirmware/gen \
     firmware/src/mvance.c firmware/src/mv_dsp.c \
     -sASYNCIFY -sEXIT_RUNTIME=0 -sALLOW_MEMORY_GROWTH=1 \
@@ -37,4 +38,6 @@ emcc -O2 -DDINGHY_WEBSIM -DAPP_VER='"sim"' \
     -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_wsim_pull,_wsim_fb,_wsim_keys,_wsim_btn,_wsim_enc,_wsim_midi,\
 _wsim_sysex_in,_wsim_wt_buf,_wsim_wt_spf,_wsim_wt_max,_wsim_wt_set,_wsim_npages,_wsim_page_tile,_wsim_page_title,_wsim_page_btn,_wsim_page_sub,_wsim_live_page,_wsim_page_key,_wsim_tile,_wsim_goto \
     -o "$OUT/mvance.js"
+EMPTY=$(find "$OUT" -type f -size 0)                     # an empty file here broke 3.4's audio (Kris 8 Dec): stop
+if [ -n "$EMPTY" ]; then echo "error: empty file(s) in $OUT:" >&2; echo "$EMPTY" >&2; exit 1; fi
 echo "built -> $OUT/ (mvance.js, mvance.wasm, index.html, sim.js, pages.js, audio-worklet.js)"

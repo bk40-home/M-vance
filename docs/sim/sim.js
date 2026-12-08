@@ -87,6 +87,10 @@ function startAudio() {
     node = new AudioWorkletNode(ctx, 'mvance', { outputChannelCount: [2] });
     node.connect(ctx.destination);
     document.getElementById('start').textContent = '▶ Audio on';
+  }).catch((e) => {                               // show the failure on the button; the next click tries again
+    console.error('Start audio failed:', e);
+    document.getElementById('start').textContent = '⚠ Audio failed: ' + (e && e.message ? e.message : e);
+    node = null; const c = ctx; ctx = null; c.close().catch(() => {});
   });
 }
 
