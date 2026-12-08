@@ -37,4 +37,6 @@ emcc -O2 -DDINGHY_WEBSIM -DAPP_VER='"sim"' \
     -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_wsim_pull,_wsim_fb,_wsim_keys,_wsim_btn,_wsim_enc,_wsim_midi,\
 _wsim_sysex_in,_wsim_wt_buf,_wsim_wt_spf,_wsim_wt_max,_wsim_wt_set,_wsim_npages,_wsim_page_tile,_wsim_page_title,_wsim_page_btn,_wsim_page_sub,_wsim_live_page,_wsim_page_key,_wsim_tile,_wsim_goto \
     -o "$OUT/mvance.js"
+EMPTY=$(find "$OUT" -type f -size 0)                     # an empty file here broke 3.4's audio (Kris 8 Dec): stop
+if [ -n "$EMPTY" ]; then echo "error: empty file(s) in $OUT:" >&2; echo "$EMPTY" >&2; exit 1; fi
 echo "built -> $OUT/ (mvance.js, mvance.wasm, index.html, sim.js, pages.js, audio-worklet.js)"
