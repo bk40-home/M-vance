@@ -111,6 +111,8 @@ def bank_patches(path):
             fail(f"{path.name}: a message with a bad checksum at {a.hex()}")
         if a[0] == 0x02 and a[1] <= 1:                  # user patch: 02 bb pp xx, odd pp = bytes 128..
             key, off = f"U{a[1] * 64 + a[2] // 2 + 1}", (a[2] & 1) * 128 + a[3]
+            if off == 128 and len(body) == 6:          # a JP-8080 tail sent to byte 128, not 242 (mv_patch.c
+                off = 242                              # mv_sysex_parse; Kris 9 Dec, T1' a: the user area only)
         elif a[0] == 0x03 and 0x40 <= a[2] <= 0x43:     # performance pp: 40/41 upper, 42/43 lower
             key, off = f"P{a[1] + 1}{'A' if a[2] < 0x42 else 'B'}", (a[2] & 1) * 128 + a[3]
         elif a[0] == 0x03 and a[2] == 0x00:             # its common block: name, KEY MODE 0x10, SPLIT 0x11, BAL 0x13

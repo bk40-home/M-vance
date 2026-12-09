@@ -133,6 +133,12 @@ int mv_sysex_parse(const uint8_t *msg, uint32_t n, mv_patch_t *p, int32_t *patch
     if (off < 0) return MV_SX_NOT_OURS;         /* system, performance, motion: not a patch */
     if (msg[n - 1u] != 0xF7u) return MV_SX_BAD_FRAME;
     len = n - 12u;                              /* F0 41 dev 00 06 12 + 4 address .. data .. sum F7 */
+    /* A JP-8080 patch's last 6 bytes (242..247: VMOD SEND, UNISON, UNISON DETUNE, GAIN, the TABLEs) sent by some
+     * librarians to 02 bb pp+1 00 (byte 128, the CONTROL morph offsets) instead of 02 bb pp+1 72 (byte 242): 1600
+     * messages in Kris's sound sets (Kris 9 Dec, patch-lab/tail-address-fault-proposal-2026-12-09.md, T1' a).
+     * Exactly 6 bytes at 128, and only in the user area: the temporary area (01 00) carries the editor link's
+     * edits (link_report, bank-model.js diffMsg), where 6 changed bytes from 128 are real morph bytes */
+    if (msg[6] == 0x02u && off == 128 && len == MV_PATCH_BYTES - 242u) off = 242;
     if ((uint32_t)off + len > MV_PATCH_BYTES) return MV_SX_BAD_FRAME;
     if (rol_sum(msg + 6, 4u + len) != msg[n - 2u]) return MV_SX_BAD_SUM;
     for (i = 0; i < len; i++) {

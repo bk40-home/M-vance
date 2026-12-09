@@ -74,6 +74,8 @@ function bankOf(msgs) {
     let key, off;
     if (a[0] === 0x02 && a[1] <= 1) {                   // user patch: 02 bb pp xx, odd pp = bytes 128..
       key = "U" + (a[1] * 64 + (a[2] >> 1) + 1); off = (a[2] & 1) * 128 + a[3];
+      if (off === 128 && body.length === 6) off = 242;  // a JP-8080 tail sent to byte 128, not 242 (mv_patch.c
+                                                        // mv_sysex_parse; Kris 9 Dec, T1' a: the user area only)
     } else if (a[0] === 0x03 && a[2] >= 0x40 && a[2] <= 0x43) {   // performance pp: 40/41 upper, 42/43 lower
       key = "P" + (a[1] + 1) + (a[2] < 0x42 ? "A" : "B"); off = (a[2] & 1) * 128 + a[3];
     } else if (a[0] === 0x03 && a[2] === 0x00) {        // its common: name, KEY MODE 0x10, SPLIT 0x11, BALANCE 0x13

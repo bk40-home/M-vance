@@ -20,3 +20,7 @@ docs/flash/firmware/
 
 # Wavetable sources not cleared for publishing (ESW etc.: wavetables/wt-pack-proposal-2026-12-04.md decision 8a)
 /tools/wt/local/
+
+# Patch Lab corpus, renders, database and models: third-party sound sets, never published
+# (patch-lab/patch-lab-proposal-2026-12-09.md decision 8a). The code in tools/lab/ is public.
+/.lab/
