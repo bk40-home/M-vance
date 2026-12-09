@@ -84,8 +84,37 @@ verdicts** and send the JSON file back. Every bank (`banks/*.syx`, and the clean
 `index.csv`) opens in the web library (`docs/library.html`, Open…) for auditioning on the FM-1. `test_wp6.py`
 needs Node.
 
+## Labels (G0)
+
+```
+python tools/lab/tags.py                      # name and rule tags into lab.db
+python tools/lab/label.py                     # .lab/label/label.html: 200 sounds for Kris to correct
+python tools/lab/label.py --score g0-labels.json     # each source against Kris: .lab/reports/labels.md
+python tools/lab/test_g0.py                   # names, rules, CLAP plumbing (stub), page, scoring
+```
+
+CLAP runs in WSL, where its model can be downloaded and loaded, from a virtual environment (Ubuntu 24.04 refuses
+pip installs into the system Python). The setup is at the top of `embed.py`.
+
+```
+~/venvs/patchlab/bin/python tools/lab/embed.py           # every sound (about 20-40 min on CPU), then the clap tags
+~/venvs/patchlab/bin/python tools/lab/embed.py --query "dark evolving pad"      # text search
+```
+
 `test_wp2.py`, `describe.py` and `test_wp3.py` build the M-vance host engine. That needs the `third_party/fm1-kit` submodule
 (`git submodule update --init third_party/fm1-kit`) and the generated headers.
+
+## Probes trained on the labels (C1)
+
+Zero-shot CLAP is weak on synth words, so a small classifier per tag is trained on Kris's labels, using CLAP's audio
+embedding, the WP3 descriptors and the masked bytes. Scored by nested cross-validation; adopted only where it adds recall
+over the rules. Needs numpy and scipy only (no torch): runs in any Python, after `embed.py`.
+
+```
+python tools/lab/probe.py                     # report: .lab/reports/probe.md, adopted tags in probe-tags.json
+python tools/lab/probe.py --write             # ... and .lab/models/probe.npz, tag rows with source "probe"
+python tools/lab/test_probe.py                # synthetic checks
+```
 
 ## Files
 
@@ -106,4 +135,10 @@ needs Node.
 | `test_wp3.py` | WP3 acceptance |
 | `test_wp5.py` | WP5 acceptance |
 | `test_wp6.py` | WP6 acceptance |
+| `tags.py` | G0: tags from names and rules |
+| `embed.py` | G0: CLAP embeddings, zero-shot tags, text search (WSL) |
+| `label.py` | G0: the labelling page; scores each tag source against Kris's labels |
+| `test_g0.py` | G0 acceptance (CLAP plumbing with a stub encoder) |
+| `probe.py` | C1: per-tag classifiers and a category classifier trained on the labels |
+| `test_probe.py` | C1 checks on synthetic data |
 | `test_tail.py` | The tail-address fix in the firmware, `make_bank.py` and the web library (needs `build/mid2bank`, Node) |
