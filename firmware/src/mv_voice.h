@@ -111,6 +111,7 @@ typedef struct {
     mv_osc_t o1, o2;
     mv_ssaw_t ss;                               /* OSC1 SUPER SAW */
     mv_jfbk_t fb;                               /* OSC1 FEEDBACK OSC */
+    mv_hsaw_t hs;                               /* OSC1 HYPERSAW (Kris 11 Dec) */
     mv_flt_t nf[2];                             /* NOISE: its own resonant low pass, OSC1 / OSC2 */
     uint32_t nrng;                              /* NOISE: xorshift32 */
     uint8_t nkey[2][2];                         /* the CTRL1 / CTRL2 bytes each noise filter was set for */
@@ -133,6 +134,9 @@ typedef struct {
 /* a part's own state (the ISR's): what was per engine before the performance */
 typedef struct {
     mv_lfo_t lfo1, lfo2;
+    mv_lfo_t pwm;                               /* AJ SAW's PWM LFO (Kris 11 Dec): the Alpha Juno's own, apart from LFO1;
+                                                   a triangle at OSC1 CTRL2 (PWM RATE), free-running, one a part */
+    int32_t pwm_u;                              /* its value this block, Q15 +-32768 */
     uint8_t stack[16], nstack;                  /* MONO: the held keys, newest last */
     uint8_t mode;                               /* play mode its voices are in (POLY / MONO / UNISON) */
     uint8_t v0, nvp;                            /* its voices: v[v0] .. v[v0 + nvp - 1] (nvp 0: it does not play) */

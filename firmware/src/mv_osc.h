@@ -9,6 +9,8 @@
  *   TRIANGLE (JvTRI)  the JT's measured SHAPE morph table, reduced to 60 KB (firmware/gen/mv_jvtri.h): mip level
  *                 by pitch, linear in the cycle, linear between the two SHAPE frames around k (the JT's
  *                 renderTable), on the JT's 33-frame axis
+ *   AJSAW         the Alpha Juno PWM saw (JT-80x0's own, Kris 10 Dec): a saw switched to 0 while a pulse at twice the
+ *                 pitch is low (low first in each half cycle, for PW of it), four band-limited jumps a cycle
  * Band limiting is polyBLEP (one 32-bit division per edge, only within a frame of it), as on the JT.
  *
  * Phase is Q32 (one cycle = 2^32, wraps by itself); output Q15. A wave's shape is set once a block
@@ -22,8 +24,8 @@ typedef struct {
     uint32_t ph;                                /* phase, Q32 */
     uint32_t inc;                               /* phase step per frame, Q32 (mv_pitch_inc) */
     /* per-block shape state, set by mv_osc_shape for the wave in use */
-    uint32_t pw;                                /* SQR: width as a phase, Q32 */
-    int32_t dc;                                 /* SQR: the width's DC (Q15), subtracted */
+    uint32_t pw;                                /* SQR: width as a phase, Q32. AJSAW: the gate's PW (d), Q32 */
+    int32_t dc;                                 /* SQR, AJSAW: the width's DC (Q15), subtracted */
     int32_t saw_c;                              /* JvSAW: beta * 4pi^2/3 * G, Q16 */
     int32_t tri_g;                              /* Tri-mod: gain g, Q16 */
     uint32_t tri_p[4];                          /* Tri-mod: the four wrap phases, Q32 */
@@ -32,13 +34,42 @@ typedef struct {
     uint32_t tlog2;                             /* JvTRI: log2 of the level's length */
     uint8_t wtb;                                /* WT: the bank (the patch's TABLE, 0 = the first), set by the voice
                                                    before mv_osc_shape */
+    uint8_t wm, wa;                             /* WT: WARP (MV_WARP_*) and AMOUNT (0..127), set by the voice before
+                                                   mv_osc_shape (Kris 11 Dec, warp stage 2) */
+    uint8_t wme;                                /* the warp in use: wm, or 0 (OFF) when AMOUNT is 0 */
+    uint32_t wk, wk2, wq;                       /* its constants (mv_osc_shape): SYNC ratio / PWM / ASYM slopes, Q16;
+                                                   PWM's end, ASYM's break, Q32 */
+    int32_t wb, wd;                             /* BEND's bend, Q15 (+-); the window's depth / MIRROR's mix, Q15 */
 } mv_osc_t;
 
-enum { MV_W_SQR, MV_W_SAW, MV_W_TRIMOD, MV_W_JVTRI, MV_W_SINE, MV_W_WT };   /* the waves mv_osc_render draws. JT-80x0's
-                                                   own (Kris 2 Dec): SINE (the JT's Wave::Sine: no shape, CTRL1 /
-                                                   CTRL2 unused); WT, a wavetable bank (mv_osc_t.wtb, firmware/gen/
-                                                   mv_wt.h): CTRL1 SCANs its waves, crossfading neighbours, read as
-                                                   JvTRI is (level by pitch, linear in the cycle and between waves) */
+/* WT's WARP (Kris 11 Dec 2026, claude/jt80x0-wt-warp-phase-proposal-2026-12-09.md, stage 2): where the table is read,
+ * p (0..1) -> q, a = AMOUNT / 127. Our own design: the names say what each does (Serum's / Shrub's list), no code of
+ * theirs. AMOUNT 0 is the plain wave in every mode (the reader as OFF). The mip level steps down by the warp's
+ * steepest squeeze, so its harmonics stay under fs / 2 (the hard edges of SYNC and PWM alias, as in any synth).
+ *   SYNC          q = frac(p (1 + 15 a)): self-sync, up to 16x
+ *   SYNC WIN      SYNC, x a sin^2 window over the cycle (depth: full from AMOUNT 16): the reset softened
+ *   SYNC 1/2 WIN  SYNC, the window on the second half only
+ *   BEND+ / BEND- q = p + b p (1 - p), b = +a / -a: the wave crowded toward its start / end
+ *   BEND+-        the same in each half, + then - (an S)
+ *   PWM           the cycle squeezed into 1 - 0.98 a, the rest held at its start value
+ *   ASYM+ / ASYM- the middle moved to m = 1/2 -+ 0.49 a: two straight segments (CZ-style phase distortion)
+ *   ASYM+-        ASYM+ in the first half, ASYM- in the second
+ *   MIRROR        the wave crossfaded (a) with itself read forward then back, twice as fast
+ * Stage 3 (Kris 11 Dec), on the output, not the phase:
+ *   FLIP          the cycle after 1 - a turned upside down (a = 1: all of it, which sounds as the plain wave)
+ *   QUANT         the level in steps: 128 at AMOUNT 1 down to 2 at 127, halving every ~21 (a bit-crush) */
+enum { MV_WARP_OFF, MV_WARP_SYNC, MV_WARP_SYNCW, MV_WARP_SYNCH, MV_WARP_BENDP, MV_WARP_BENDM, MV_WARP_BENDPM,
+       MV_WARP_PWM, MV_WARP_ASYMP, MV_WARP_ASYMM, MV_WARP_ASYMPM, MV_WARP_MIRROR, MV_WARP_FLIP, MV_WARP_QUANT,
+       MV_WARP_N };
+
+enum { MV_W_SQR, MV_W_SAW, MV_W_TRIMOD, MV_W_JVTRI, MV_W_SINE, MV_W_WT, MV_W_AJSAW };   /* the waves mv_osc_render
+                                                   draws. JT-80x0's own (Kris 2 Dec): SINE (the JT's Wave::Sine: no
+                                                   shape, CTRL1 / CTRL2 unused); WT, a wavetable bank (mv_osc_t.wtb,
+                                                   firmware/gen/mv_wt.h): CTRL1 SCANs its waves, crossfading
+                                                   neighbours, read as JvTRI is (level by pitch, linear in the cycle
+                                                   and between waves). AJSAW (Kris 10 Dec): the Alpha Juno's PWM saw,
+                                                   the saw gated off by a pulse at twice the pitch (alphaOsc's 87123
+                                                   model): CTRL1 PW 0..127/128 (0 = a plain saw), DC removed */
 
 /* shape for a wave from its CTRL1 byte (0..127) plus a signed modulation in Q15 of the knob's range
  * (LFO1 via CTRL2: 0 = none). Control rate; for JvTRI after inc is set (the mip level follows the pitch). */
@@ -53,6 +84,8 @@ int32_t mv_wt_draw(uint32_t bank, uint32_t ctrl1, uint32_t ph16);
 #define MV_WT_NOPOS 0xFFFFFFFFu
 uint32_t mv_wt_n(uint32_t bank);
 int32_t mv_wt_frame(uint32_t bank, uint32_t j, uint32_t ph16);
+/* the same, WARPed (warp MV_WARP_*, amount 0..127) as an oscillator reads it: the stack's lit wave (Kris 11 Dec) */
+int32_t mv_wt_frame_warp(uint32_t bank, uint32_t j, uint32_t ph16, uint32_t warp, uint32_t amount);
 uint32_t mv_wt_pos(const mv_osc_t *o, uint32_t bank);
 /* the AUDITION bank (mv_build.h MV_WT_AUD; Kris 7 Dec, wavetables A2): waves in RAM, laid out as mv_wt.h's (each wave
  * *spf int16 samples, its 7 levels at MV_WT_OFF), at most *max waves. mv_wt_aud_buf: where to write them (spf, max
@@ -91,6 +124,45 @@ void mv_ssaw_key(mv_ssaw_t *s);                 /* key down: seven random phases
 /* per block: the centre step (mv_pitch_inc) and the DETUNE / MIX bytes */
 void mv_ssaw_set(mv_ssaw_t *s, uint32_t inc, uint32_t detune, uint32_t mix);
 void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n);   /* writes n frames, Q15 (up to +-3 x) */
+
+/* ---- HYPERSAW (OSC1 wave 10, JT-80x0's own; Kris 11 Dec 2026): the Virus TI's HyperSaw, measured on OsTIrus (the TI's
+ * own DSP code) by black-box renders; our own write-up (claude/jt80x0-hypersaw-stage1-results-2026-12-11.md, tables
+ * firmware/gen/mv_hsaw.h by tools/gen_hsaw.py).
+ *   up to nine saws, equally spaced in cents (a ratio: the same cents on every note), step by SPREAD (0.034 ct a step
+ *   to 32, then x1.785 every 16: 3.50 ct at 64, 34.4 ct at 127, the outer saws +-137 ct);
+ *   DENSITY (raw 0..127) is continuous: whole counts at 0, 32, 64, 80, 96, 104, 112, 120, 127 (1..9 saws); the
+ *   stack's width and level follow the measured table, the next saw fading in at the top between whole counts;
+ *   each full saw 1/sqrt(N); mono; no high-pass; random phases on every key (the TI never resets them);
+ *   HyperSub: a square per saw at half its frequency, equal-power crossfaded with the saws (SUB 0..127; the FM-1
+ *   build has no knob for it yet: 0).
+ * Band limiting: a 4-point BLEP (cubic B-spline) at every wrap, so the output is 2 frames late (a 3-frame carry).
+ * SPREAD = CTRL1, DENSITY = CTRL2. Output Q15, up to +-3 x full scale (nine saws in phase).
+ * Cost a frame: per sounding saw one add, one compare and a sum (the sub's square only when SUB > 0); per wrap
+ * one 64-bit multiply and four taps. Per block: one division when the pitch moves. */
+#define MV_HSAW_N 9u
+typedef struct {
+    uint32_t ph[MV_HSAW_N], inc[MV_HSAW_N];     /* phases and steps, Q32 */
+    uint32_t rinc[MV_HSAW_N];                   /* 2^48 / inc: the fraction of a frame since a wrap, Q16 = ph x rinc >> 32 */
+    uint32_t r[MV_HSAW_N], rr[MV_HSAW_N];       /* each saw's ratio to the note and its inverse, Q30 */
+    int32_t tail[4][3];                         /* the four raw sums' last 3 frames (BLEP taps and frames), carried */
+    int32_t g, gn;                              /* a full saw's gain / the fading top saw's, Q15 */
+    int32_t gs, gb;                             /* saw / sub share of each, Q15 (equal power) */
+    uint32_t sub;                               /* each saw's sub square: bit i set = +1 */
+    uint32_t rng;                               /* xorshift32 for the key phases */
+    uint32_t key_inc;                           /* the step / SPREAD / DENSITY / SUB the cache was made for */
+    uint8_t key_s, key_d, key_v, key_ok;        /* (key_ok 0: never computed) */
+    uint8_t n;                                  /* saws sounding: full ones, plus the top one when gn > 0 */
+} mv_hsaw_t;
+
+void mv_hsaw_init(mv_hsaw_t *h, uint32_t seed); /* cleared: no saws until the first set; seed: its phase sequence */
+void mv_hsaw_key(mv_hsaw_t *h);                 /* key down: new random phases (and sub squares) */
+/* per block: the note's step (mv_pitch_inc) and the SPREAD / DENSITY / SUB bytes (0..127) */
+void mv_hsaw_set(mv_hsaw_t *h, uint32_t inc, uint32_t spread, uint32_t density, uint32_t sub);
+void mv_hsaw_render(mv_hsaw_t *h, int32_t *out, uint32_t n);   /* writes n frames, Q15 (any n) */
+#define MV_HSAW_MAXN 16u                        /* frames a pass: its sums live on the stack, and CPU1's is 2 KiB
+                                                   (Kris 11 Dec: 64 overran it, CPU1 retired, 8 voices) */
+/* the saws' layout for the screens and the tests: saw i's offset from the note in cents (Q16) and gain (Q15) */
+uint32_t mv_hsaw_layout(uint32_t spread, uint32_t density, int32_t *cents_q16, int32_t *gain_q15);
 
 /* ---- Feedback oscillator (OSC1 wave 3, "JFBK"): the JP-8000's own feedback delay loop, as the JT-8000's
  * JpFeedbackOsc (project docs osc-shapes/jfbk-A1-algorithm-2026-12-07.md, jfbk-A4-exact-2026-12-08.md). Our own

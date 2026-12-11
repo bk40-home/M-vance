@@ -58,6 +58,15 @@
       const c = v < min ? min : max;
       if (size === 2) { p[off] = c >> 7; p[off + 1] = c & 0x7F; } else p[off] = c;
     }
+    wtClear(p);
+    return p;
+  }
+  /* WT's own bytes (Kris 11 Dec 2026, mv_patch_sanitize): an oscillator's WARP / AMOUNT (OSC1 236 237, OSC2 238 239)
+   * only while its WAVE is WT (byte 30 = 8, byte 33 = 5), PHASE / RAND (241 242) while either is; else 0 */
+  function wtClear(p) {
+    const t1 = p[30] === 8, t2 = p[33] === 5;
+    for (const [o, keep] of [[236, t1], [237, t1], [238, t2], [239, t2], [241, t1 || t2], [242, t1 || t2]])
+      if (!keep) p[o] = 0;
     return p;
   }
   /* a program as the firmware keeps it: both patches sanitised; a performance byte out of range takes the default

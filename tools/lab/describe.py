@@ -239,7 +239,8 @@ def main() -> int:
     ap.add_argument("--reports", type=Path, default=Path(".lab/reports"))
     ap.add_argument("--workers", type=int, default=max(1, mp.cpu_count()))
     ap.add_argument("--limit", type=int, default=0, help="at most this many sounds this run (0: all)")
-    ap.add_argument("--refresh", action="store_true", help="drop every take (needed after an engine or description change)")
+    ap.add_argument("--refresh", action="store_true", help="drop every take and CLAP embedding (needed after an engine or "
+                    "description change; then run embed.py again)")
     args = ap.parse_args()
     eid = engine_id()
     tk = sqlite3.connect(args.takes)
@@ -250,6 +251,9 @@ def main() -> int:
     old_layout = tk.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
     if args.refresh:
         tk.execute("DELETE FROM take")
+        if tk.execute("SELECT 1 FROM sqlite_master WHERE name = 'clap'").fetchone():
+            tk.execute("DELETE FROM clap")      # (embed.py's CLAP embeddings were heard on the old engine too:
+                                                #  they go with the takes, and embed.py makes them again)
     elif tk.execute("SELECT COUNT(*) FROM take").fetchone()[0] and (
             (old and old[0] != eid) or (old_layout and old_layout[0] != layout)):
         print("describe: the engine or the description changed since the takes were made; run with --refresh")

@@ -8,7 +8,7 @@ in the Linux home (Ubuntu 24.04 refuses pip installs into the system Python, PEP
     sudo apt install -y python3-venv
     python3 -m venv ~/venvs/patchlab
     ~/venvs/patchlab/bin/pip install torch --index-url https://download.pytorch.org/whl/cpu
-    ~/venvs/patchlab/bin/pip install laion-clap
+    ~/venvs/patchlab/bin/pip install laion-clap cma           # (cma: G2, generate.py)
     mkdir -p .lab/models && wget -P .lab/models \
       https://huggingface.co/lukewys/laion_clap/resolve/main/music_audioset_epoch_15_esc_90.14.pt
 

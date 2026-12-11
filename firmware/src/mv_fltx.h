@@ -4,6 +4,12 @@
  *   3 SH-101  the SH-101's IR3109 VCF and its resonance circuit (sh101_vcf.h, Kris's, as M-Vsynth2's filter type 5):
  *             one response (SLOPE is not used), its RES law, singing eased to SH101_SING_TRIM
  *   4 MOOG    (D3) the JT-8000's MoogLinear4 ladder (VAFilterCore.h)
+ *   5 DIODE   (Kris 11 Dec: claude/jt80x0-diode-ms20-filters-proposal-2026-12-11.md) a 303-style diode ladder, four
+ *             coupled stages, its feedback through a 150 Hz high-pass (the bass stays at high RES); SLOPE -24 / -12
+ *   6 MS-20   (same proposal) the MS-20's Sallen-Key 2-pole, its band fed back through a tanh; SLOPE -12, and -24 shown
+ *             as -18 (one more pole)
+ * MOOG, DIODE and MS-20 step their coefficients per sample across a block when the cutoff or RESO moved (no 16-frame
+ * steps on a fast sweep); SH-101 keeps its header's per-block coefficients (shared with M-Vsynth2 and S1Vave).
  * Both take the cutoff as the JP filter does, in JP knob codes with every modulation added (ENV, LFOs x OCT CTRL, KEY
  * FOLLOW), converted by the caller to semitones (MIDI note, Q8): one cutoff law for every type, so a type change keeps
  * the cutoff where it is and every modulation depth means the same thing (proposal decision 6a).
@@ -13,12 +19,14 @@
  * built exactly as before and no float crosses a call. The state is opaque words here (the float layout is mv_fltx.c's
  * own: this header is read by files built without the FPU). On a computer (host tests, the web simulator) mv_voice.c
  * includes mv_fltx.c itself (MV_FLTX_APART 0).
- * Cost: only a voice whose patch picks type 3 or 4 runs it; every other patch never calls it. */
+ * Cost: only a voice whose patch picks type 3..6 runs it; every other patch never calls it. */
 #pragma once
 #include <stdint.h>
 
 #define MV_FLTX_SH101 3u                        /* FILTER TYPE values (byte 39) */
 #define MV_FLTX_MOOG  4u
+#define MV_FLTX_DIODE 5u
+#define MV_FLTX_MS20  6u
 #define MV_FLTX_WORDS 32u
 
 typedef struct { uint32_t w[MV_FLTX_WORDS]; } mv_fltx_t;   /* a voice's coefficients and state (mv_fltx.c) */

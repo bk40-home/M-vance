@@ -63,7 +63,20 @@ def factory():
     up, lo, pf = c_array(t, "MV_FACTORY"), c_array(t, "MV_FACTORY_LO"), c_array(t, "MV_FACTORY_PERF")
     assert len(up) == n * 248 and len(lo) == n * 248 and len(pf) == n * 16, "mv_factory.h: unexpected sizes"
     hx = lambda a, k, w: bytes(a[k * w:(k + 1) * w]).hex()
-    return [[hx(up, k, 248), hx(lo, k, 248), hx(pf, k, 16)] for k in range(n)]
+    pt = lambda a, k: wt_clear(a[k * 248:(k + 1) * 248]).hex()
+    return [[pt(up, k), pt(lo, k), hx(pf, k, 16)] for k in range(n)]
+
+
+def wt_clear(b):
+    """a patch as the bank holds it (Kris 11 Dec 2026: mv_prog.c copy -> mv_patch_sanitize): WT's WARP / AMOUNT bytes
+    (OSC1 236 237, OSC2 238 239) 0 unless that oscillator's WAVE is WT (byte 30 = 8, 33 = 5), PHASE / RAND (241 242)
+    unless either is: the factory set's JP indicator bytes (0 / 1) there cleared, as the FM-1 holds them"""
+    b = bytearray(b)
+    t1, t2 = b[30] == 8, b[33] == 5
+    for o, keep in ((236, t1), (237, t1), (238, t2), (239, t2), (241, t1 or t2), (242, t1 or t2)):
+        if not keep:
+            b[o] = 0
+    return bytes(b)
 
 
 def params():

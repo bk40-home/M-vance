@@ -33,17 +33,25 @@ static void test_table(void)
     CHECK(MV_PARAMS[MV_P_OSC2_WAVE].max == 5 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[3], "NOISE") == 0,
           "OSC2 wave 3 is NOISE");
     /* JT-80x0's values past the JP's (Kris 2 Dec): OSC1 7 / OSC2 4 SINE, 8 / 5 WT, FILTER TYPE 3 SH-101, 4 MOOG */
-    CHECK(MV_PARAMS[MV_P_OSC1_WAVE].max == 8 && strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[7], "SINE") == 0 &&
+    CHECK(MV_PARAMS[MV_P_OSC1_WAVE].max == 10 && strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[7], "SINE") == 0 &&
           strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[4], "SINE") == 0, "SINE on both oscillators");
     CHECK(strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[8], "WT") == 0 && strcmp(MV_PARAMS[MV_P_OSC2_WAVE].names[5], "WT") == 0,
           "one WT on both oscillators");
+    /* AJ SAW (Kris 10 Dec): OSC1 9, the Alpha Juno PWM saw; OSC2's list unchanged */
+    CHECK(strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[9], "AJ SAW") == 0 && MV_PARAMS[MV_P_OSC2_WAVE].max == 5,
+          "AJ SAW is OSC1 9");
+    /* HYPERSAW (Kris 11 Dec): OSC1 10, the Virus TI's HyperSaw */
+    CHECK(strcmp(MV_PARAMS[MV_P_OSC1_WAVE].names[10], "HYPERSAW") == 0, "HYPERSAW is OSC1 10");
     /* TABLE (Kris 4 Dec): the JP-8080's EXT TRIGGER bytes 246 / 247, ids kept (149, 150), the banks of tools/wt/wt.txt */
     CHECK(MV_P_OSC1_TABLE == 149 && MV_P_OSC2_TABLE == 150 && MV_PARAMS[MV_P_OSC1_TABLE].off == 246 &&
           MV_PARAMS[MV_P_OSC2_TABLE].off == 247 && MV_PARAMS[MV_P_OSC1_TABLE].min == 0 &&
           MV_PARAMS[MV_P_OSC1_TABLE].max == MV_PARAMS[MV_P_OSC2_TABLE].max && MV_PARAMS[MV_P_OSC1_TABLE].def == 0 &&
           MV_PARAMS[MV_P_OSC1_TABLE].disp == MV_D_ENUM, "TABLE at 246 / 247, ids 149 / 150");
-    CHECK(MV_PARAMS[MV_P_FLT_TYPE].max == 4 && strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[3], "SH-101") == 0 &&
+    CHECK(MV_PARAMS[MV_P_FLT_TYPE].max == 6 && strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[3], "SH-101") == 0 &&
           strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[4], "MOOG") == 0, "FILTER TYPE 3 SH-101, 4 MOOG");
+    /* DIODE, MS-20 (Kris 11 Dec) */
+    CHECK(strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[5], "DIODE") == 0 && strcmp(MV_PARAMS[MV_P_FLT_TYPE].names[6], "MS-20") == 0,
+          "FILTER TYPE 5 DIODE, 6 MS-20");
     /* OCT CTRL (Kris 2 Dec): byte 240, stored inverted; the ids of the JE's parameters unchanged (OSC2_TABLE 150) */
     CHECK(MV_PARAMS[MV_P_OCT_CTRL].off == 240 && MV_PARAMS[MV_P_OCT_CTRL].disp == MV_D_INV && MV_P_OSC2_TABLE == 150,
           "OCT CTRL at 240, after the JE's");
@@ -115,6 +123,8 @@ static void test_sysex(void)
     mv_patch_init(&a);
     for (id = 0; id < MV_NPARAMS; id++)         /* a patch unlike the init one: every parameter moved */
         mv_param_set(&a, id, MV_PARAMS[id].min + (int32_t)((id * 37u) % (MV_PARAMS[id].max - MV_PARAMS[id].min + 1u)));
+    mv_param_set(&a, MV_P_OSC1_WAVE, MV_OSC1_WT);   /* (WT, so its WARP bytes survive the parse's sanitize: as before
+                                                   HYPERSAW moved this parameter's pattern value off 8) */
     memcpy(a.b, "Spit'n Slide Bs ", 16);
     n = mv_sysex_build(&a, 0x10, MV_ADDR_TEMP_UPPER, m, sizeof m);
     CHECK(n == 11u + MV_PATCH_BYTES + 1u, "built %u bytes", (unsigned)n);
@@ -165,12 +175,13 @@ static void test_sysex(void)
     mv_patch_init(&b);
     b.b[30] = 99; b.b[0] = 3; b.b[74] = 0x7F; b.b[75] = 0x7F;
     CHECK(mv_patch_sanitize(&b) == 3, "sanitize count");
-    CHECK(b.b[30] == 8 && b.b[0] == ' ' && mv_param_get(&b, MV_P_C_LFO1_RATE) == 254, "sanitize values");
-    /* the 3 Dec WT 2 (OSC1 WAVE 9, OSC2 6) loads as WT with TABLE 2 (Kris 4 Dec); WT 1 (8 / 5) keeps TABLE as stored */
+    CHECK(b.b[30] == 10 && b.b[0] == ' ' && mv_param_get(&b, MV_P_C_LFO1_RATE) == 254, "sanitize values");
+    /* the 3 Dec WT 2 on OSC2 (6) loads as WT with TABLE 2 (Kris 4 Dec); OSC1 9 is AJ SAW since 10 Dec and stays, its
+     * TABLE untouched; WT 1 (8 / 5) keeps TABLE as stored */
     mv_patch_init(&b);
     b.b[30] = 9; b.b[33] = 6;
-    CHECK(mv_patch_sanitize(&b) == 2 && b.b[30] == 8 && b.b[33] == 5 && b.b[246] == 1 && b.b[247] == 1,
-          "old WT 2 -> WT, TABLE 2 on both oscillators");
+    CHECK(mv_patch_sanitize(&b) == 1 && b.b[30] == 9 && b.b[33] == 5 && b.b[246] == 0 && b.b[247] == 1,
+          "OSC1 9 stays AJ SAW; old OSC2 WT 2 -> WT, TABLE 2");
     mv_patch_init(&b);
     b.b[30] = 8; b.b[33] = 5;
     CHECK(mv_patch_sanitize(&b) == 0 && b.b[30] == 8 && b.b[246] == 0 && b.b[247] == 0, "WT 1 unchanged: TABLE 1");

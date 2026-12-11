@@ -1,11 +1,12 @@
 # SINE on both oscillators (OSC1 WAVE 7, OSC2 WAVE 4: JT-80x0's own, Kris 2 Dec). Program 1 (Pluck 01). EDIT: OSC 1, WAVE
-# to SINE (its CTRL1 / CTRL2 read "-"); EDIT: OSC 2 1/2, WAVE to SINE; SEL: FILTER 1/3, CUTOFF 127, RESO 0. Then a chord:
+# to SINE (its CTRL1 / CTRL2 read "-"); EDIT x2: OSC 2 1/3 (past OSC 1 2/2, Kris 11 Dec), WAVE to SINE; SEL: FILTER 1/3, CUTOFF 127, RESO 0. Then a chord:
 # two sines a RANGE apart, nothing else. FM-1 ids: SEL 3, EDIT 6; KNOB1..4 enc 2..5
 100 btn 6
 150 enc 2 -9
 160 enc 2 7
 200 shot
 300 btn 6
+320 btn 6
 350 enc 2 -6
 360 enc 2 4
 400 shot

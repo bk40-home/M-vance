@@ -1,0 +1,38 @@
+# HYPERSAW (OSC1 WAVE 10: the Virus TI's HyperSaw, JT-80x0's own, Kris 11 Dec). Program 1 (Pluck 01). SEL: FILTER 1/3,
+# CUTOFF 127, RESO 0; EDIT: OSC 1, WAVE to HYPSAW (CTRL1 "SPREAD", CTRL2 "DENSITY"), SPREAD 64, DENSITY 127 (nine
+# saws, the TI's middle detune): A2, a shot. Then DENSITY 0 (one saw), SPREAD 127 with DENSITY 127 (the widest), and
+# a held A minor chord at SPREAD 96 / DENSITY 100 (five saws and a sixth fading in), shots as it plays. FM-1 ids:
+# SEL 3, EDIT 6; KNOB1..4 enc 2..5
+100 btn 3
+150 enc 4 127
+160 enc 5 -127
+300 btn 6
+350 enc 2 -10
+360 enc 2 10
+370 enc 3 -127
+420 enc 3 64
+470 enc 4 127
+490 shot
+500 midi 0x90 45 100
+1300 midi 0x80 45 0
+1400 enc 4 -127
+1450 shot
+1500 midi 0x90 45 100
+2300 midi 0x80 45 0
+2400 enc 3 63
+2420 enc 4 127
+2450 shot
+2500 midi 0x90 45 100
+3300 midi 0x80 45 0
+3400 enc 3 -31
+3420 enc 4 -27
+3500 midi 0x90 45 100
+3500 midi 0x90 52 100
+3500 midi 0x90 57 100
+3500 midi 0x90 60 100
+3700 shot
+5500 midi 0x80 45 0
+5500 midi 0x80 52 0
+5500 midi 0x80 57 0
+5500 midi 0x80 60 0
+5900 end

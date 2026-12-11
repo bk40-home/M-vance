@@ -116,6 +116,89 @@ python tools/lab/probe.py --write             # ... and .lab/models/probe.npz, t
 python tools/lab/test_probe.py                # synthetic checks
 ```
 
+## Text search (G1)
+
+A description in, the best existing sounds out: one per family, filtered by category / effects / voice words, ranked by
+CLAP plus a bonus per matching tag. Needs the CLAP text encoder (WSL venv). Run tags.py, embed.py and probe.py --write
+first.
+
+```
+~/venvs/patchlab/bin/python tools/lab/search.py "dark evolving pad with slow chorus"
+~/venvs/patchlab/bin/python tools/lab/search.py "fat mono bass with glide, no delay" -n 8
+python tools/lab/test_g1.py .lab              # parser, filters, ranking; then the whole path with a stub encoder
+```
+
+Results go to `.lab/search/<query>/`: `results.html` (players), `results.syx` (the results as one bank),
+`audio/`, `results.json`.
+
+## Generate new versions (G2)
+
+Search by synthesis: the top G1 results are the starting points; CMA-ES moves a few of their continuous settings
+until CLAP hears the description better. Since G2b: pitch never moves; only the (at most 6) settings the description's
+words point to move (filter and tone if none do); a result is kept only if it clearly beats its start and still does
+at notes 48 and 72, otherwise the start is returned as "no better version". About 30 s per start on a laptop CPU. Needs `cma` in the venv (`~/venvs/patchlab/bin/pip install cma`).
+
+```
+~/venvs/patchlab/bin/python tools/lab/generate.py "dark evolving pad with slow chorus"      # 4 starts, 150 renders each
+python tools/lab/test_g2.py .lab              # knobs, mapping, names; then a short run with a stub encoder
+```
+
+Each result is paired with its start; the bank holds start, result, start, result.
+
+## Learned generator (G3)
+
+A small transformer over the patch's 72 one-byte parameters, trained to fill in hidden parameters given a CLAP
+embedding of the sound (masked-parameter modelling). At run time the condition is the CLAP embedding of a description.
+
+```
+python tools/lab/g3data.py                                    # G3-0: .lab/g3/dataset.npz (5,885 sounds, split by family)
+~/venvs/patchlab/bin/python tools/lab/test_g3.py .lab         # checks on synthetic data + the real set (a few minutes)
+~/venvs/patchlab/bin/python tools/lab/g3train.py              # G3-1: .lab/models/g3.pt and .lab/g3/train.md (1-3 h, CPU)
+```
+
+`train.md` ends with three checks against a baseline (each parameter guessed from its own histogram). The model kept
+is the one best at generating every parameter from the condition alone. Ctrl+C during training keeps the best so far.
+
+Creating patches (G3-2): 64 candidates from the model, built on INIT, filtered by the description's hard words and
+for copies (at least 6 live settings away from any library patch), rendered, scored by CLAP and the tags; the best n
+kept, each with its nearest library patch named. On the page: Mode "Create new patches (G3)" (on once the model
+loads), or:
+
+```
+~/venvs/patchlab/bin/python tools/lab/g3gen.py "dark evolving pad with slow chorus" -n 8
+python tools/lab/test_g3gen.py
+```
+
+## Controls (design refresh, 10 Dec)
+
+A description is read into controls the page shows for editing (`controls.py`):
+- **category**;
+- **sliders** for eight measured attributes (brightness, attack, decay, sustain, release, movement, wobble, width),
+  each a corpus percentile 0..1, used only when ticked;
+- **switches** (mono, glide, supersaw, unison, chorus, flanger, phaser, delay): either / on / off.
+
+Search ranks the library by how close each sound's measured attributes are to the sliders (plus CLAP's cosine to the
+text, lighter). Create pins the switches while sampling (so "mono with glide, no delay" always holds) and ranks the
+renders the same way. Each result shows its measured value against each ticked slider.
+
+```
+python tools/lab/test_controls.py             # parsing, switch constraints, percentiles, the sampler's allow
+```
+
+## In the browser
+
+Double-click `tools/lab/start-lab.bat` (Windows; it starts the server in WSL with the venv), or in WSL:
+
+```
+~/venvs/patchlab/bin/python tools/lab/serve.py          # http://localhost:8766, opens the browser
+```
+
+The server loads CLAP and the engine in the background as it starts (the page shows "loading", then "ready").
+Type a description, choose Search (G1) or Generate (G2), play the results, download the bank or open it in the bank
+editor (plays it in the browser, or on the FM-1). The page uses the fm1-kit themes (`docs/sim/theme.css`), the same
+as the simulator and the library. Runs are kept in `.lab/runs/`. The page (`lab.html`) uses only the JSON interface described in `serve.py`,
+so a browser-only version later swaps that interface and keeps the page.
+
 ## Files
 
 | File | What it is for |
@@ -141,4 +224,13 @@ python tools/lab/test_probe.py                # synthetic checks
 | `test_g0.py` | G0 acceptance (CLAP plumbing with a stub encoder) |
 | `probe.py` | C1: per-tag classifiers and a category classifier trained on the labels |
 | `test_probe.py` | C1 checks on synthetic data |
+| `search.py` | G1: text search, with a page and a bank of the results |
+| `test_g1.py` | G1 checks (stub encoder for the end-to-end part) |
+| `generate.py` | G2: search by synthesis from the best G1 results |
+| `test_g2.py` | G2 checks |
+| `g3data.py`, `g3model.py`, `g3train.py` | G3: training set, model and sampler, training |
+| `test_g3.py` | G3 checks |
+| `g3gen.py`, `test_g3gen.py` | G3-2: create patches from a description; its checks |
+| `controls.py`, `test_controls.py` | Category, slider and switch controls; their checks |
+| `serve.py`, `lab.html`, `start-lab.bat` | The Patch Lab page: a local server and the page it serves |
 | `test_tail.py` | The tail-address fix in the firmware, `make_bank.py` and the web library (needs `build/mid2bank`, Node) |

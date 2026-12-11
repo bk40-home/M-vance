@@ -7,7 +7,7 @@
 #   7.0 s      TABLE +4
 #   9.5-9.9 s  a held note, LFO1 -> SCAN 127: the light moves with LFO1
 #   12.5 s     OSC 2 WAVE WT: OSC2's own stack
-#   15.0 s     OSC 2 2/2, TABLE +2
+#   15.0 s     OSC 2 1/3 knob 4, TABLE +2 (TABLE there since the 11 Dec pages)
 100 btn 6
 150 enc 2 -9
 160 enc 2 8
@@ -25,10 +25,10 @@
 9900 shot
 10100 midi 0x80 48 0
 10200 btn 6
+10250 btn 6
 10300 enc 2 -9
 10310 enc 2 5
 12500 shot
-12600 btn 6
-12700 enc 4 2
+12700 enc 5 2
 15000 shot
 15100 end

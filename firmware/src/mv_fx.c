@@ -340,14 +340,14 @@ static int32_t dly_cap_ratio(uint32_t q12, uint32_t a, uint32_t b)
 }
 
 /* setDelayTime with the import law; dtap (Q12 samples, not 0) = synced: L is the note value, TIME is not used */
-static void dly_times(mv_fx_t *f, uint32_t type, uint32_t time, uint32_t dtap)
-{
+static void dly_times(mv_fx_t *f, uint32_t type, uint32_t time, uint32_t dtap, int snap)
+{   /* snap: take the new taps at once (nothing to hear, MV_DLY_SNAP), else glide to them (mv_fx_out's dly_slew) */
     uint32_t num = time * DLY_MAX_MS[type];     /* ms x 127 */
     int32_t l;
     if (dtap) {                                 /* SYNC (3b): R from L before L is held, so R is held on its own */
         f->d_tl = dly_cap(dtap);
         f->d_tr = dly_cap_ratio(dtap, DLY_SRATIO[type][0], DLY_SRATIO[type][1]);
-        if (f->d_cl < 0) { f->d_cl = f->d_tl; f->d_cr = f->d_tr; }
+        if (snap || f->d_cl < 0) { f->d_cl = f->d_tl; f->d_cr = f->d_tr; }
         return;
     }
     if (num < 10u * 127u) num = 10u * 127u;     /* kMinDelayMs 10 */
@@ -355,7 +355,7 @@ static void dly_times(mv_fx_t *f, uint32_t type, uint32_t time, uint32_t dtap)
     f->d_tl = mv_clamp(l, 1 << 12, DLY_CAP);
     f->d_tr = mv_clamp((int32_t)mv_udiv64_32((uint64_t)l * DLY_RATIO[type][0] + DLY_RATIO[type][1] / 2u,
                                              DLY_RATIO[type][1]), 1 << 12, DLY_CAP);
-    if (f->d_cl < 0) { f->d_cl = f->d_tl; f->d_cr = f->d_tr; }   /* the first time: no glide in from nothing */
+    if (snap || f->d_cl < 0) { f->d_cl = f->d_tl; f->d_cr = f->d_tr; }   /* the first time: no glide in from nothing */
 }
 
 static void dly_mute(mv_fx_t *f)               /* the old audio in the lines never plays: one tap's depth of input */
@@ -413,7 +413,14 @@ void mv_fx_set(mv_fx_t *f, const uint8_t *b, uint32_t minc, uint32_t dtap)
     f->m_wet = (int32_t)((mlvl * mlvl * 65536u + 8064u) / 16129u);   /* (level / 127)^2, Q16 (the JP's square law) */
     /* DELAY */
     f->on_dly = (uint8_t)(dlvl != 0u);
-    if (dtype != f->key[2] || dtime != f->key[3] || dtap != f->s_dtap) dly_times(f, dtype, dtime, dtap);
+    if (dtype != f->key[2] || dtime != f->key[3] || dtap != f->s_dtap) {
+        /* MV_DLY_SNAP: nothing to hear - the delay was off (its lines are muted on a start anyway), or input, taps
+         * and output have been silent for a whole line (quiet, mv_fx_out) - so the new time is taken at once: a
+         * patch load must not glide the first echoes in from the last patch's time. Anything sounding (a program
+         * change while notes sustain, echoes still ringing) glides as before, so those tails carry on unbroken */
+        int snap = MV_DLY_SNAP && (!was_dly || f->quiet >= MV_FX_DLEN + MV_FX_MLEN);
+        dly_times(f, dtype, dtime, dtap, snap);
+    }
     if (f->on_dly && (!was_dly || dtype != f->key[2])) dly_mute(f);   /* a type change (setDelayEffect) or a start */
     f->d_fb = (int32_t)((dfbk * 65536u + 63u) / 127u);
     if (f->d_fb > 64881) f->d_fb = 64881;       /* 0.99 */

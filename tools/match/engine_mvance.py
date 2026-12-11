@@ -216,6 +216,27 @@ class MvanceEngine(Engine):
         jp_patch.write_syx(self.syx_path, jp_patch.temp_patch_syx(patch))
         return self._play([f"{PC_MS} midi 0xC0 0 0", f"{SYX_MS} syx {self.syx_path}"], note, vel, gate_ms, total_ms)
 
+    def render_events(self, patch: bytes, events: List[tuple], total_ms: int) -> np.ndarray:
+        """The patch (as render() loads it) played by a list of (ms, note, velocity, length_ms) notes - a phrase,
+        a chord - in one take of total_ms. For listening (Patch Lab's previews); the measurements keep render()'s
+        single note. Notes start no earlier than NOTE_ON_MS and must end before total_ms."""
+        lines = []
+        for ms, note, vel, length in events:
+            self._check_note(note, vel, length, total_ms - ms + NOTE_ON_MS)
+            if ms < NOTE_ON_MS:
+                raise ValueError(f"a note at {ms} ms: notes start at {NOTE_ON_MS} ms or later (the patch loads first)")
+            lines += [(ms, f"{ms} midi 0x90 {note} {vel}"), (ms + length, f"{ms + length} midi 0x80 {note} 0")]
+        jp_patch.write_syx(self.syx_path, jp_patch.temp_patch_syx(patch))
+        setup = [f"{PC_MS} midi 0xC0 0 0", f"{SYX_MS} syx {self.syx_path}"]
+        script = setup + [t for _, t in sorted(lines, key=lambda x: x[0])] + [f"{total_ms} end"]
+        self.script_path.write_text("\n".join(script) + "\n")
+        wav = self.out_stem.with_suffix(".wav")
+        if wav.exists():
+            os.remove(wav)
+        subprocess.run([str(self.host), str(self.out_stem), str(self.script_path)], cwd=self.root, check=True,
+                       capture_output=True)
+        return read_wav(wav)
+
     def export(self, patch: bytes, path: Path, form: str = "temp", slot: int = 0) -> Path:
         """The patch as a .syx: form "temp" (01 00 40 00, plays at once, not stored), "user" (user patch slot
         0..127 = the upper patch of program slot+1 on M-vance) or "perf" (performance slot 0..63, as

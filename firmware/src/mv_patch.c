@@ -49,13 +49,22 @@ uint32_t mv_patch_sanitize(mv_patch_t *p)
         if (p->b[i] > 0x7Fu) { p->b[i] &= 0x7Fu; fixed++; }
     for (i = MV_NAME_OFF; i < MV_NAME_OFF + MV_NAME_LEN; i++)   /* the name: printable ASCII (JE: 32..125) */
         if (p->b[i] < 32u || p->b[i] > 125u) { p->b[i] = ' '; fixed++; }
-    /* JT-80x0's WT 2 of 3 Dec (OSC1 WAVE 9 / OSC2 6, before TABLE, Kris 4 Dec): WT with TABLE 2, so a patch saved
-     * then sounds the same (a JP never sends those values) */
-    if (p->b[MV_PARAMS[MV_P_OSC1_WAVE].off] == 9u) {
-        p->b[MV_PARAMS[MV_P_OSC1_WAVE].off] = 8u; p->b[MV_PARAMS[MV_P_OSC1_TABLE].off] = 1u; fixed++;
-    }
+    /* JT-80x0's WT 2 of 3 Dec (OSC2 6, before TABLE, Kris 4 Dec): WT with TABLE 2, so a patch saved then sounds the
+     * same (a JP never sends that value). OSC1's 9 is AJSAW since 10 Dec (Kris: its one-day WT 2 migration dropped) */
     if (p->b[MV_PARAMS[MV_P_OSC2_WAVE].off] == 6u) {
         p->b[MV_PARAMS[MV_P_OSC2_WAVE].off] = 5u; p->b[MV_PARAMS[MV_P_OSC2_TABLE].off] = 1u; fixed++;
+    }
+    {   /* WT's own bytes (Kris 11 Dec 2026, warp stage 1): an oscillator's WARP and AMOUNT only while its WAVE is WT,
+         * PHASE and RAND while either is; else 0. They are JP bytes JT-80x0 never plays (indicators, ENV SOLO, EXT IN,
+         * V-MOD SEND: 0 or 1 from a JP), so a JP patch's never arrive as a warp when a WAVE is later set to WT */
+        const uint32_t t1 = p->b[MV_PARAMS[MV_P_OSC1_WAVE].off] == MV_OSC1_WT;
+        const uint32_t t2 = p->b[MV_PARAMS[MV_P_OSC2_WAVE].off] == MV_OSC2_WT;
+        static const uint8_t ID[6] = {MV_P_OSC1_WARP, MV_P_OSC1_WAMT, MV_P_OSC2_WARP, MV_P_OSC2_WAMT, MV_P_WT_PHASE,
+                                      MV_P_WT_RAND};
+        for (i = 0; i < 6u; i++) {
+            const uint32_t keep = i < 2u ? t1 : i < 4u ? t2 : (t1 | t2), o = MV_PARAMS[ID[i]].off;
+            if (!keep && p->b[o]) { p->b[o] = 0; fixed++; }
+        }
     }
     for (id = 0; id < MV_NPARAMS; id++) {
         int32_t v = mv_param_get(p, id);

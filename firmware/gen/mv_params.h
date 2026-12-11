@@ -175,12 +175,12 @@ enum mv_param_id {
     MV_P_V_DELAY_FEEDBACK = 137,    /* byte 230: morph; - */
     MV_P_V_DELAY_LEVEL = 138,       /* byte 232: morph; - */
     MV_P_V_PORTAMENTO_TIME = 139,   /* byte 234: morph; - */
-    MV_P_IND_BENDER = 140,          /* byte 236: none; - */
-    MV_P_IND_VELO = 141,            /* byte 237: none; - */
-    MV_P_IND_CTRL = 142,            /* byte 238: none; - */
-    MV_P_ENV_SOLO = 143,            /* byte 239: none; - */
-    MV_P_OSC2_EXT = 144,            /* byte 241: none; - */
-    MV_P_VMOD_SEND = 145,           /* byte 242: none; - */
+    MV_P_OSC1_WARP = 140,           /* byte 236: enum; WT warp (Serum-style) */
+    MV_P_OSC1_WAMT = 141,           /* byte 237: linear; WT warp amount */
+    MV_P_OSC2_WARP = 142,           /* byte 238: enum; WT warp (Serum-style) */
+    MV_P_OSC2_WAMT = 143,           /* byte 239: linear; WT warp amount */
+    MV_P_WT_PHASE = 144,            /* byte 241: wt_phase; WT start phase (both) */
+    MV_P_WT_RAND = 145,             /* byte 242: linear; WT phase random (both) */
     MV_P_UNISON = 146,              /* byte 243: switch; voice.unison */
     MV_P_UNISON_DET = 147,          /* byte 244: unison_detune; voice.unison_detune */
     MV_P_PATCH_GAIN = 148,          /* byte 245: enum; - */
@@ -193,10 +193,10 @@ static const char *const MV_N_LFO1_WAVE[] = {"TRIANGLE", "SAWTOOTH", "SQUARE", "
 static const char *const MV_N_LFO2_DSEL[] = {"PITCH", "FILTER", "AMP"};
 static const char *const MV_N_RING[] = {"OFF", "ON"};
 static const char *const MV_N_MOD_DEST[] = {"OSC1+2", "OSC2", "X-MOD"};
-static const char *const MV_N_OSC1_WAVE[] = {"SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE", "SINE", "WT"};
+static const char *const MV_N_OSC1_WAVE[] = {"SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE", "SINE", "WT", "AJ SAW", "HYPERSAW"};
 static const char *const MV_N_OSC2_WAVE[] = {"SQR (PWM)", "SAW", "TRIANGLE", "NOISE", "SINE", "WT"};
 static const char *const MV_N_OSC2_SYNC[] = {"OFF", "ON"};
-static const char *const MV_N_FLT_TYPE[] = {"HPF", "BPF", "LPF", "SH-101", "MOOG"};
+static const char *const MV_N_FLT_TYPE[] = {"HPF", "BPF", "LPF", "SH-101", "MOOG", "DIODE", "MS-20"};
 static const char *const MV_N_FLT_SLOPE[] = {"-12dB/oct", "-24dB/oct"};
 static const char *const MV_N_PAN_MODE[] = {"OFF", "AUTO", "MANUAL"};
 static const char *const MV_N_MFX_TYPE[] = {"SUPER CHORUS SLW", "SUPER CHORUS MID", "SUPER CHORUS FST", "SUPER CHORUS CLR", "FLANGER SLOW", "FLANGER DEEP", "FLANGER FAST", "DEEP PHASING SLW", "JET PHASING", "TWISTING", "FREEZE PHASE 1", "FREEZE PHASE 2", "DISTORTION"};
@@ -206,10 +206,9 @@ static const char *const MV_N_MONO[] = {"OFF", "ON"};
 static const char *const MV_N_LEGATO[] = {"OFF", "ON"};
 static const char *const MV_N_MORPH_BEND[] = {"OFF", "ON"};
 static const char *const MV_N_VELO_SW[] = {"OFF", "ON"};
-static const char *const MV_N_IND_VELO[] = {"OFF", "ON"};
-static const char *const MV_N_IND_CTRL[] = {"OFF", "ON"};
-static const char *const MV_N_OSC2_EXT[] = {"OFF", "ON"};
-static const char *const MV_N_VMOD_SEND[] = {"OFF", "ON"};
+static const char *const MV_N_OSC1_WARP[] = {"OFF", "SYNC", "SYNCWIN", "SYNC1/2", "BEND+", "BEND-", "BEND+-", "PWM", "ASYM+", "ASYM-", "ASYM+-", "MIRROR", "FLIP", "QUANT"};
+static const char *const MV_N_OSC2_WARP[] = {"OFF", "SYNC", "SYNCWIN", "SYNC1/2", "BEND+", "BEND-", "BEND+-", "PWM", "ASYM+", "ASYM-", "ASYM+-", "MIRROR", "FLIP", "QUANT"};
+static const char *const MV_N_WT_PHASE[] = {"FREE", "0", "3", "6", "9", "12", "15", "18", "21", "24", "27", "30", "33", "36", "39", "42", "45", "48", "51", "54", "57", "60", "63", "66", "69", "72", "75", "78", "81", "84", "87", "90", "93", "96", "99", "102", "105", "108", "111", "114", "117", "120", "123", "126", "129", "132", "135", "138", "141", "144", "147", "150", "153", "156", "159", "162", "165", "168", "171", "174", "177", "180", "183", "186", "189", "192", "195", "198", "201", "204", "207", "210", "213", "216", "219", "222", "225", "228", "231", "234", "237", "240", "243", "246", "249", "252", "255", "258", "261", "264", "267", "270", "273", "276", "279", "282", "285", "288", "291", "294", "297", "300", "303", "306", "309", "312", "315", "318", "321", "324", "327", "330", "333", "336", "339", "342", "345", "348", "351", "354", "357"};
 static const char *const MV_N_UNISON[] = {"OFF", "ON"};
 static const char *const MV_N_PATCH_GAIN[] = {"+-0 DB", "+6 DB", "+12 DB"};
 static const char *const MV_N_OSC1_TABLE[] = {"303SAW", "JP800SQ", "SH101SA", "SH101SQ", "ULTRASA", "SAWCOLL", "KICKIT", "SYLENTH"};
@@ -230,7 +229,7 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {27, 1, 0, 127, 64, 64, MV_D_SIGNED, MV_SEC_PENV, MV_ST_HAVE, 25, "DEPTH", 0},
     {28, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_PENV, MV_ST_HAVE, 26, "ATTACK", 0},
     {29, 1, 0, 127, 64, 0, MV_D_NUM, MV_SEC_PENV, MV_ST_HAVE, 27, "DECAY", 0},
-    {30, 1, 0, 8, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_HAVE, 255, "WAVE", MV_N_OSC1_WAVE},
+    {30, 1, 0, 10, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_HAVE, 255, "WAVE", MV_N_OSC1_WAVE},
     {31, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_HAVE, 4, "CTRL1", 0},
     {32, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_HAVE, 76, "CTRL2", 0},
     {33, 1, 0, 5, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_HAVE, 255, "WAVE", MV_N_OSC2_WAVE},
@@ -239,7 +238,7 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {36, 1, 0, 100, 50, 50, MV_D_CENT, MV_SEC_OSC2, MV_ST_ADAPT, 77, "FINE", 0},
     {37, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC2, MV_ST_ADAPT, 78, "CTRL1", 0},
     {38, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC2, MV_ST_ADAPT, 79, "CTRL2", 0},
-    {39, 1, 0, 4, 2, 0, MV_D_ENUM, MV_SEC_FILT, MV_ST_HAVE, 255, "TYPE", MV_N_FLT_TYPE},
+    {39, 1, 0, 6, 2, 0, MV_D_ENUM, MV_SEC_FILT, MV_ST_HAVE, 255, "TYPE", MV_N_FLT_TYPE},
     {40, 1, 0, 1, 1, 0, MV_D_ENUM, MV_SEC_FILT, MV_ST_HAVE, 255, "SLOPE", MV_N_FLT_SLOPE},
     {41, 1, 0, 127, 127, 0, MV_D_NUM, MV_SEC_FILT, MV_ST_HAVE, 74, "CUTOFF", 0},
     {42, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_FILT, MV_ST_HAVE, 71, "RESO", 0},
@@ -356,12 +355,12 @@ static const mv_param_t MV_PARAMS[MV_NPARAMS] = {
     {230, 2, 0, 254, 127, 127, MV_D_SIGNED, MV_SEC_VELO, MV_ST_STORE, 255, "DELAYFE", 0},
     {232, 2, 0, 254, 127, 127, MV_D_SIGNED, MV_SEC_VELO, MV_ST_STORE, 255, "DELAYLE", 0},
     {234, 2, 0, 254, 127, 127, MV_D_SIGNED, MV_SEC_VELO, MV_ST_STORE, 255, "PORTAME", 0},
-    {236, 1, 0, 1, 0, 0, MV_D_NUM, MV_SEC_CTRL, MV_ST_STORE, 255, "IBEND", 0},
-    {237, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VELO, MV_ST_STORE, 255, "IVELO", MV_N_IND_VELO},
-    {238, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_CTRL, MV_ST_STORE, 255, "ICTRL", MV_N_IND_CTRL},
-    {239, 1, 0, 1, 0, 0, MV_D_NUM, MV_SEC_VOICE, MV_ST_STORE, 255, "ENVSOLO", 0},
-    {241, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_DROP, 255, "EXTIN", MV_N_OSC2_EXT},
-    {242, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_DROP, 255, "VMSEND", MV_N_VMOD_SEND},
+    {236, 1, 0, 13, 0, 0, MV_D_ENUM, MV_SEC_OSC1, MV_ST_NEW, 255, "WARP", MV_N_OSC1_WARP},
+    {237, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC1, MV_ST_NEW, 255, "AMOUNT", 0},
+    {238, 1, 0, 13, 0, 0, MV_D_ENUM, MV_SEC_OSC2, MV_ST_NEW, 255, "WARP", MV_N_OSC2_WARP},
+    {239, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSC2, MV_ST_NEW, 255, "AMOUNT", 0},
+    {241, 1, 0, 120, 0, 0, MV_D_ENUM, MV_SEC_OSCC, MV_ST_NEW, 255, "PHASE", MV_N_WT_PHASE},
+    {242, 1, 0, 127, 0, 0, MV_D_NUM, MV_SEC_OSCC, MV_ST_NEW, 255, "RAND", 0},
     {243, 1, 0, 1, 0, 0, MV_D_ENUM, MV_SEC_VOICE, MV_ST_ADAPT, 255, "UNISON", MV_N_UNISON},
     {244, 1, 0, 50, 10, 0, MV_D_NUM, MV_SEC_VOICE, MV_ST_ADAPT, 255, "UNIDET", 0},
     {245, 1, 0, 2, 0, 0, MV_D_ENUM, MV_SEC_AMP, MV_ST_NEW, 255, "GAIN", MV_N_PATCH_GAIN},

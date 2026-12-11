@@ -37,6 +37,24 @@ static int slot_save(uint32_t i, const void *p, uint32_t n)
 }
 #include "mv_patch.c"
 #include "mv_prog.c"
+#if MV_PROGS
+#define MV_NFAC MV_NFACTORY
+#else
+#define MV_NFAC MV_NPROG
+#endif
+/* the factory set as the bank holds it: copied, then sanitized (Kris 11 Dec 2026: its JP indicator bytes, now WT's
+ * WARP / AMOUNT, cleared off WT; mv_prog.c copy) */
+static uint8_t FAC[MV_NFAC][MV_PATCH_BYTES], FAC_LO[MV_NFAC][MV_PATCH_BYTES];
+static void fac_init(void)
+{
+    uint32_t i;
+    mv_patch_t t;
+    for (i = 0; i < MV_NFAC; i++) {
+        memcpy(t.b, MV_FACTORY[i], MV_PATCH_BYTES); mv_patch_sanitize(&t); memcpy(FAC[i], t.b, MV_PATCH_BYTES);
+        memcpy(t.b, MV_FACTORY_LO[i], MV_PATCH_BYTES); mv_patch_sanitize(&t); memcpy(FAC_LO[i], t.b, MV_PATCH_BYTES);
+    }
+}
+
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
@@ -48,12 +66,13 @@ int main(void)
     mv_patch_t p, lo;
     uint8_t pf[MV_PF_N];
     uint32_t i;
+    fac_init();
     mv_prog_load(&g);
     CHECK(g.from_flash == 0u && !mv_prog_dirty(&g), "first boot: nothing in flash, nothing to save");
     for (i = 0; i < MV_NPROG; i++)
-        CHECK(!memcmp(g.bank[i].b, MV_FACTORY[i], MV_PATCH_BYTES) && !memcmp(g.lower[i].b, MV_FACTORY_LO[i], MV_PATCH_BYTES) &&
+        CHECK(!memcmp(g.bank[i].b, FAC[i], MV_PATCH_BYTES) && !memcmp(g.lower[i].b, FAC_LO[i], MV_PATCH_BYTES) &&
               !memcmp(g.perf[i], MV_FACTORY_PERF[i], MV_PF_N), "program %u = factory (upper, lower, perf)", i + 1u);
-    CHECK(!memcmp(g.bank[0].b, MV_FACTORY[0], 16) && !memcmp(g.bank[63].b, MV_FACTORY[63], 16),
+    CHECK(!memcmp(g.bank[0].b, FAC[0], 16) && !memcmp(g.bank[63].b, FAC[63], 16),
           "the bank's first and last names");    /* (by the factory table: the bank's contents may change) */
     /* WRITE: an edited performance into slot 20 (blob 1, lower blob 5, the perf slot) */
     p = *mv_prog_get(&g, 2); memcpy(p.b, "MY TEST PATCH   ", 16); p.b[41] = 10;
@@ -75,7 +94,7 @@ int main(void)
     CHECK(g.dirty == (2u | 0x20u | MV_PROG_PDIRTY), "WRITE to 20: blobs 1 and 5, the perf slot marked (%x)", g.dirty);
     /* SWAP 1 and 64 (blobs 0 and 3, lower 4 and 7) */
     mv_prog_swap(&g, 0, 63);
-    CHECK(!memcmp(g.bank[0].b, MV_FACTORY[63], 16) && !memcmp(g.bank[63].b, MV_FACTORY[0], 16), "SWAP 1 <-> 64");
+    CHECK(!memcmp(g.bank[0].b, FAC[63], 16) && !memcmp(g.bank[63].b, FAC[0], 16), "SWAP 1 <-> 64");
     CHECK(g.dirty == (0xBu | 0xB0u | MV_PROG_PDIRTY), "blobs 0 1 3, 4 5 7, perf marked (%x)", g.dirty);
     /* save: one record a call, only the marked ones */
     while (mv_prog_flush(&g) == 0) {}
@@ -87,10 +106,10 @@ int main(void)
     CHECK(h.from_flash == (0xBu | 0xB0u | MV_PROG_PDIRTY), "reload: 6 blobs and the perf from flash (%x)", h.from_flash);
     CHECK(!memcmp(h.bank[19].b, p.b, MV_PATCH_BYTES) && !memcmp(h.lower[19].b, lo.b, MV_PATCH_BYTES) &&
           h.perf[19][MV_PF_MODE] == MV_KEY_SPLIT && h.perf[19][MV_PF_SPLIT] == 55u, "reload: slot 20 as written (both patches, SPLIT 55)");
-    CHECK(!memcmp(h.bank[0].b, MV_FACTORY[63], 16) && !memcmp(h.bank[63].b, MV_FACTORY[0], 16), "reload: the swap");
+    CHECK(!memcmp(h.bank[0].b, FAC[63], 16) && !memcmp(h.bank[63].b, FAC[0], 16), "reload: the swap");
     /* FACTORY: slot 20 back */
     mv_prog_factory(&h, 19);
-    CHECK(!memcmp(h.bank[19].b, MV_FACTORY[19], MV_PATCH_BYTES) && !memcmp(h.perf[19], MV_FACTORY_PERF[19], MV_PF_N) &&
+    CHECK(!memcmp(h.bank[19].b, FAC[19], MV_PATCH_BYTES) && !memcmp(h.perf[19], MV_FACTORY_PERF[19], MV_PF_N) &&
           h.dirty == (2u | 0x20u | MV_PROG_PDIRTY), "FACTORY: slot 20 restored, its records marked");
     /* a flash with singles only (saved before the performance): upper as saved, lower = upper, SINGLE */
     memset(flen, 0, sizeof flen); memset(slen, 0, sizeof slen);
@@ -103,7 +122,7 @@ int main(void)
     }
     mv_prog_load(&h);
     CHECK(!memcmp(h.bank[5].b, p.b, MV_PATCH_BYTES) && !memcmp(h.lower[5].b, p.b, MV_PATCH_BYTES) &&
-          !memcmp(h.perf[5], MV_PERF_DEF, MV_PF_N) && !memcmp(h.lower[20].b, MV_FACTORY_LO[20], MV_PATCH_BYTES),
+          !memcmp(h.perf[5], MV_PERF_DEF, MV_PF_N) && !memcmp(h.lower[20].b, FAC_LO[20], MV_PATCH_BYTES),
           "an old flash: the saved single as it was, its lower a copy, SINGLE; the factory's elsewhere");
     /* the factory bank (A1): its id is stable and not 0; FACTORY ALL puts all 64 back and marks every record */
     CHECK(mv_prog_saved(&h) && mv_prog_factory_id() == mv_prog_factory_id() && mv_prog_factory_id() != 0u,
@@ -111,7 +130,7 @@ int main(void)
     h.dirty = 0;
     mv_prog_factory_all(&h);
     for (i = 0; i < MV_NPROG; i++)
-        if (memcmp(h.bank[i].b, MV_FACTORY[i], MV_PATCH_BYTES) || memcmp(h.lower[i].b, MV_FACTORY_LO[i], MV_PATCH_BYTES) ||
+        if (memcmp(h.bank[i].b, FAC[i], MV_PATCH_BYTES) || memcmp(h.lower[i].b, FAC_LO[i], MV_PATCH_BYTES) ||
             memcmp(h.perf[i], MV_FACTORY_PERF[i], MV_PROG_PERF)) break;
     CHECK(i == MV_NPROG && h.dirty == (0xFFu | MV_PROG_PDIRTY), "FACTORY ALL: all 64 the factory's, 8 blobs + perf marked (%x)", h.dirty);
     {   /* LFO1 SYNC bytes (Kris 5 Nov): 0..22 kept, 23 refused; the factory's slot 37 (BS Downward) at 1/4D */

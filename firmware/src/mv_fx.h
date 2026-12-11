@@ -21,7 +21,8 @@
  *   MONO LONG; only PAN L->R confirmed on the JE), L time = time byte / 127 x the type's maximum (625 ms panning,
  *   156 ms short, 1250 ms mono long; JP manual), at least 10 ms, R = L x the preset's R/L ratio; feedback = byte /
  *   127 (at most 0.99), wet = byte / 127 added to the dry at unity: a SEND, as the JP's Multi-FX measured (Kris 2
- *   Nov, 1b; the JT crossfades, dry = 1 - wet). The tap moves to a new time on the JT's slewed glide (X2). Level 0:
+ *   Nov, 1b; the JT crossfades, dry = 1 - wet). The tap moves to a new time on the JT's slewed glide (X2) while
+ *   anything sounds; with nothing to hear it takes the new time at once (MV_DLY_SNAP, mv_build.h: Kris 10 Dec). Level 0:
  *   the stage is off.
  * SYNC (Kris 7 Nov: fm1-port/mvance-fx-sync-proposal-2026-11-07.md, 3b 4a 5a): the engine works out, in the main loop,
  *   UPPER's DELAY SYNC and CHORUS SYNC RATE at the tempo (mv_voice.c mv_engine_sync) and hands mv_fx_set two words:

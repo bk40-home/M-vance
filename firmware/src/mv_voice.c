@@ -20,7 +20,9 @@ enum {
     B_AENV_A, B_AENV_D, B_AENV_S, B_AENV_R, B_PAN_MODE,
     B_TONE_BASS = 59, B_TONE_TREBLE = 60, B_BEND_UP = 67, B_BEND_DOWN = 68, B_PORTA_SW, B_PORTA_TIME, B_MONO,
     B_LEGATO, B_OSC_SHIFT = 73, B_MORPH_BEND = 152, B_VELO_SW = 155, B_OCT_CTRL = 240, B_UNISON = 243, B_UNI_DET = 244,
-    B_PATCH_GAIN = 245, B_OSC1_TABLE = 246, B_OSC2_TABLE = 247
+    B_PATCH_GAIN = 245, B_OSC1_TABLE = 246, B_OSC2_TABLE = 247,
+    B_WT_PHASE = 241, B_WT_RAND = 242,          /* WT's PHASE / RAND (Kris 11 Dec: JP bytes JT-80x0 never played) */
+    B_OSC1_WARP = 236, B_OSC1_WAMT, B_OSC2_WARP, B_OSC2_WAMT   /* WT's WARP / AMOUNT (likewise) */
 };
 
 #define LOG2_CTL 4u                             /* MV_CTL = 16 frames */
@@ -49,20 +51,22 @@ enum { MODE_POLY, MODE_MONO, MODE_UNISON };     /* play modes (mv_ev_drain) */
 #define W_JVTRI MV_W_TRIMOD                     /* (no JvTRI table: TRI-MOD stands in for TRIANGLE; mv_build.h MV_TRI_TABLE) */
 #endif
 /* OSC1 byte 30: SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK, SQR, SAW, TRIANGLE, and JT-80x0's own (Kris 2 Dec): 7 SINE,
- * 8 WT (its bank: byte 246 OSC1 TABLE; Kris 4 Dec, one WT wave) -> the waves ported so far (SUPER SAW and FEEDBACK have their own renderers, mv_ssaw /
- * mv_jfbk; their entries here are unused) */
+ * 8 WT (its bank: byte 246 OSC1 TABLE; Kris 4 Dec, one WT wave), 9 AJSAW (the Alpha Juno PWM saw, Kris 10 Dec; CTRL1 PW/PWM, CTRL2 PWM RATE: 11 Dec),
+ * 10 HYPERSAW (the Virus TI's, Kris 11 Dec; CTRL1 SPREAD, CTRL2 DENSITY) -> the waves ported so far (SUPER SAW, FEEDBACK and
+ * HYPERSAW have their own renderers, mv_ssaw / mv_jfbk / mv_hsaw; their entries here are unused) */
 #if MV_WT
 #define W_WT MV_W_WT
 #else
 #define W_WT MV_W_SAW                           /* (no tables built in, mv_build.h MV_WT: SAW stands in) */
 #endif
-#define OSC1_NW 9u
+#define OSC1_NW 11u
 #define OSC2_NW 6u
 static const uint8_t OSC1_W[OSC1_NW] = {MV_W_SAW, MV_W_TRIMOD, MV_W_SAW, MV_W_SAW, MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SINE,
-                                        W_WT};
+                                        W_WT, MV_W_AJSAW, MV_W_SAW};
 /* which waves read CTRL2 as LFO1 -> CTRL1 depth (PWM, SHAPE, OFFSET): OSC1 TRI MOD / SQR / SAW / TRI, OSC2
  * SQR / SAW / TRI. The others: SUPER SAW MIX, NOISE RESO, FEEDBACK amount */
-static const uint8_t OSC1_C2LFO[OSC1_NW] = {0, 1, 0, 0, 1, 1, 1, 0, 1};   /* (WT: CTRL2 = LFO1 -> SCAN) */
+static const uint8_t OSC1_C2LFO[OSC1_NW] = {0, 1, 0, 0, 1, 1, 1, 0, 1, 0, 0};   /* (WT: CTRL2 = LFO1 -> SCAN. AJSAW: CTRL2 is
+                                                   PWM RATE, its own LFO: see voice_block) */
 static const uint8_t OSC2_C2LFO[OSC2_NW] = {1, 1, 1, 0, 0, 1};
 /* OSC2 byte 33: SQR, SAW, TRIANGLE, NOISE, and JT-80x0's 4 SINE, 5 WT (its bank: byte 247 OSC2 TABLE) */
 static const uint8_t OSC2_W[OSC2_NW] = {MV_W_SQR, MV_W_SAW, W_JVTRI, MV_W_SAW, MV_W_SINE, W_WT};
@@ -192,6 +196,7 @@ void mv_engine_init(mv_engine_t *e)
         mv_ssaw_set(&p->ss, 0, 0, 0);
         p->ss.rng = 0x9E3779B9u * (v + 1u);     /* each voice its own phase sequence */
         mv_jfbk_init(&p->fb, e->jf_line[v]);
+        mv_hsaw_init(&p->hs, 0x7F4A7C15u * (v + 1u));   /* HYPERSAW: each voice its own phase sequence */
         mv_flt_reset(&p->nf[0]); mv_flt_reset(&p->nf[1]);
         p->nkey[0][0] = p->nkey[1][0] = 0xFF;   /* forces the first mv_flt_lp */
         p->nrng = 0x2F6E2B1u + v * 65537u;      /* (decimal: the build reads hex 0x1xxxx as a register address) */
@@ -201,6 +206,7 @@ void mv_engine_init(mv_engine_t *e)
         mv_part_t *P = &e->part[v];
         mv_lfo_init(&P->lfo1, v ? 0x2468ACEu : 0x1234567u);
         mv_lfo_init(&P->lfo2, v ? 0x13579BDu : 0x7654321u);
+        mv_lfo_init(&P->pwm, 0x2F1C3A5u); P->pwm_u = 0;
         P->nstack = 0; P->uni_note = -1; P->mode = MODE_POLY; P->last_inc = 0; P->bal_g = 32768;
         P->v0 = 0; P->nvp = v ? 0u : MV_NV;
     }
@@ -289,6 +295,19 @@ static void strike(mv_engine_t *e, mv_part_t *P, const uint8_t *b, mv_voice_t *p
         p->sync_live = 0;                       /* the sync clock re-seeds from OSC1 */
         mv_ssaw_key(&p->ss);                    /* SUPER SAW: seven new random phases (Szabo 3.4) */
         mv_jfbk_key(&p->fb, ph0);               /* FEEDBACK: every note fresh, from OSC1's phase */
+        mv_hsaw_key(&p->hs);                    /* HYPERSAW: nine new random phases (the TI never resets them) */
+    }
+    if (b[B_WT_PHASE] != 0u) {                  /* WT's PHASE (Kris 11 Dec 2026, warp stage 1; Serum's PHASE / RAND): a WT
+                                                   oscillator starts EVERY note (a steal, MONO's next) at PHASE, 3 degrees a
+                                                   step, plus up to RAND / 128 of a cycle at random, each oscillator its own.
+                                                   FREE (0): as above. Legato does not strike, so it runs on, as Serum's */
+        const uint32_t ph = (uint32_t)(b[B_WT_PHASE] - 1u) * 35791394u;   /* x 2^32 / 120 (to 2e-8 of a cycle) */
+        const uint32_t rnd = b[B_WT_RAND];
+        uint32_t h = (e->ages + 0x7F4A7C15u) * 2654435761u, r1, r2;
+        h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+        r1 = h; r2 = (h * 3266489917u) ^ (h >> 16);
+        if (b[B_OSC1_WAVE] == MV_OSC1_WT) p->o1.ph = ph + (rnd >= 127u ? r1 : (r1 >> 7) * rnd);
+        if (b[B_OSC2_WAVE] == MV_OSC2_WT) p->o2.ph = ph + (rnd >= 127u ? r2 : (r2 >> 7) * rnd);
     }
 }
 
@@ -659,7 +678,7 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     int32_t a[MV_CTL], c[MV_CTL];
     int32_t ae, fe, pe, mod, base, p1, p2, code, bal, g1, g2, gain, step, kb, i, rl, re, xk;
     uint32_t w1 = OSC1_W[W1_IX(b[B_OSC1_WAVE])];
-    uint32_t w2 = OSC2_W[W2_IX(b[B_OSC2_WAVE])], dest = b[B_MOD_DEST], mode, ssaw, jfbk;
+    uint32_t w2 = OSC2_W[W2_IX(b[B_OSC2_WAVE])], dest = b[B_MOD_DEST], mode, ssaw, jfbk, hsaw;
 
     (void)e;                                    /* (the profile build times through it) */
     /* envelopes, levels Q30 */
@@ -707,11 +726,22 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     /* oscillator shapes: CTRL1, with LFO1 x CTRL2 where CTRL2 is that depth (faded like every LFO1 depth) */
     ssaw = b[B_OSC1_WAVE] == 0u;
     jfbk = b[B_OSC1_WAVE] == 3u;
-    if (w1 == MV_W_WT) p->o1.wtb = b[B_OSC1_TABLE];   /* the bank: TABLE (before its shape; mv_osc holds it in range) */
-    if (w2 == MV_W_WT) p->o2.wtb = b[B_OSC2_TABLE];
+    hsaw = b[B_OSC1_WAVE] == MV_OSC1_HSAW;
+    if (w1 == MV_W_WT) {                        /* the bank: TABLE (before its shape; mv_osc holds it in range); its */
+        p->o1.wtb = b[B_OSC1_TABLE];            /* WARP and AMOUNT (Kris 11 Dec, warp stage 2) */
+        p->o1.wm = b[B_OSC1_WARP]; p->o1.wa = b[B_OSC1_WAMT];
+    }
+    if (w2 == MV_W_WT) { p->o2.wtb = b[B_OSC2_TABLE]; p->o2.wm = b[B_OSC2_WARP]; p->o2.wa = b[B_OSC2_WAMT]; }
     if (ssaw) mv_ssaw_set(&p->ss, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2]);
     else if (jfbk) mv_jfbk_set(&p->fb, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2]);
-    else mv_osc_shape(&p->o1, w1, b[B_OSC1_C1], OSC1_C2LFO[W1_IX(b[B_OSC1_WAVE])]
+    else if (hsaw) mv_hsaw_set(&p->hs, p->o1.inc, b[B_OSC1_C1], b[B_OSC1_C2], 0u);   /* SPREAD, DENSITY; no SUB knob */
+    else if (w1 == MV_W_AJSAW && b[B_OSC1_C2]) {
+        /* AJ SAW, the Alpha Juno's law (Kris 11 Dec): PWM RATE (CTRL2) > 0 makes CTRL1 (PW/PWM) the depth: the width
+         * sweeps from a plain saw (0) up to CTRL1 and back on the part's PWM triangle; RATE 0: CTRL1 the width */
+        const uint32_t c1 = b[B_OSC1_C1] > 127u ? 127u : b[B_OSC1_C1];
+        const uint32_t u = (uint32_t)(e->part[p->part].pwm_u + 32768) >> 1;   /* 0..32768 */
+        mv_osc_shape(&p->o1, w1, 0u, (int32_t)(c1 * u / 127u));
+    } else mv_osc_shape(&p->o1, w1, b[B_OSC1_C1], OSC1_C2LFO[W1_IX(b[B_OSC1_WAVE])]
                       ? (int32_t)(((int64_t)((l1u * (int32_t)b[B_OSC1_C2] * 258) >> 15) * l1g) >> 30) : 0);
     mv_osc_shape(&p->o2, w2, b[B_OSC2_C1], OSC2_C2LFO[W2_IX(b[B_OSC2_WAVE])]
                  ? (int32_t)(((int64_t)((l1u * (int32_t)b[B_OSC2_C2] * 258) >> 15) * l1g) >> 30) : 0);
@@ -726,7 +756,7 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
 #endif
     /* OSC1 / OSC2 coupling (JP-8000 manual p.59; JT OscSection, JpXmod): render only what is heard or used */
     {
-        uint32_t own = b[B_OSC1_WAVE] == 0u || b[B_OSC1_WAVE] == 3u;   /* SUPER SAW / FEEDBACK: no sync, X-MOD */
+        uint32_t own = ssaw || jfbk || hsaw;    /* SUPER SAW / FEEDBACK / HYPERSAW: no sync, X-MOD */
         uint32_t ring = b[B_RING] != 0u, sync = b[B_OSC2_SYNC] != 0u && !own;
         uint32_t xmod = xk > 0 && !own;
         uint32_t need2 = g2 > 0 || ring || xmod, need1 = g1 > 0 || ring;
@@ -775,6 +805,8 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
                 mv_ssaw_render(&p->ss, a, MV_CTL);
             } else if (jfbk) {
                 mv_jfbk_render(&p->fb, a, MV_CTL);
+            } else if (hsaw) {
+                mv_hsaw_render(&p->hs, a, MV_CTL);
             } else {
                 mv_osc_render(&p->o1, w1, a, MV_CTL);
             }
@@ -1050,6 +1082,11 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
             l1u[i] = mv_lfo_tick(&P->lfo1);
             l1g[i] = P->lfo1.gain;
             l2u[i] = mv_lfo_tick(&P->lfo2);
+            /* AJ SAW's PWM LFO (Kris 11 Dec): a triangle at PWM RATE (OSC1 CTRL2) on LFO1's rate table (~0.06 Hz at 1,
+             * 12 Hz at 102, 27 Hz at 127) until the Alpha Juno's is measured; never keyed, so it runs free; it runs
+             * whatever the wave (one add), read only by AJSAW with RATE > 0 */
+            mv_lfo1_set(&P->pwm, MV_LFO_TRI, pb[B_OSC1_C2], 0u);
+            P->pwm_u = mv_lfo_tick(&P->pwm);
             bend_q8[i] = mv_bend_q8(e->bend14, pb[B_BEND_UP], pb[B_BEND_DOWN]);
         }
         {

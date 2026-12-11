@@ -27,8 +27,8 @@ arpeggiator, a two-track sequencer and 64 programs, on twelve voices.
 | | |
 | --- | --- |
 | **Voices** | 12 on the FM-1's two cores (8 if its second core is off; 8 on the SMK-37 and as an fm1-dock module). POLY, MONO (last note, LEGATO), UNISON (every voice on one note, DETUNE), PORTAMENTO in every mode. A VOICES limit (GLOBAL). |
-| **OSC 1** | SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE, and JT-80x0's own SINE and WT (wavetable). CTRL 1 and CTRL 2 change job with the wave, as on the JP. On WT, TABLE picks the bank, CTRL 1 SCANs through its waves (crossfading) and CTRL 2 lets LFO 1 sweep the scan; the page draws the whole table with the wave playing lit. |
-| **OSC 2** | SQUARE, SAW, TRIANGLE, NOISE, and SINE and WT (its own TABLE, on OSC 2 2/2). SYNC to OSC 1, RANGE ±25 semitones with the WIDE ends, FINE. |
+| **OSC 1** | SUPER SAW, TRIANGLE MOD, NOISE, FEEDBACK OSC, SQUARE, SAW, TRIANGLE, and JT-80x0's own SINE, WT (wavetable), AJ SAW and HYPERSAW. CTRL 1 and CTRL 2 change job with the wave, as on the JP. On WT, TABLE picks the bank, CTRL 1 SCANs through its waves (crossfading) and CTRL 2 lets LFO 1 sweep the scan; the page draws the whole table with the wave playing lit. OSC 1 2/2: WARP (SYNC, SYNC WIN, SYNC 1/2 WIN, BEND+ / - / +-, PWM, ASYM+ / - / +-, MIRROR: how the table is read; FLIP and QUANT: what comes out) and AMOUNT, PHASE (FREE, or where every note starts, 0 to 357 degrees) and RAND (a random spread on it); PHASE and RAND start both WT oscillators. AJ SAW is the Alpha Juno's PWM saw: CTRL 1 is its PW (0 a plain saw, up to thin double teeth), CTRL 2 lets LFO 1 sweep it. HYPERSAW is the Virus TI's HyperSaw, measured on the TI's own DSP code: CTRL 1 SPREADs up to nine saws (to +-137 cents), CTRL 2 sets the DENSITY (1 to 9 saws, smoothly in between). |
+| **OSC 2** | SQUARE, SAW, TRIANGLE, NOISE, and SINE and WT, laid out as OSC 1: 1/3 WAVE CTRL 1 CTRL 2 TABLE, 2/3 its own WARP and AMOUNT with the shared PHASE and RAND, 3/3 RANGE ±25 semitones with the WIDE ends, FINE, SYNC to OSC 1. |
 | **Common** | RING, X-MOD, BALANCE, OSC SHIFT. PITCH ENV: attack, decay, depth up to ±4 octaves. |
 | **Filter** | The JP filter: LPF, BPF, HPF at −12 or −24 dB, RESONANCE, KEY FOLLOW, LFO 1 / LFO 2 depths, FILTER ENV (ADSR). JT-80x0's own: SH-101 and MOOG filter types, and OCT CTRL, which scales how far the envelope and LFOs move the cutoff, for finer control. |
 | **Amp** | AMP ENV (ADSR), LEVEL, tremolo from either LFO, AUTO PAN or a fixed pan position. |
@@ -94,7 +94,7 @@ builds the earlier amber panel.
 | Button | Pages |
 | --- | --- |
 | **LFO** | LFO 1/3 (WAVE, RATE 1, FADE, DEST), LFO 2/3 (RATE 2, DEPTH SELECT, pitch LFO 1, pitch LFO 2), LFO 3/3 (SYNC 1) |
-| **EDIT** | OSC 1, OSC 2 (2 pages), OSC COMMON |
+| **EDIT** | OSC 1 (2 pages), OSC 2 (3 pages), OSC COMMON |
 | **ENV** | PITCH ENV, FILTER ENV, AMP ENV |
 | **SEL** | FILTER (3 pages: the third OCT CTRL), AMP |
 | **FX** | TONE, MULTI-FX, DELAY, REVERB (2 pages, global) |

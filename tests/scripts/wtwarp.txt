@@ -1,0 +1,185 @@
+# WT's WARP (Kris 11 Dec 2026, warp stages 2 and 3): every warp in turn on OSC 1 (the first TABLE), a held C3 while
+# AMOUNT sweeps 0 -> 127 over a second, then back to 0. Shots of OSC 1 2/2 with each warp at AMOUNT 127 (the lit wave
+# drawn warped). Program 1 (Pluck 01); filter open. FM-1 ids: SEL 3, EDIT 6; KNOB1..4 enc 2..5.
+#   from 1.0 s, every 1.6 s: SYNC, SYNC WIN, SYNC 1/2 WIN, BEND+, BEND-, BEND+-, PWM, ASYM+, ASYM-, ASYM+-, MIRROR,
+#   FLIP, QUANT
+100 btn 6
+150 enc 2 -9
+160 enc 2 8
+170 enc 3 -127
+200 btn 3
+250 enc 4 127
+300 enc 5 -127
+400 btn 6
+450 btn 6
+500 enc 2 -20
+900 enc 2 1
+1000 midi 0x90 48 100
+1100 enc 3 16
+1200 enc 3 16
+1300 enc 3 16
+1400 enc 3 16
+1500 enc 3 16
+1600 enc 3 16
+1700 enc 3 16
+1800 enc 3 16
+1900 shot
+2000 enc 3 -127
+2300 midi 0x80 48 0
+2500 enc 2 1
+2600 midi 0x90 48 100
+2700 enc 3 16
+2800 enc 3 16
+2900 enc 3 16
+3000 enc 3 16
+3100 enc 3 16
+3200 enc 3 16
+3300 enc 3 16
+3400 enc 3 16
+3500 shot
+3600 enc 3 -127
+3900 midi 0x80 48 0
+4100 enc 2 1
+4200 midi 0x90 48 100
+4300 enc 3 16
+4400 enc 3 16
+4500 enc 3 16
+4600 enc 3 16
+4700 enc 3 16
+4800 enc 3 16
+4900 enc 3 16
+5000 enc 3 16
+5100 shot
+5200 enc 3 -127
+5500 midi 0x80 48 0
+5700 enc 2 1
+5800 midi 0x90 48 100
+5900 enc 3 16
+6000 enc 3 16
+6100 enc 3 16
+6200 enc 3 16
+6300 enc 3 16
+6400 enc 3 16
+6500 enc 3 16
+6600 enc 3 16
+6700 shot
+6800 enc 3 -127
+7100 midi 0x80 48 0
+7300 enc 2 1
+7400 midi 0x90 48 100
+7500 enc 3 16
+7600 enc 3 16
+7700 enc 3 16
+7800 enc 3 16
+7900 enc 3 16
+8000 enc 3 16
+8100 enc 3 16
+8200 enc 3 16
+8300 shot
+8400 enc 3 -127
+8700 midi 0x80 48 0
+8900 enc 2 1
+9000 midi 0x90 48 100
+9100 enc 3 16
+9200 enc 3 16
+9300 enc 3 16
+9400 enc 3 16
+9500 enc 3 16
+9600 enc 3 16
+9700 enc 3 16
+9800 enc 3 16
+9900 shot
+10000 enc 3 -127
+10300 midi 0x80 48 0
+10500 enc 2 1
+10600 midi 0x90 48 100
+10700 enc 3 16
+10800 enc 3 16
+10900 enc 3 16
+11000 enc 3 16
+11100 enc 3 16
+11200 enc 3 16
+11300 enc 3 16
+11400 enc 3 16
+11500 shot
+11600 enc 3 -127
+11900 midi 0x80 48 0
+12100 enc 2 1
+12200 midi 0x90 48 100
+12300 enc 3 16
+12400 enc 3 16
+12500 enc 3 16
+12600 enc 3 16
+12700 enc 3 16
+12800 enc 3 16
+12900 enc 3 16
+13000 enc 3 16
+13100 shot
+13200 enc 3 -127
+13500 midi 0x80 48 0
+13700 enc 2 1
+13800 midi 0x90 48 100
+13900 enc 3 16
+14000 enc 3 16
+14100 enc 3 16
+14200 enc 3 16
+14300 enc 3 16
+14400 enc 3 16
+14500 enc 3 16
+14600 enc 3 16
+14700 shot
+14800 enc 3 -127
+15100 midi 0x80 48 0
+15300 enc 2 1
+15400 midi 0x90 48 100
+15500 enc 3 16
+15600 enc 3 16
+15700 enc 3 16
+15800 enc 3 16
+15900 enc 3 16
+16000 enc 3 16
+16100 enc 3 16
+16200 enc 3 16
+16300 shot
+16400 enc 3 -127
+16700 midi 0x80 48 0
+16900 enc 2 1
+17000 midi 0x90 48 100
+17100 enc 3 16
+17200 enc 3 16
+17300 enc 3 16
+17400 enc 3 16
+17500 enc 3 16
+17600 enc 3 16
+17700 enc 3 16
+17800 enc 3 16
+17900 shot
+18000 enc 3 -127
+18300 midi 0x80 48 0
+18500 enc 2 1
+18600 midi 0x90 48 100
+18700 enc 3 16
+18800 enc 3 16
+18900 enc 3 16
+19000 enc 3 16
+19100 enc 3 16
+19200 enc 3 16
+19300 enc 3 16
+19400 enc 3 16
+19500 shot
+19600 enc 3 -127
+19900 midi 0x80 48 0
+20100 enc 2 1
+20200 midi 0x90 48 100
+20300 enc 3 16
+20400 enc 3 16
+20500 enc 3 16
+20600 enc 3 16
+20700 enc 3 16
+20800 enc 3 16
+20900 enc 3 16
+21000 enc 3 16
+21100 shot
+21200 enc 3 -127
+21500 midi 0x80 48 0
+21800 end

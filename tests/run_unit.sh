@@ -14,7 +14,7 @@ git diff --quiet -- firmware/gen/ 2>/dev/null || echo "note: firmware/gen/ chang
 # hal/): caught here first. The ROM-constant check reads the chip's disassembly, so only ./build.sh can run it.
 python3 -c "import sys; sys.path.insert(0, 'tools'); import build; e = build.mmio_check(); print(*e, sep='\n'); sys.exit(1 if e else 0)"
 echo "mmio_check: ok"
-for t in mv_fixed_test mv_patch_test mv_pitch_test mv_env_test mv_lfo_test mv_jvtri_test mv_arp_test mv_seq_test mv_seq_auto_test mv_clip_test mv_lim_test mv_fader_test mv_prog_test mv_prog1_test mv_voice_test; do
+for t in mv_fixed_test mv_patch_test mv_pitch_test mv_env_test mv_lfo_test mv_jvtri_test mv_arp_test mv_seq_test mv_seq_auto_test mv_clip_test mv_lim_test mv_fader_test mv_prog_test mv_prog1_test mv_voice_test mv_fx_snap_test mv_wtphase_test; do
     cc $CF -o "$OUT/$t" "tests/$t.c" -lm
     "$OUT/$t"
 done
@@ -26,8 +26,16 @@ cc $CF -Wdouble-promotion -o "$OUT/mv_fltx_test" tests/mv_fltx_test.c -lm && "$O
 # SINE (OSC1 7 / OSC2 4, Kris 2 Dec): level and purity of the table read; the wavetables (gen_wt.py checks its levels)
 python3 tools/gen_wt.py
 cc $CF -o "$OUT/mv_sine_test" tests/mv_sine_test.c -lm && "$OUT/mv_sine_test"
+# AJ SAW (OSC1 9, Kris 10 Dec): the Alpha Juno PWM saw against its double reference, DC, aliasing, sync / X-MOD
+cc $CF -Wdouble-promotion -o "$OUT/mv_ajsaw_test" tests/mv_ajsaw_test.c -lm && "$OUT/mv_ajsaw_test"
+# HYPERSAW (OSC1 10, Kris 11 Dec): the Virus TI's, its tables (tools/gen_hsaw.py) against the law in double, steps,
+# block size, level, DC, the 4-point BLEP's aliasing, SUB
+python3 tools/gen_hsaw.py
+cc $CF -Wdouble-promotion -o "$OUT/mv_hsaw_test" tests/mv_hsaw_test.c -lm && "$OUT/mv_hsaw_test"
 # the FEEDBACK OSC (the JP's loop, 7 Dec): the port brief's checks against the JE-8086 figures
 cc $CF -o "$OUT/mv_jfbk_test" tests/mv_jfbk_test.c -lm && "$OUT/mv_jfbk_test"
+# WT's WARP (Kris 11 Dec, warp stage 2): AMOUNT 0 = the plain reader, each warp's read phase, range, mip level, the picture
+cc $CF -Wdouble-promotion -o "$OUT/mv_wtwarp_test" tests/mv_wtwarp_test.c -lm && "$OUT/mv_wtwarp_test"
 # the wavetable audition bank (MV_WT_AUD, Kris 7 Dec: wavetables A2; the simulator's editor fills it)
 cc $CF -Wdouble-promotion -DMV_WT_AUD=1 -o "$OUT/mv_wt_aud_test" tests/mv_wt_aud_test.c -lm && "$OUT/mv_wt_aud_test"
 # the OSC pages' whole-TABLE stack (Kris 8 Dec, 1a / 2b): the frames, where a WT oscillator reads its bank
@@ -60,6 +68,7 @@ else
 fi
 python3 tests/mid2clip_test.py                 # the factory clips tool (tools/mid2clip.py): loops, coding
 python3 tests/fx_sync_import_test.py           # DELAY / CHORUS SYNC through the three importers (Kris 7 Nov)
+python3 tests/jp8x2syx_test.py                # JUP-8000 V .jp8x to JP-8080 SysEx (tools/jp8x2syx.py, Kris 11 Dec)
 # the USB audio output (firmware/src/uac_out.c: integer port of felucca-bsp's, against its float law) and the USB
 # descriptors with it (firmware/src/usb.c; -Wno-int-to-pointer-cast: hal/'s register addresses on a 64-bit computer)
 cc $CF -D_DEFAULT_SOURCE -Wdouble-promotion -o "$OUT/uac_out_test" tests/uac_out_test.c -lm

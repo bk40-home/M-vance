@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Patch Lab, the browser page (served by tools/lab/serve.py): type a description; search the library (G1) or
+     generate new versions of the best finds (G2); listen; take the bank. The fm1-kit look (sim/theme.css, theme.js:
+     the simulator's, the bank editor's and the library's themes). Everything it needs from the server goes through
+     the `api` object below; a later version that runs in the browser alone (after Gate 2) replaces that object and
+     keeps the rest. -->
+<html lang="en" data-theme="sea">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patch Lab</title>
+<link rel="stylesheet" href="/sim/theme.css">
+<script src="/sim/theme.js"></script>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100vh }
+  .kit-top .sub { color: var(--dim); font-size: 12px }
+  #health { font-size: 11px }
+  #health.ready { background: var(--fill); color: var(--theme) }
+  #health.error { background: var(--warn); color: var(--on-theme) }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 16px; padding: 16px; max-width: 1280px; margin: auto }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; padding: 10px } }
+  .panel { padding: 14px 16px; margin-bottom: 16px }
+  h2 { font-size: 14px; margin: 0 0 10px }
+  #text { width: 100%; font-size: 16px; padding: 9px 11px }
+  #text:focus { border-color: var(--theme); outline: none }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; align-items: end }
+  .row label { display: flex; flex-direction: column; gap: 4px }
+  .row label select { font: 400 13px var(--font); letter-spacing: normal; text-transform: none; color: var(--text) }
+  .row button.primary { padding: 7px 20px }
+  .note { color: var(--dim); font-size: 12px }
+  .examples { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center }
+  .examples button { border-radius: 11px; padding: 2px 10px; font-size: 12px; color: var(--dim) }
+  .chip.no { background: color-mix(in srgb, var(--warn) 25%, var(--surf)); color: var(--text) }
+  .bar { height: 4px; background: var(--raised); border-radius: 2px; overflow: hidden; margin-top: 12px; visibility: hidden }
+  .bar.on { visibility: visible } .bar i { display: block; height: 100%; width: 0; background: var(--theme); transition: width .4s }
+  .bar.spin i { width: 30%; animation: slide 1.1s ease-in-out infinite }
+  @keyframes slide { from { margin-left: -30% } to { margin-left: 100% } }
+  #status { font-size: 13px; color: var(--dim); margin-top: 6px } #status:empty { display: none }
+  #status.err { color: var(--warn) }
+  details summary { cursor: pointer; color: var(--dim); font-size: 12px; margin-top: 6px }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px; font-size: 11.5px;
+        max-height: 200px; overflow: auto; white-space: pre-wrap; margin: 6px 0 0 }
+  #results { display: none }
+  #readas { margin-bottom: 6px }
+  .res { display: grid; grid-template-columns: 24px 36px minmax(0, 1fr) auto; gap: 2px 10px; align-items: center;
+         padding: 8px 0; border-top: 1px solid var(--line) }
+  .res:first-child { border-top: 0 }
+  .res .k { color: var(--dim); font-size: 12px; text-align: right }
+  .res .name { font-weight: 600 } .res .file { color: var(--dim); font-size: 11.5px; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap } .res .score { font-variant-numeric: tabular-nums; font-size: 12px; color: var(--dim) }
+  .res .score.up { color: var(--theme); font-weight: 600 }
+  .pair { border-top: 1px solid var(--line); padding: 6px 0 8px } .pair:first-child { border-top: 0 }
+  .pair .res { border-top: 0; padding: 4px 0 }
+  .pair .changes { margin: 2px 0 0 70px; font-size: 11.5px; color: var(--dim); font-family: ui-monospace, monospace;
+                   word-break: break-word }
+  button.play { width: 34px; height: 30px; padding: 0; justify-content: center }
+  button.play.on { background: var(--theme); border-color: var(--theme); color: var(--on-theme) }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px }
+  /* controls (design refresh R1): category, sliders, switches - read from the words, then editable */
+  #controls { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px }
+  #controls[hidden] { display: none }
+  .ctl-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px }
+  .sliders { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 4px 18px }
+  .sl { display: grid; grid-template-columns: 18px 82px minmax(0, 1fr) 30px; align-items: center; gap: 6px; font-size: 12.5px }
+  .sl input[type=range] { width: 100%; accent-color: var(--theme) }
+  .sl.off input[type=range] { opacity: .3 } .sl.off .v { color: var(--dim) }
+  .sl .v { font-variant-numeric: tabular-nums; text-align: right; color: var(--text) }
+  .sl label { color: var(--dim) }
+  .switches { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px }
+  .switches button { border-radius: 11px; padding: 2px 10px; font-size: 12px; color: var(--dim) }
+  .switches button.on { background: var(--theme); border-color: var(--theme); color: var(--on-theme) }
+  .switches button.no { background: color-mix(in srgb, var(--warn) 25%, var(--surf)); color: var(--text); text-decoration: line-through }
+  .attrs { font-size: 11.5px; color: var(--dim) }
+  /* V1 / V2: the words as read, and teaching one */
+  #heard { margin-top: 8px; min-height: 1.2em; font-size: 12px }
+  #heard .chip { cursor: default } #heard .chip.mine { outline: 1px solid var(--accent) }
+  #heard .chip.unk { background: transparent; border: 1px dashed var(--line); color: var(--dim); cursor: pointer }
+  .teach { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 12.5px }
+  .teach input { width: 130px }
+  #mywords { font-size: 12px } #mywords li { display: inline-flex; gap: 4px; align-items: center; margin: 2px 8px 2px 0 }
+  #mywords button { padding: 0 6px; font-size: 11px }
+  /* step 2: rating each result */
+  .rate { grid-column: 3 / 5; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 2px }
+  .rate button { padding: 1px 8px; font-size: 12px; border-radius: 11px }
+  .rate button.up.on { background: var(--ok, #48D17A); border-color: var(--ok, #48D17A); color: var(--on-theme) }
+  .rate button.down.on { background: var(--warn); border-color: var(--warn); color: var(--on-theme) }
+  .rate .nudges { display: none; flex-wrap: wrap; gap: 4px } .rate.open .nudges { display: flex }
+  .rate .nudges button { color: var(--dim) } .rate .nudges button.on { background: var(--fill); color: var(--text);
+    border-color: var(--theme) }
+  #taste { margin-top: 8px } .attrs b { color: var(--text); font-weight: 600 }
+  #runs { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto }
+  #runs li { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px }
+  #runs li:hover { background: var(--raised) } #runs li.sel { background: var(--fill) }
+  #runs li small { display: block; color: var(--dim); font-size: 11px }
+</style></head>
+<body>
+<div class="kit-top">
+  <span class="name">Patch Lab</span><span class="sub">JP-80x0 sounds from a description</span>
+  <span class="chip" id="health">starting</span>
+  <span class="spacer"></span>
+  <label>Theme <select data-theme-picker aria-label="Theme"></select></label>
+</div>
+<main>
+<section>
+  <div class="panel">
+    <input id="text" maxlength="300" autocomplete="off" placeholder="Describe a sound, e.g. dark evolving pad with slow chorus">
+    <div id="heard"></div>
+    <div class="row">
+      <label class="lab">Mode<select id="mode">
+        <option value="search">Search the library (G1)</option>
+        <option value="generate">Generate new versions (G2)</option>
+        <option value="create" disabled>Create new patches (G3)</option>
+      </select></label>
+      <label class="lab"><span id="nlabel">Results</span><select id="n"></select></label>
+      <button class="primary" id="go">Search</button>
+    </div>
+    <p class="note" id="modenote"></p>
+    <div id="controls">
+      <div class="ctl-head"><span class="lab">Controls</span>
+        <label class="note">Category <select id="cat"></select></label>
+        <span class="note">Read from your words; change any of them. A slider counts only when ticked.</span></div>
+      <div class="sliders" id="sliders"></div>
+      <div class="switches" id="switches"></div>
+      <div class="teach"><span class="lab">Teach</span>
+        <span class="note">Save these controls as a word:</span>
+        <input id="newword" maxlength="40" placeholder="e.g. lush" aria-label="word to save">
+        <button id="saveword">Save word</button><span class="note" id="wordmsg"></span></div>
+      <details><summary class="note">My words (<span id="nmine">0</span>)</summary><ul id="mywords"></ul></details>
+    </div>
+    <div class="examples"><span class="lab">Try</span>
+      <button>dark evolving pad with slow chorus</button><button>fat mono bass with glide, no delay</button>
+      <button>bright plucky lead without chorus or delay</button><button>huge supersaw lead with echo</button>
+      <button>a warm string swell</button>
+    </div>
+    <div class="bar" id="bar"><i></i></div>
+    <div id="status"></div>
+    <details id="logbox" hidden><summary>Log</summary><pre id="log"></pre></details>
+  </div>
+
+  <div class="panel" id="results">
+    <h2 id="rtitle"></h2>
+    <div id="readas"></div>
+    <div id="list"></div>
+    <div class="btns">
+      <a class="btn primary" id="dl">Download bank (.syx)</a>
+      <a class="btn" id="ed" target="_blank">Open in bank editor</a>
+      <button id="more" hidden title="the same controls, a fresh batch">More like these</button>
+    </div>
+    <p class="note" id="banknote"></p>
+    <p class="note" id="taste"></p>
+  </div>
+</section>
+<aside>
+  <div class="panel"><h2>Earlier runs</h2><ul id="runs"></ul></div>
+</aside>
+</main>
+<audio id="player" preload="none"></audio>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+
+// ---- the server interface (serve.py). The only part that knows there is a server.
+const api = {
+  async health() { return this._json(await fetch("/api/health")); },
+  async rate(body) { return this._json(await fetch("/api/rate", { method: "POST", body: JSON.stringify(body) })); },
+  async rated(id) { return this._json(await fetch("/api/rated/" + encodeURIComponent(id))); },
+  async taste() { return this._json(await fetch("/api/taste")); },
+  async words() { return this._json(await fetch("/api/words")); },
+  async saveWord(word, controls) { return this._json(await fetch("/api/words", { method: "POST",
+    body: JSON.stringify({ word, controls }) })); },
+  async deleteWord(word) { return this._json(await fetch("/api/words/delete", { method: "POST",
+    body: JSON.stringify({ word }) })); },
+  async parse(text) { return this._json(await fetch("/api/parse", { method: "POST", body: JSON.stringify({ text }) })); },
+  async run(body) { return this._json(await fetch("/api/run", { method: "POST", body: JSON.stringify(body) })); },
+  async status(id) { return this._json(await fetch("/api/status/" + encodeURIComponent(id))); },
+  async runs() { return this._json(await fetch("/api/runs")); },
+  file(id, path) { return "/files/" + encodeURIComponent(id) + "/" + path; },
+  editor(bankUrl) { return "/sim/bank/editor.html?load=" + encodeURIComponent(bankUrl); },
+  async _json(r) { const d = await r.json(); if (!r.ok) throw new Error(d.error || "HTTP " + r.status); return d; },
+};
+
+// ---- modes: what n means and what to tell the user
+const MODE = {
+  search: { button: "Search", nlabel: "Results", n: [4, 8, 16], def: 8,
+            note: "Finds the closest sounds in the library: a second or two." },
+  generate: { button: "Generate", nlabel: "Starts", n: [2, 4, 8], def: 4,
+              note: "Takes the best finds and moves their settings until they match the description better: " +
+                    "about 30 s per start. Each result comes paired with the sound it started from." },
+  create: { button: "Create", nlabel: "New patches", n: [4, 8, 16], def: 8,
+            note: "The learned generator writes 64 new patches for the controls; the best by ear are kept, " +
+                  "each shown with the library patch it is closest to. Every run is a fresh batch. About 20 s." },
+};
+let modes = null;                                  // the server's n choices, once /api/health answers
+// ---- controls: the description read into a category, sliders and switches (server's /api/parse), then editable
+const ATTRS = ["brightness", "attack", "decay", "sustain", "release", "movement", "wobble", "width"];
+const SWITCHES = ["mono", "glide", "supersaw", "unison", "chorus", "flanger", "phaser", "delay"];
+const CATS = ["bass", "lead", "pad", "pluck", "stab", "strings", "brass", "keys", "bell", "arp", "fx", "perc", "vox"];
+let ctl = { text: "", category: null, sliders: {}, switches: {}, read_as: [] };
+$("cat").innerHTML = '<option value="">any</option>' + CATS.map((c) => `<option>${c}</option>`).join("");
+$("sliders").innerHTML = ATTRS.map((a) => `<div class="sl off" data-a="${a}">
+  <input type="checkbox" aria-label="use ${a}"><label>${a}</label>
+  <input type="range" min="0" max="100" value="50" aria-label="${a}"><span class="v">-</span></div>`).join("");
+$("switches").innerHTML = SWITCHES.map((s) => `<button data-s="${s}" title="click: either / on / off">${s}</button>`).join("");
+
+// the words as read (V1 built-in, V2 Kris's own: outlined) and the ones not understood (dashed: click to teach)
+function drawHeard() {
+  const sets = (w) => Object.entries(w.sets || {}).map(([k, v]) =>
+    typeof v === "number" ? `${k} ${Math.round(v * 100)}` : v === true ? k + " on" : v === false ? k + " off" : v).join(", ");
+  $("heard").innerHTML = (ctl.words || []).map((w) =>
+    `<span class="chip on ${w.source === "mine" ? "mine" : ""}" title="${esc(sets(w))}${w.source === "mine" ? " (your word)" : ""}">${esc(w.phrase)}</span>`)
+    .concat((ctl.unknown || []).map((u) => `<span class="chip unk" data-w="${esc(u)}" title="not known yet: set the controls, then Save word">${esc(u)}?</span>`))
+    .join(" ");
+  if ((ctl.unknown || []).length && !$("newword").value) $("newword").value = ctl.unknown[0];
+}
+$("heard").addEventListener("click", (ev) => {
+  const u = ev.target.closest(".unk");
+  if (u) { $("newword").value = u.dataset.w; $("newword").focus(); }
+});
+async function drawWords() {
+  let w;
+  try { w = await api.words(); } catch (e) { return; }
+  const mine = Object.keys(w.mine || {});
+  $("nmine").textContent = mine.length;
+  $("mywords").innerHTML = mine.map((k) => `<li><span class="chip">${esc(k)}</span><button data-del="${esc(k)}" title="forget this word">&times;</button></li>`).join("")
+    || `<li class="note">none yet (${w.built_in} built-in words)</li>`;
+}
+$("saveword").addEventListener("click", async () => {
+  const word = $("newword").value.trim();
+  try {
+    const r = await api.saveWord(word, ctl);
+    $("wordmsg").textContent = `saved "${r.saved}"`;
+    $("newword").value = "";
+    ctl.text = ""; await readWords(); drawWords();          // re-read: the word is known now
+  } catch (e) { $("wordmsg").textContent = e.message; }
+});
+$("mywords").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-del]");
+  if (!b) return;
+  await api.deleteWord(b.dataset.del); drawWords(); ctl.text = ""; readWords();
+});
+
+function drawControls() {
+  $("cat").value = ctl.category || "";
+  document.querySelectorAll(".sl").forEach((el) => {
+    const v = ctl.sliders[el.dataset.a];
+    el.classList.toggle("off", v == null);
+    el.querySelector("input[type=checkbox]").checked = v != null;
+    if (v != null) el.querySelector("input[type=range]").value = Math.round(v * 100);
+    el.querySelector(".v").textContent = v == null ? "-" : Math.round(v * 100);
+  });
+  document.querySelectorAll(".switches button").forEach((b) => {
+    const v = ctl.switches[b.dataset.s];
+    b.className = v === true ? "on" : v === false ? "no" : "";
+  });
+}
+$("cat").addEventListener("change", () => { ctl.category = $("cat").value || null; });
+document.querySelectorAll(".sl").forEach((el) => {
+  const a = el.dataset.a, box = el.querySelector("input[type=checkbox]"), r = el.querySelector("input[type=range]");
+  box.addEventListener("change", () => { ctl.sliders[a] = box.checked ? Number(r.value) / 100 : null; drawControls(); });
+  r.addEventListener("input", () => { ctl.sliders[a] = Number(r.value) / 100; drawControls(); });
+});
+$("switches").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-s]");
+  if (!b) return;
+  const v = ctl.switches[b.dataset.s];
+  ctl.switches[b.dataset.s] = v == null ? true : v === true ? false : null;    // either -> on -> off -> either
+  drawControls();
+});
+// typing re-reads the words into the controls (after a short pause); edits made after that are kept until the
+// words change again
+let parseTimer = null;
+async function readWords() {
+  const text = $("text").value.trim();
+  if (text === ctl.text) return;
+  try { ctl = await api.parse(text); drawControls(); drawHeard(); } catch (e) { /* (server busy: next key) */ }
+}
+$("text").addEventListener("input", () => { clearTimeout(parseTimer); parseTimer = setTimeout(readWords, 350); });
+
+function setMode() {
+  const m = MODE[$("mode").value], choices = (modes && modes[$("mode").value]) || m.n;
+  $("go").textContent = m.button;
+  $("nlabel").textContent = m.nlabel;
+  $("n").innerHTML = choices.map((v) => `<option${v === m.def ? " selected" : ""}>${v}</option>`).join("");
+  $("modenote").textContent = m.note;
+  $("controls").hidden = $("mode").value === "generate";            // (G2 still reads the text alone)
+}
+$("mode").addEventListener("change", setMode);
+
+// ---- start-up: the server loads CLAP and the engine in the background; show where it is
+async function watchHealth() {
+  let h;
+  try { h = await api.health(); } catch (e) { setTimeout(watchHealth, 1500); return; }
+  modes = h.modes;
+  const opt = $("mode").querySelector('option[value="create"]');
+  opt.disabled = !(modes && modes.create);
+  opt.textContent = opt.disabled ? "Create new patches (G3, " + (h.state === "loading" ? "loading" : "no model yet") + ")"
+                                 : "Create new patches (G3)";
+  setMode();
+  const el = $("health");
+  el.className = "chip " + (h.state === "ready" ? "ready" : h.state === "error" ? "error" : "");
+  el.textContent = h.state === "ready" ? "ready" : h.state === "error" ? "could not load" : "loading CLAP ...";
+  el.title = h.error || (h.log || []).slice(-1)[0] || "";
+  if (h.state === "loading") setTimeout(watchHealth, 1500);
+}
+
+// ---- runs
+let current = null, timer = null;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function busy(on, msg, err, progress) {
+  $("go").disabled = on;
+  const bar = $("bar");
+  bar.classList.toggle("on", on);
+  bar.classList.toggle("spin", on && progress == null);
+  bar.firstElementChild.style.width = progress == null ? "" : Math.round(progress * 100) + "%";
+  $("status").textContent = msg || "";
+  $("status").classList.toggle("err", !!err);
+}
+
+async function go() {
+  const text = $("text").value.trim();
+  if (!text) { $("text").focus(); return; }
+  busy(true, "queued ...");
+  try {
+    if (text !== ctl.text) { clearTimeout(parseTimer); await readWords(); }
+    const { id } = await api.run({ mode: $("mode").value, text, n: Number($("n").value), controls: ctl });
+    current = id;
+    poll();
+  } catch (e) { busy(false, e.message, true); }
+}
+
+async function poll() {
+  clearTimeout(timer);
+  let d;
+  try { d = await api.status(current); } catch (e) { timer = setTimeout(poll, 1500); return; }
+  $("logbox").hidden = !d.log || !d.log.length;
+  $("log").textContent = (d.log || []).join("\n");
+  if (d.state === "done") { busy(false, ""); show(d); refreshRuns(); return; }
+  if (d.state === "error") { busy(false, d.error, true); refreshRuns(); return; }
+  const last = (d.log || []).slice(-1)[0];
+  busy(true, d.state === "queued" ? "waiting (start-up, or the run before it) ..." : last || "running ...", false,
+       d.mode === "generate" || d.mode === "create" ? d.progress || 0 : null);
+  timer = setTimeout(poll, 800);
+}
+
+const playBtn = (id, path) => path ? `<button class="play" data-src="${esc(api.file(id, path))}" title="Play">&#9654;</button>` : "<span></span>";
+const tagChips = (m) => (m || []).map((t) => `<span class="chip">${esc(t.split(":")[1])}</span>`).join(" ");
+
+// under a result: each ticked slider's measured value against its target ("brightness 78 / 80")
+function attrLine(x, c) {
+  if (!x.attributes || !c) return "";
+  const set = Object.entries(c.sliders || {}).filter(([, v]) => v != null);
+  if (!set.length) return "";
+  return `<div class="attrs" style="grid-column: 3 / 5">` + set.map(([a, v]) =>
+    `${a} <b>${Math.round(x.attributes[a] * 100)}</b> / ${Math.round(v * 100)}`).join(" &middot; ") + "</div>";
+}
+
+// step 2: rating a result. Thumbs, and (behind "nudge") what it needed more or less of
+const NUDGES = ["brighter", "darker", "more movement", "less movement", "longer", "shorter", "wider", "narrower",
+                "softer attack", "harder attack"];
+let rated = {};
+function rateRow(k) {
+  return `<div class="rate" data-i="${k}"><button class="up" title="I like this">&#128077;</button>
+    <button class="down" title="Not this">&#128078;</button><button class="nudge" title="what it needed">nudge &#9662;</button>
+    <span class="nudges">${NUDGES.map((n) => `<button data-n="${n}">${n}</button>`).join("")}</span></div>`;
+}
+function drawRatings() {
+  document.querySelectorAll(".rate").forEach((el) => {
+    const r = rated[el.dataset.i] || { rating: 0, nudges: [] };
+    el.querySelector(".up").classList.toggle("on", r.rating === 1);
+    el.querySelector(".down").classList.toggle("on", r.rating === -1);
+    el.querySelectorAll(".nudges button").forEach((b) => b.classList.toggle("on", r.nudges.includes(b.dataset.n)));
+    if (r.nudges.length) el.classList.add("open");
+  });
+}
+async function sendRating(i, rating, nudges) {
+  try {
+    const r = await api.rate({ run: current, index: Number(i), rating, nudges });
+    rated[i] = { rating, nudges };
+    drawRatings();
+    $("taste").textContent = "Taste: " + r.taste.message + (r.words_tuned.length ? " | words tuned: " + r.words_tuned.join("; ") : "");
+    if (r.words_tuned.length) { drawWords(); }
+  } catch (e) { $("taste").textContent = e.message; }
+}
+$("list").addEventListener("click", (ev) => {
+  const row = ev.target.closest(".rate");
+  if (!row) return;
+  const i = row.dataset.i, r = rated[i] || { rating: 0, nudges: [] };
+  if (ev.target.closest(".up")) sendRating(i, r.rating === 1 ? 0 : 1, r.nudges);
+  else if (ev.target.closest(".down")) sendRating(i, r.rating === -1 ? 0 : -1, r.nudges);
+  else if (ev.target.closest(".nudge")) row.classList.toggle("open");
+  else if (ev.target.closest("[data-n]")) {
+    const n = ev.target.closest("[data-n]").dataset.n;
+    sendRating(i, r.rating, r.nudges.includes(n) ? r.nudges.filter((x) => x !== n) : r.nudges.concat([n]));
+  }
+});
+
+function show(d) {
+  const r = d.result, gen = r.mode === "generate", made = r.mode === "create";
+  if (r.controls) { ctl = r.controls; $("text").value = ctl.text || d.text; drawControls(); }
+  $("results").style.display = "block";
+  const n = gen ? r.pairs.length : r.results.length;
+  $("rtitle").textContent = gen ? `${n} new versions for "${d.text}"`
+    : made ? `${n} new patches for "${d.text}"` : `${n} sounds for "${d.text}"`;
+  const avoid = Object.values(r.avoid || {}).flat().map((t) => `<span class="chip no">no ${esc(t)}</span>`);
+  $("readas").innerHTML = '<span class="lab">Read as</span> ' + ((r.read_as || []).filter((x) => !x.startsWith("no "))
+    .map((t) => `<span class="chip on">${esc(t)}</span>`).concat(avoid).join(" ") || "<i class='note'>no tag words: CLAP only</i>");
+  $("list").innerHTML = gen ? r.pairs.map((p, k) => `
+    <div class="pair">
+      <div class="res"><span class="k">${k + 1}</span>${playBtn(d.id, p.start.audio)}
+        <div><div class="name">${esc(p.start.name)} <span class="note">start</span> ${tagChips(p.start.matched)}</div>
+          <div class="file" title="${esc(p.start.file)}">${esc(p.start.file)}</div></div>
+        <span class="score">${p.start.score.toFixed(3)}</span></div>
+      <div class="res"><span class="k"></span>${playBtn(d.id, p.result.audio)}
+        <div><div class="name">${esc(p.result.name)} ${p.improved ? "" : '<span class="note">no better version found</span>'} ${tagChips(p.result.matched)}</div></div>
+        <span class="score ${p.improved ? "up" : ""}">${p.result.score.toFixed(3)}</span></div>
+      ${p.changes.length ? `<div class="changes">${p.changes.map((c) => `${esc(c.key)} ${c.from}&rarr;${c.to}`).join(", ")}</div>` : ""}
+    </div>`).join("")
+  : r.results.map((x, k) => `
+    <div class="res"><span class="k">${k + 1}</span>${playBtn(d.id, x.audio)}
+      <div><div class="name">${esc(x.name)} ${tagChips(x.matched)}</div>
+        ${made ? `<div class="file">nearest in the library: ${esc(x.nearest.name)} (${x.nearest.differ} settings differ)</div>`
+               : `<div class="file" title="${esc(x.file)}">${esc(x.file)}</div>`}</div>
+      <span class="score" title="CLAP ${x.cosine.toFixed(3)}${x.match != null ? " + sliders " + x.match.toFixed(2) : ""}">${x.score.toFixed(3)}</span>
+      ${attrLine(x, r.controls)}${rateRow(k)}</div>`).join("");
+  const bank = api.file(d.id, r.bank);
+  $("more").hidden = !made;
+  $("dl").href = bank;
+  $("dl").setAttribute("download", d.id + ".syx");
+  $("ed").href = api.editor(bank);
+  $("banknote").innerHTML = (gen ? "The bank holds each start then its new version (slots 1, 2, then 3, 4 ...). "
+    : "The bank holds the results in this order, slot 1 first. ") +
+    "<b>Open in bank editor</b> plays them in the browser, or on the FM-1 once connected (Chrome or Edge).";
+  document.querySelectorAll("#runs li").forEach((li) => li.classList.toggle("sel", li.dataset.id === d.id));
+  rated = {};
+  if (gen) document.querySelectorAll(".rate").forEach((el) => el.remove());     // (G2 pairs: not rated)
+  else api.rated(d.id).then((x) => { rated = x; drawRatings(); }).catch(() => {});
+  api.taste().then((t) => { $("taste").textContent = "Taste: " + t.message; }).catch(() => {});
+  if (r.controls) drawHeard();
+}
+
+// one player for the page: a second press stops, another sound replaces
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button.play");
+  if (!b) return;
+  const p = $("player"), was = b.classList.contains("on");
+  p.pause();
+  document.querySelectorAll("button.play.on").forEach((x) => x.classList.remove("on"));
+  if (was) return;
+  p.src = b.dataset.src;
+  p.currentTime = 0;
+  p.play();
+  b.classList.add("on");
+  p.onended = () => b.classList.remove("on");
+});
+
+// a run id starts with its time, YYYYMMDD-HHMMSS: shown as "9 Dec 20:13"
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function when(id) {
+  const m = /^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/.exec(id);
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[4]}:${m[5]}` : "";
+}
+
+async function refreshRuns() {
+  let runs;
+  try { runs = await api.runs(); } catch (e) { return; }
+  $("runs").innerHTML = runs.map((r) => `<li data-id="${esc(r.id)}" class="${r.id === current ? "sel" : ""}">
+    ${esc(r.text)}<small>${when(r.id)} &middot; ${({ generate: "G2", create: "G3" })[r.mode] || "G1"} &middot;
+    ${r.state === "done" ? r.count + (r.mode === "generate" ? " pairs" : " results") : esc(r.state)}</small></li>`).join("")
+    || "<li><small>none yet</small></li>";
+}
+$("runs").addEventListener("click", (ev) => {
+  const li = ev.target.closest("li[data-id]");
+  if (!li) return;
+  current = li.dataset.id;
+  poll();
+});
+
+$("go").addEventListener("click", go);
+$("more").addEventListener("click", () => { $("mode").value = "create"; setMode(); go(); });   // a new seed each run
+$("text").addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
+document.querySelectorAll(".examples button").forEach((b) => b.addEventListener("click", () => { $("text").value = b.textContent; go(); }));
+setMode();
+watchHealth();
+refreshRuns();
+drawWords();
+$("text").focus();
+</script>
+</body></html>

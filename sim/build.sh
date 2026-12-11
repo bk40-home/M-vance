@@ -18,7 +18,7 @@ mkdir -p "$OUT"
 cp sim/index.html sim/sim.js sim/pages.js sim/engine.js sim/audio-worklet.js "$OUT"/
 cp sim/mirror.js "$OUT"/                                  # Link FM-1: what it plays, mirrored into the sim (Kris 22 Nov)
 cp sim/editor.html sim/editor.js "$OUT"/                 # the sound editor (Kris 15 Nov; the banks: docs/library.html)
-cp sim/wt-panel.js "$OUT"/                               # its Wavetables panel: audition a folder of WAVs (Kris 7 Dec, wavetables A2)
+cp sim/wt-panel.js sim/wt-view.js "$OUT"/               # its Wavetables panel: audition a folder of WAVs (Kris 7 Dec, wavetables A2); its pictures (10 Dec)
 python3 tools/gen_seq_ccs.py -o sim/seq-ccs.js >/dev/null   # the sound's CCs (automation), from mv_params.h
 cp sim/seq-model.js sim/seq-midi.js sim/seq-roll.js sim/seq-auto.js sim/seq-ccs.js sim/seq-panel.js sim/seq-picker.js "$OUT"/   # its Sequences panel (Kris 20 Nov: mv_seqx.h; the Factory clips dialog, 21 Nov)
 cp third_party/fm1-kit/web/theme.css third_party/fm1-kit/web/theme.js third_party/fm1-kit/web/count.js third_party/fm1-kit/web/sim.css "$OUT"/   # the look and the page counter (fm1-kit)

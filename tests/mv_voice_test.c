@@ -334,8 +334,12 @@ int main(void)
         e.patch.b[63] = 0;                                       /* PAN L->R: 625 ms, R x 250/120 */
         run(20, 0);
         CHECK(e.fx.d_tl == 112896000 && e.fx.d_tr == 235200000, "PAN L->R 127: 625 / 1302 ms (%d %d)", e.fx.d_tl, e.fx.d_tr);
+        mv_engine_note_off(&e, 57); run(3000, 0);               /* rest first: with MV_DLY_SNAP the next TIME is
+                                                                   taken at once (a change mid-note would glide down
+                                                                   from MONO LONG's 1250 ms for seconds, Kris 10 Dec) */
+        CHECK(mv_engine_quiet(&e), "at rest before the next delay");
         e.patch.b[63] = 3; e.patch.b[64] = 64; e.patch.b[65] = 100;   /* MONO SHORT, ~79 ms, feedback 0.79 */
-        run(300, 0);
+        mv_engine_note_on(&e, 57, 100); run(300, 0);
         mv_engine_note_off(&e, 57); run(50, 0);
         CHECK(mv_engine_active(&e) == 0, "the voice has ended (release 0)");
         pk = run(200, 0);

@@ -4,7 +4,7 @@
 //   node sim/wt-panel-test.mjs [wav ...]      (from the repo root; python3 + numpy; default: the WAVs below if present)
 // Checks: WAV reading (16 / 24-bit PCM and float, written here; plus the given files) frame for frame; the `@` picks
 // against gen_wt.pick; every picked wave's 576 samples against gen_wt.levels (allowed: 0 differences); the default pick.
-import { readWav, pick, defaultPick, levels, buildBank, bankName, SPF } from './wt-panel.js';
+import { readWav, pick, defaultPick, levels, buildBank, bankName, SPF, wave0, gram, bestPickFrom, pickErrors, pickText, WT_FLASH, WAVE_BYTES } from './wt-panel.js';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readFileSync, existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,7 +18,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'wtp-'));
 function ref(path, spec) {
   const out = join(tmp, 'ref.bin');
   const py = `import sys, numpy as np; sys.path.insert(0, 'tools'); import gen_wt
-fr, fl = gen_wt.read_wav(sys.argv[1]); idx = gen_wt.pick(sys.argv[2], len(fr), 'test')
+fr, fl = gen_wt.read_wav(sys.argv[1]); idx = gen_wt.pick(sys.argv[2], len(fr), 'test', fr)
 np.concatenate([np.concatenate(gen_wt.levels(fr[i])) for i in idx]).astype('<i2').tofile(sys.argv[3]); print(len(fr), fl)`;
   const [nf, fl] = execFileSync('python3', ['-c', py, path, spec, out]).toString().trim().split(' ').map(Number);
   return { nf, fl, data: new Int16Array(Uint8Array.from(readFileSync(out)).buffer) };
@@ -65,8 +65,9 @@ function makeWav(fmtTag, bits, ch, frames, flen, clm) {
 function compare(path, bytes, spec) {
   const w = readWav(bytes), r = ref(path, spec);
   check(w.frames.length === r.nf && w.flen === r.fl, `${path}: frames ${w.frames.length} x ${w.flen}, gen_wt ${r.nf} x ${r.fl}`);
-  const bank = buildBank(w.frames, pick(spec, w.frames.length).length >= 2 ? pick(spec, w.frames.length) : [0, 0]);
-  const idx = pick(spec, w.frames.length);
+  const w0 = () => w.frames.map(wave0);
+  const idx = pick(spec, w.frames.length, w0);
+  const bank = buildBank(w.frames, idx.length >= 2 ? idx : [0, 0]);
   const mine = new Int16Array(idx.length * SPF);
   idx.forEach((f, j) => mine.set(levels(w.frames[f]), j * SPF));
   let diff = 0, worst = 0;
@@ -103,7 +104,49 @@ for (const [spec, nf] of [['even 8', 256], ['even 8', 255], ['even 8', 33], ['ev
   const a = jsPick(spec, nf), b = pyPick(spec, nf);
   check(JSON.stringify(a) === JSON.stringify(b), `pick "${spec}" of ${nf}: js ${JSON.stringify(a)}, gen_wt ${JSON.stringify(b)}`);
 }
-check(defaultPick(1) === '0,0' && defaultPick(2) === 'all' && defaultPick(32) === 'all' && defaultPick(33) === 'even 8', 'default pick');
+check(defaultPick(1) === '0,0' && defaultPick(2) === 'all' && defaultPick(32) === 'all' && defaultPick(33) === 'best 8', 'default pick');
+
+// 4. `best N` (Kris 10 Dec 2026, viewer W2): the same frames as gen_wt.best_pick, on the test tables and the real ones
+function pyBest(path, ns) {
+  const py = `import sys, json; sys.path.insert(0, 'tools'); import gen_wt
+fr, fl = gen_wt.read_wav(sys.argv[1]); print(json.dumps([gen_wt.pick('best %s' % n, len(fr), 'test', fr) for n in sys.argv[2:]]))`;
+  return JSON.parse(execFileSync('python3', ['-c', py, path, ...ns.map(String)]).toString());
+}
+{
+  const t40 = join(tmp, 't_best40.wav'), b40 = makeWav(3, 32, 1, 40, 2048, true);
+  writeFileSync(t40, b40);
+  const bestFiles = [t40, ...[
+    'tools/wt/local/ESW/Analog/ESW Analog - 303 Saw.wav', 'tools/wt/local/ESW/Chill/ESW Chill - Kick it.wav',
+    'tools/wt/local/ESW/Analog/ESW Analog - JP800 Square.wav', 'tools/wt/local/ESW/Analog/ESW Analog - Ultra Saw.wav',
+  ].filter((p) => existsSync(p))];
+  for (const p of bestFiles) {
+    const w = readWav(Uint8Array.from(readFileSync(p))), nf = w.frames.length, w0 = w.frames.map(wave0), G = gram(w0);
+    const ns = [2, 3, 8, 16, 32].filter((n) => n <= nf + 1), py = pyBest(p, ns);
+    ns.forEach((n, i) => {
+      const js = bestPickFrom(w0, n, G);
+      check(JSON.stringify(js) === JSON.stringify(py[i]), `${p} best ${n}: js ${JSON.stringify(js)}, gen_wt ${JSON.stringify(py[i])}`);
+      check(js[0] === 0 && js[js.length - 1] === nf - 1 && js.length === Math.min(n, nf), `${p} best ${n}: ends and count`);
+      check(JSON.stringify(pick(`best ${n}`, nf, () => w0)) === JSON.stringify(js), `${p}: pick("best ${n}")`);
+      const err = pickErrors(w0, js, G);
+      check(js.every((f) => err[f] === -Infinity), `${p} best ${n}: kept frames show no error`);
+    });
+    const all = pickErrors(w0, Array.from({ length: nf }, (_, j) => j), G);
+    check(all.every((e) => e === -Infinity), `${p}: all frames kept: no error anywhere`);
+  }
+  let t = false; try { pick('best 1', 9, () => []); } catch { t = true; } check(t, 'best 1 refused');
+  t = false; try { pick('0, best 4', 9, () => []); } catch { t = true; } check(t, 'best mixed with other picks refused');
+  t = false; try { pick('best 4', 9); } catch { t = true; } check(t, 'best without the frames refused');
+  console.log(`best N: ${bestFiles.length} tables`);
+}
+// 5. the frame list a click writes (the strip), read back by pick; the flash figures
+for (const idx of [[0, 1, 2, 3, 9], [255, 0, 30, 31], [4, 4, 7], [0, 255]]) {
+  const t = pickText(idx), back = pick(t, 256), want = [...new Set(idx)].sort((a, b) => a - b);
+  check(JSON.stringify(back) === JSON.stringify(want) && JSON.stringify(pyPick(t, 256)) === JSON.stringify(want), `pickText ${JSON.stringify(idx)} -> "${t}"`);
+}
+check(pickText([0, 1, 2, 3, 9]) === '0-3,9' && pickText([5, 6]) === '5,6', 'pickText runs');
+check(WAVE_BYTES === 1152 && WT_FLASH === 0x8DFBC - (493064 - 77 * 1152), `flash for wavetables ${WT_FLASH}`);
+{
+}
 check(bankName('ESW Analog - 303 Saw.wav', new Set()) === '303SAW', 'bank name');
 check(bankName('ESW Analog - Jupiter 8 Saw.wav', new Set(['JUPITER'])) === 'JUPITE2', `bank name taken: ${bankName('ESW Analog - Jupiter 8 Saw.wav', new Set(['JUPITER']))}`);
 let threw = false; try { buildBank([new Float64Array(64)], [0]); } catch { threw = true; }

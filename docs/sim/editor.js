@@ -22,14 +22,14 @@
 //               muted sim's screen (scope, keys, SEQ pages) shows it
 // Nothing is sent to the FM-1 unless Connect, then Link or Write. ?load=/path.syx (same site): that file's first
 // program becomes the sound (the sound-match tool's "Open in editor").
-import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261208220118';
-import { FM1 } from './bank/fm1-midi.js?v=20261208220118';
-import { Link, GAP_MS } from './bank/link.js?v=20261208220118';
-import { mountPages } from './pages.js?v=20261208220118';
-import { startEngine } from './engine.js?v=20261208220118';
-import { mountSeq } from './seq-panel.js?v=20261208220118';
-import { Mirror } from './mirror.js?v=20261208220118';
-import { mountWt } from './wt-panel.js?v=20261208220118';
+import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261211232820';
+import { FM1 } from './bank/fm1-midi.js?v=20261211232820';
+import { Link, GAP_MS } from './bank/link.js?v=20261211232820';
+import { mountPages } from './pages.js?v=20261211232820';
+import { startEngine } from './engine.js?v=20261211232820';
+import { mountSeq } from './seq-panel.js?v=20261211232820';
+import { Mirror } from './mirror.js?v=20261211232820';
+import { mountWt } from './wt-panel.js?v=20261211232820';
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -39,7 +39,7 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 // the status line: bad = true (warn colour), 'ok', else plain
 const status = (msg, bad) => { const s = $('status'); s.textContent = msg; s.className = bad === 'ok' ? 'help ok' : bad ? 'help bad' : 'help'; };
 
-let engine = null, link = null, seq = null, mirror = null;
+let engine = null, link = null, seq = null, mirror = null, wtPanel = null;   // (wtPanel: mountWt's, for the tabs)
 let base = null;                           // the sound as opened (Revert, Compare, "modified")
 let comparing = null;                      // comparing: the edit, held while base plays
 let what = "the sim's program";            // what is being edited (the edit line)
@@ -257,9 +257,11 @@ async function loadUrl() {
 }
 
 async function start() {
-  try { engine = await startEngine({ base: './', stamp: '?v=20261208220118', screen: $('screen') }); }
+  try { engine = await startEngine({ base: './', stamp: '?v=20261211232820', screen: $('screen') }); }
   catch (e) {                              // no simulator built: nothing to edit
-    $('sound').hidden = true; $('wt').hidden = true; document.querySelector('details.pages').hidden = true; $('nosim').style.display = 'block';
+    $('sound').hidden = true; document.querySelector('.tabs').hidden = true;
+    for (const p of document.querySelectorAll('.tabpane')) p.hidden = true;
+    $('nosim').style.display = 'block';
     console.warn('editor: no simulator:', e.message);
     return;
   }
@@ -290,7 +292,7 @@ async function start() {
     // FM-1-wide settings, not the sound's: greyed while linked (they would change the sim only)
     pageEditable: (title, btn) => !(link.fm1 && (['REVERB', 'GLOBAL', 'MIDI'].includes(title) || ['ARP', 'SEQ'].includes(btn))) });
   // the Wavetables panel (Kris 7 Dec: wavetables A2): a folder of WAVs auditioned in the sim's engine (wt-panel.js)
-  mountWt($('wt'), { M: engine.M, status,
+  wtPanel = mountWt($('wt'), { M: engine.M, status,
     useOsc1: () => {                         // the edit's OSC1 WAVE to WT (an ordinary edit: Revert undoes it)
       if (!link || comparing) return;
       const s = soundCopy(link.cur);
@@ -303,6 +305,20 @@ async function start() {
   if (chan) chan.postMessage({ type: 'hello' });   // (an Edit sent while this page was opening comes again)
   soundUi();
 }
+
+// ---- the tabs (Kris 10 Dec 2026): All pages, Sequences, Wavetables, one at a time; the last one shown is remembered ----
+const TAB_KEY = 'mvance-editor-tab';
+function showTab(t) {
+  const tabs = [...document.querySelectorAll('.tabs [data-tab]')];
+  if (!tabs.some((b) => b.dataset.tab === t)) t = 'pages';
+  for (const b of tabs) { b.classList.toggle('on', b.dataset.tab === t); b.setAttribute('aria-selected', b.dataset.tab === t); }
+  for (const p of document.querySelectorAll('.tabpane')) p.hidden = p.dataset.pane !== t;
+  try { localStorage.setItem(TAB_KEY, t); } catch { /* (storage off) */ }
+  dispatchEvent(new Event('resize'));      // (canvases sized while hidden: the rolls, the wavetable pictures)
+  if (t === 'wt' && wtPanel) wtPanel.redraw();
+}
+for (const b of document.querySelectorAll('.tabs [data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
+showTab((() => { try { return localStorage.getItem(TAB_KEY) || 'pages'; } catch { return 'pages'; } })());
 
 // ---- wiring ----
 $('connect').addEventListener('click', connect);

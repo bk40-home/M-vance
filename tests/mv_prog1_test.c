@@ -27,6 +27,24 @@ static int slot_save(uint32_t i, const void *p, uint32_t n)
 }
 #include "mv_patch.c"
 #include "mv_prog.c"
+#if MV_PROGS
+#define MV_NFAC MV_NFACTORY
+#else
+#define MV_NFAC MV_NPROG
+#endif
+/* the factory set as the bank holds it: copied, then sanitized (Kris 11 Dec 2026: its JP indicator bytes, now WT's
+ * WARP / AMOUNT, cleared off WT; mv_prog.c copy) */
+static uint8_t FAC[MV_NFAC][MV_PATCH_BYTES], FAC_LO[MV_NFAC][MV_PATCH_BYTES];
+static void fac_init(void)
+{
+    uint32_t i;
+    mv_patch_t t;
+    for (i = 0; i < MV_NFAC; i++) {
+        memcpy(t.b, MV_FACTORY[i], MV_PATCH_BYTES); mv_patch_sanitize(&t); memcpy(FAC[i], t.b, MV_PATCH_BYTES);
+        memcpy(t.b, MV_FACTORY_LO[i], MV_PATCH_BYTES); mv_patch_sanitize(&t); memcpy(FAC_LO[i], t.b, MV_PATCH_BYTES);
+    }
+}
+
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
@@ -53,10 +71,11 @@ int main(void)
     uint32_t i, layered = 0;
     CHECK(MV_NPROG == 64u && MV_PROG_NREC == 2u, "64 programs, 2 records (%u, %u)", (unsigned)MV_NPROG, (unsigned)MV_PROG_NREC);
     CHECK(REC_BYTES == 8064u && REC_BYTES <= 8176u, "a record: %u B, one module bank (8176)", (unsigned)REC_BYTES);
+    fac_init();
     mv_prog_load(&g);
     CHECK(g.from_flash == 0u && !mv_prog_dirty(&g), "first boot: nothing in flash, nothing to save");
     for (i = 0; i < MV_NPROG; i++) {
-        CHECK(!memcmp(mv_prog_get(&g, i)->b, MV_FACTORY[i], MV_PATCH_BYTES), "program %u: the factory's upper patch", i + 1u);
+        CHECK(!memcmp(mv_prog_get(&g, i)->b, FAC[i], MV_PATCH_BYTES), "program %u: the factory's upper patch", i + 1u);
         CHECK(is_single_of(g.perf[i], MV_FACTORY_PERF[i]) && g.perf[i][MV_PF_MODE] == MV_KEY_SINGLE,
               "program %u: a single, its kept bytes the factory's", i + 1u);
         CHECK(mv_prog_lower(&g, i) == mv_prog_get(&g, i), "program %u: LOWER is UPPER", i + 1u);
@@ -92,12 +111,12 @@ int main(void)
     CHECK(mv_prog_flush(&g) == 0 && ssaves[MV_PROG_ISLOT + 1u] == 1u && saves() == 2u, "the save: record 1 only");
     /* SWAP across the records (1 and 64): both saved, one a call */
     mv_prog_swap(&g, 0, 63);
-    CHECK(!memcmp(mv_prog_get(&g, 0)->b, MV_FACTORY[63], MV_PATCH_BYTES) &&
-          !memcmp(mv_prog_get(&g, 63)->b, MV_FACTORY[0], MV_PATCH_BYTES) && g.dirty == 3u, "swap 1 and 64: both records");
+    CHECK(!memcmp(mv_prog_get(&g, 0)->b, FAC[63], MV_PATCH_BYTES) &&
+          !memcmp(mv_prog_get(&g, 63)->b, FAC[0], MV_PATCH_BYTES) && g.dirty == 3u, "swap 1 and 64: both records");
     CHECK(mv_prog_flush(&g) == 0 && mv_prog_flush(&g) == 0 && mv_prog_flush(&g) == 1 && saves() == 4u,
           "the saves: one record a call, two in all");
     mv_prog_factory(&g, 63);
-    CHECK(!memcmp(mv_prog_get(&g, 63)->b, MV_FACTORY[63], MV_PATCH_BYTES) && is_single_of(g.perf[63], MV_FACTORY_PERF[63]) &&
+    CHECK(!memcmp(mv_prog_get(&g, 63)->b, FAC[63], MV_PATCH_BYTES) && is_single_of(g.perf[63], MV_FACTORY_PERF[63]) &&
           g.dirty == 2u, "64 back to the factory's: record 1");
     (void)mv_prog_flush(&g);
 
@@ -112,7 +131,7 @@ int main(void)
     slen[MV_PROG_ISLOT + 1u] = 0;
     mv_prog_load(&h);
     CHECK(h.from_flash == 1u && !memcmp(h.rec[0].p, g.rec[0].p, sizeof g.rec[0].p) &&
-          !memcmp(mv_prog_get(&h, 49)->b, MV_FACTORY[49], MV_PATCH_BYTES), "a 32-program bank: 1-32 kept, 33-64 the factory's");
+          !memcmp(mv_prog_get(&h, 49)->b, FAC[49], MV_PATCH_BYTES), "a 32-program bank: 1-32 kept, 33-64 the factory's");
     CHECK(!mv_prog_dirty(&h) && saves() == 0u, "and nothing written by the load");
 
     /* a damaged record: a kept byte out of range is held to a single's default */
@@ -122,7 +141,7 @@ int main(void)
     /* a record of another size: the factory set's for those programs */
     slen[MV_PROG_ISLOT] = 1024u;
     mv_prog_load(&h);
-    CHECK(h.from_flash == 0u && !memcmp(mv_prog_get(&h, 19)->b, MV_FACTORY[19], MV_PATCH_BYTES), "another size: the factory set");
+    CHECK(h.from_flash == 0u && !memcmp(mv_prog_get(&h, 19)->b, FAC[19], MV_PATCH_BYTES), "another size: the factory set");
     /* FACTORY ALL: every program the factory's, both records saved */
     mv_prog_factory_all(&g);
     CHECK(g.dirty == 3u && mv_prog_flush(&g) == 0 && mv_prog_flush(&g) == 0 && !mv_prog_dirty(&g), "factory all: two saves");

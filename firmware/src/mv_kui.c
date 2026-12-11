@@ -22,7 +22,9 @@ static struct {
 #endif
     const mv_ui_t *u;                           /* the panel being drawn: the live one, or a tile's copy */
     uint8_t live;                               /* it is the screen (a tile does not read the voices) */
-    uint8_t wt_voice;                           /* WT's stack: its light followed a sounding voice (last wt_live) */
+    uint8_t wt_voice;                           /* WT's stack: its light followed a sounding voice (last wt_live);
+                                                   AJSAW: its width did (last aj_live) */
+    uint16_t aj_d16;                            /* AJSAW: the width the picture draws, Q16 (aj_live) */
     uint32_t hot;                               /* its column in hand (0..3), 0xFF none */
     char la[40], lb[40];                        /* a screen's text lines for its panel (SAVE, CLIP, overlay ..) */
 #if MV_DEBUG
@@ -86,7 +88,7 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     if (IS_PATCH(p)) {
         const mv_param_t *d = &MV_PARAMS[MV_PARAM_AT[p]];
         const int32_t v = PV(p);
-        if (!wt_table_on(&eng, p) || !choice_name(p, (uint32_t)v)) return 0;   /* (TABLE off its WT: "-") */
+        if (!wt_table_on(&eng, p) || !choice_name(p, (uint32_t)v)) return 0;   /* (a WT column off its WT: "-") */
         *idx = (uint32_t)(v - d->min);
         return (uint32_t)(d->max - d->min + 1);
     }
@@ -282,8 +284,8 @@ static void g_env(uint32_t kind)
 static void g_filter(void)
 {
     static const uint8_t SH[3][2] = {{2, 4}, {3, 5}, {0, 1}};   /* [HPF BPF LPF][-12 -24] -> UI_FLT's shape */
-    /* (JT-80x0's types: 3 SH-101 drawn as the JP's LPF -24, the nearest response (SLOPE does not apply to it); 4 MOOG
-     * as the JP's LPF at its SLOPE) */
+    /* (JT-80x0's types: 3 SH-101 drawn as the JP's LPF -24, the nearest response (SLOPE does not apply to it); 4 MOOG,
+     * 5 DIODE and 6 MS-20 as the JP's LPF at their SLOPE: MS-20's -24 position is its -18) */
     const uint32_t sh = SH[clampi(PV(39), 0, 2)][PV(39) == 3 ? 1 : PV(40) & 1], hb = hot_p();
     const int32_t rq = PN(42) * 7 * 16 / 127, r0 = rq >> 4, fr = rq & 15, r1 = r0 < 7 ? r0 + 1 : 7;
     const int32_t y0 = PY0 + 22, amt = PS(46) * PV(240) / 127;   /* 0 dB; a pixel a dB. ENV DEPTH x OCT CTRL */
@@ -312,7 +314,8 @@ static void g_filter(void)
         } else curve(yv, PW + 1, PX0, 16, KT.accent, 1);
     }
     p = ks(s, PC(39));
-    if (PV(39) != 3) { *p++ = ' '; ks(p, PC(40)); }   /* (SH-101: one slope) */
+    if (PV(39) != 3) { *p++ = ' '; ks(p, PV(39) == 6 && PV(40) == 1 ? "-18" : PC(40)); }   /* (SH-101: one slope;
+                                                                                         * MS-20: -12 / -18) */
     chip(PX0 + PW, PY0 - 4, s, KT.theme, 2);
 }
 
@@ -366,6 +369,16 @@ static int32_t w_jp1(uint32_t w, uint32_t ph, int32_t c1, int32_t c2)
     case 6: return w_tri(ph);
     case 7: return w_sin(ph);                   /* SINE (JT-80x0's own) */
     case 8: return mv_wt_draw((uint32_t)PV(246), (uint32_t)c1, ph);   /* WT: its TABLE at SCAN (JT-80x0's own) */
+    case 9: {                                   /* AJSAW (JT-80x0's own): the saw gated by the 2x pulse at the width
+                                                   playing (KU.aj_d16), as mv_osc makes it (rising, DC off), filling
+                                                   the frame (Kris 11 Dec) */
+        const uint32_t u = ph & 65535u, dd = KU.aj_d16;
+        const int32_t dc = (int32_t)((131072u - dd - ((dd * dd) >> 16)) >> 2);
+        const int32_t v = (((u << 1) & 65535u) >= dd ? (int32_t)u : 0) - dc;
+        const int32_t pk = dc > 65535 - dc ? dc : 65535 - dc;
+        (void)c1;
+        return v * 16384 / pk;
+    }
     default: return w_saw(ph);                  /* SUPER SAW's middle saw, SAW */
     }
 }
@@ -438,11 +451,29 @@ static uint32_t wt_live(uint32_t o, uint32_t bank)
     }
     return (uint32_t)PN(o ? 37u : 31u) * (nf - 1u) * 256u / 127u;
 }
-/* the page's key while it shows a stack (0: it does not): the light, in quarter steps, so it redraws as it moves */
+/* AJSAW (Kris 11 Dec): the width, Q16, that the edit part's newest sounding voice plays (PW/PWM with the PWM LFO),
+ * else the PW/PWM knob (and always on a tile) */
+static uint32_t aj_live(void)
+{
+    const uint32_t part = edit_part();
+    uint32_t k, best = MV_NV;
+    KU.wt_voice = 0;
+    if (KU.live)
+        for (k = 0; k < MV_NV; k++) {
+            const mv_voice_t *vo = &eng.v[k];
+            if (vo->part != part || !(vo->gate || mv_env_active(&vo->aenv))) continue;
+            if (best == MV_NV || (int32_t)(vo->age - eng.v[best].age) > 0) best = k;
+        }
+    if (best < MV_NV) { KU.wt_voice = 1; return eng.v[best].o1.pw >> 16; }
+    return (uint32_t)PN(31) * 1048576u / 127u * 127u * 32u >> 16;   /* (mv_osc's width for the knob) */
+}
+/* the page's key while it shows a stack (0: it does not): the light, in quarter steps, so it redraws as it moves;
+ * AJSAW's width, in 1/64ths (it moves with the PWM LFO) */
 static uint32_t wt_stack_key(uint32_t kind)
 {
-    if (kind == G_OSC1 && PV(30) == 8) return 1u + (wt_live(0u, (uint32_t)PV(246)) >> 6);
-    if (kind == G_OSC2 && PV(33) == 5) return 1u + (wt_live(1u, (uint32_t)PV(247)) >> 6);
+    if ((kind == G_OSC1 || kind == G_MIX) && PV(30) == 9) return 1u + (aj_live() >> 10);
+    if (kind == G_OSC1 && PV(30) == 8) return (1u + (wt_live(0u, (uint32_t)PV(246)) >> 6)) ^ (uint32_t)PV(236) << 20 ^ (uint32_t)PV(237) << 24;
+    if (kind == G_OSC2 && PV(33) == 5) return (1u + (wt_live(1u, (uint32_t)PV(247)) >> 6)) ^ (uint32_t)PV(238) << 20 ^ (uint32_t)PV(239) << 24;
     return 0u;
 }
 /* the whole TABLE: each wave one cycle, back (up, right) to front, each hiding what is behind it; the nearest whole
@@ -453,6 +484,7 @@ static void g_wt_stack(uint32_t o, uint32_t bank, char *tab)
     const uint32_t nf = mv_wt_n(bank), pos = wt_live(o, bank);
     const int32_t sx = PW - WW - 2, yf = PY1 - AMP - 3, yb = PY0 + AMP + 16;   /* the back wave's offset; front, back rows */
     const uint32_t span = (nf - 1u) << 8, lit = (pos + 128u) >> 8, step = (nf + 15u) / 16u;   /* at most 16 drawn (+ lit) */
+    const uint32_t wm = (uint32_t)PV(o ? 238u : 236u), wa = (uint32_t)PV(o ? 239u : 237u);   /* its WARP, AMOUNT */
     uint32_t jj, fr;
     int32_t j, x, x0, y0;
     char v[8];
@@ -475,7 +507,8 @@ static void g_wt_stack(uint32_t o, uint32_t bank, char *tab)
     fr = pos - (jj << 8);                       /* (256 at the top) */
     for (x = 0; x <= WW; x++) {
         const uint32_t ph = (uint32_t)x * 65535u / WW;
-        const int32_t w = (mv_wt_frame(bank, jj, ph) * (int32_t)(256u - fr) + mv_wt_frame(bank, jj + 1u, ph) * (int32_t)fr) >> 8;
+        const int32_t w = (mv_wt_frame_warp(bank, jj, ph, wm, wa) * (int32_t)(256u - fr)
+                           + mv_wt_frame_warp(bank, jj + 1u, ph, wm, wa) * (int32_t)fr) >> 8;   /* (WARPed: Kris 11 Dec) */
         yv[x] = (int16_t)(y0 * 16 - w * AMP * 16 / 16384);
     }
     curve(yv, WW + 1, x0, 24, KT.accent, 0);
@@ -489,6 +522,7 @@ static void g_osc(uint32_t kind)
     const uint32_t w1 = (uint32_t)PV(30), w2 = (uint32_t)PV(33), r2 = osc2_ratio(), cyc = 2u;
     const int32_t c1 = PN(31), c2 = PN(32), d1 = PN(37), xm = PN(22), bal = PS(23);
     int32_t x, j;
+    if (w1 == 9u) KU.aj_d16 = (uint16_t)aj_live();   /* AJSAW: the width playing */
     if ((kind == G_OSC1 && w1 == 8u) || (kind == G_OSC2 && w2 == 5u)) {   /* WT: the whole TABLE (Kris 8 Dec) */
         char tab[24];
         g_wt_stack(kind == G_OSC2, (uint32_t)PV(kind == G_OSC2 ? 247u : 246u), tab);
@@ -506,6 +540,26 @@ static void g_osc(uint32_t kind)
             }
             curve(yv, PW + 1, PX0, 16, mix565(KT.surf, KT.theme, 2u + (uint32_t)c2 / 16u), 0);
         }
+    }
+    if (kind == G_OSC1 && w1 == 10u) {          /* HYPERSAW (Kris 11 Dec): its saws as they are laid out (SPREAD, DENSITY):
+                                                   each drifts by its cents, as bright as its gain (the fading top one
+                                                   fainter) */
+        int32_t cc[MV_HSAW_N], gg[MV_HSAW_N];
+        const uint32_t ns = mv_hsaw_layout((uint32_t)c1, (uint32_t)c2, cc, gg);
+        for (j = 0; j < (int32_t)ns; j++) {
+            for (x = 0; x <= PW; x++) {
+                const uint32_t ph = (uint32_t)(x * (int32_t)cyc * 65536 / PW + (cc[j] >> 10) * x / 16);
+                yv[x] = (int16_t)(mid * 16 - w_saw(ph) * amp * 16 / 16384 * 4 / 5);
+            }
+            curve(yv, PW + 1, PX0, 16, mix565(KT.surf, KT.theme, 1u + (uint32_t)gg[j] * 9u / 32768u), 0);
+        }
+    }
+    if (kind == G_OSC1 && w1 == 9u) {           /* AJSAW: its gate, faint: the 2x pulse that switches the saw on */
+        for (x = 0; x <= PW; x++) {
+            const uint32_t ph = (uint32_t)x * cyc * 65536u / PW;
+            yv[x] = (int16_t)(mid * 16 - (((ph << 1) & 65535u) >= KU.aj_d16 ? amp : -amp) * 16 * 7 / 8);
+        }
+        curve(yv, PW + 1, PX0, 16, mix565(KT.surf, KT.theme, 5), 0);
     }
     if (kind == G_OSC2) {                       /* OSC1, faint, under OSC2 */
         for (x = 0; x <= PW; x++) yv[x] = (int16_t)(mid * 16 - w_jp1(w1, (uint32_t)x * cyc * 65536u / PW, c1, c2) * amp * 16 / 16384);
@@ -1272,8 +1326,8 @@ static uint32_t page_kind(const ui_page_t *pg)
     switch (p) {
     case 16: case P_LSYNC: return G_LFO1;
     case 19: return G_LFO2;
-    case 30: return G_OSC1;
-    case 33: case 35: return G_OSC2;
+    case 30: case 236: return G_OSC1;           /* (236: OSC 1 2/2, WT's WARP page: Kris 11 Dec) */
+    case 33: case 35: case 238: return G_OSC2;
     case 21: return G_MIX;
     case 27: return G_PENV;
     case 39: case 43: case 240: return G_FILT;

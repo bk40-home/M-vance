@@ -63,6 +63,125 @@ static inline int32_t blep(uint32_t d, uint32_t inc, uint32_t incq)
 #define PW_SPAN_Q31   2027224432u               /* 0.944 * 2^31 */
 #define PW_MAX_Q32    4080218931u               /* 0.95 * 2^32 */
 
+/* ==== WT's WARP (mv_osc.h MV_WARP_*; Kris 11 Dec 2026, warp stages 2 and 3) ==== */
+/* the constants for o->wm / o->wa (control rate; divisions here, none per frame); returns the warp's steepest slope,
+ * Q16 (1 = 65536), for the mip level. OFF, or AMOUNT 0: wme = OFF, 65536 */
+static uint32_t warp_setup(mv_osc_t *o)
+{
+    const uint32_t a = o->wa > 127u ? 127u : o->wa;
+    uint32_t m16;
+    o->wme = (uint8_t)(o->wm < MV_WARP_N && a ? o->wm : MV_WARP_OFF);
+    switch (o->wme) {
+    case MV_WARP_SYNC: case MV_WARP_SYNCW: case MV_WARP_SYNCH:
+        o->wk = 65536u + a * 15u * 65536u / 127u;           /* the ratio 1 .. 16, Q16 */
+        o->wd = a >= 16u ? 32767 : (int32_t)(a * 32767u / 16u);   /* the window's depth: full from AMOUNT 16 */
+        return o->wk;
+    case MV_WARP_BENDP: case MV_WARP_BENDM: case MV_WARP_BENDPM:
+        o->wb = (int32_t)(a * 32767u / 127u);
+        if (o->wme == MV_WARP_BENDM) o->wb = -o->wb;
+        return 65536u + a * 65536u / 127u;                  /* p + b p (1 - p): slope 1 + |b| at an end */
+    case MV_WARP_PWM:
+        m16 = 65536u - a * 64225u / 127u;                    /* the squeeze 1 - 0.98 a, Q16 (>= 1311) */
+        o->wq = m16 << 16;                                   /* its end, Q32 */
+        o->wk = 0xFFFFFFFFu / m16;                           /* 1 / squeeze, Q16 */
+        return o->wk;
+    case MV_WARP_ASYMP: case MV_WARP_ASYMM: case MV_WARP_ASYMPM:
+        m16 = o->wme == MV_WARP_ASYMM ? 32768u + a * 32112u / 127u : 32768u - a * 32112u / 127u;   /* 1/2 -+ 0.49 a */
+        o->wq = m16 << 16;                                   /* the break, Q32 */
+        o->wk = 0x80000000u / m16;                           /* 0.5 / m, Q16 */
+        o->wk2 = 0x80000000u / (65536u - m16);               /* 0.5 / (1 - m), Q16 */
+        return o->wk > o->wk2 ? o->wk : o->wk2;
+    case MV_WARP_MIRROR:
+        o->wd = (int32_t)(a * 32767u / 127u);                /* the mix of the mirrored read */
+        return 131072u;                                      /* (that read runs twice as fast) */
+    case MV_WARP_FLIP:
+        o->wq = (127u - a) * 33818640u;                      /* the flip point 1 - a, Q32 (2^32 / 127) */
+        return 65536u;
+    case MV_WARP_QUANT: {                                    /* the step 2^(-7 + 6a) of the range: 128 .. 2 levels */
+        const uint32_t e = a * 1536u / 127u, f = e & 255u;   /* the exponent, Q8 (0 .. 6), its fraction */
+        const uint32_t m = 256u + f * (168u + 88u * f / 256u) / 256u;   /* 2^(f / 256), Q8 (to 0.3 %) */
+        o->wd = (int32_t)(((512u << (e >> 8)) * m) >> 8);    /* the step, Q15 (512 .. 32768) */
+        o->wk = 0x80000000u / (uint32_t)o->wd;               /* 1 / step, Q31 */
+        return 65536u;
+    }
+    default:
+        return 65536u;
+    }
+}
+/* BEND: q = p + b p (1 - p), Q32 (b Q15, |b| <= 1: monotonic, 0 and 1 stay put) */
+static inline uint32_t warp_bend(uint32_t ph, int32_t b)
+{
+    const uint32_t x = ph >> 2;                              /* Q30 */
+    const int32_t d = (int32_t)(((uint64_t)x * (0x40000000u - x)) >> 30);   /* x (1 - x), Q30, <= 2^28 */
+    return (uint32_t)((int32_t)x + (int32_t)(((int64_t)d * b) >> 15)) << 2;
+}
+/* ASYM: [0, m) -> [0, 1/2), [m, 1) -> [1/2, 1), straight; k1 = 0.5 / m, k2 = 0.5 / (1 - m), Q16 */
+static inline uint32_t warp_asym(uint32_t ph, uint32_t m, uint32_t k1, uint32_t k2)
+{
+    return ph < m ? (uint32_t)(((uint64_t)ph * k1) >> 16) : 0x80000000u + (uint32_t)(((uint64_t)(ph - m) * k2) >> 16);
+}
+/* the read phase for phase ph; *g the window's gain (Q15, 32768: none); *q2 MIRROR's second read */
+static inline uint32_t warp_q(const mv_osc_t *o, uint32_t ph, int32_t *g, uint32_t *q2)
+{
+    *g = 32768;
+    switch (o->wme) {
+    case MV_WARP_SYNCW: case MV_WARP_SYNCH:
+        if (o->wme == MV_WARP_SYNCW || ph >= 0x80000000u) {
+            const int32_t sn = MV_SINE_Q15[ph >> 23];       /* sin(pi p), Q15 (>= 0) */
+            *g = 32768 - (int32_t)(((int64_t)o->wd * (32768 - ((sn * sn) >> 15))) >> 15);
+        }
+        /* fall through */
+    case MV_WARP_SYNC:
+        return (uint32_t)(((uint64_t)ph * o->wk) >> 16);   /* frac(p x ratio): Q32 wraps */
+    case MV_WARP_BENDP: case MV_WARP_BENDM:
+        return warp_bend(ph, o->wb);
+    case MV_WARP_BENDPM:
+        return ph < 0x80000000u ? warp_bend(ph << 1, o->wb) >> 1 : 0x80000000u + (warp_bend(ph << 1, -o->wb) >> 1);
+    case MV_WARP_PWM:
+        return ph < o->wq ? (uint32_t)(((uint64_t)ph * o->wk) >> 16) : 0u;   /* past the end: the start's value */
+    case MV_WARP_ASYMP: case MV_WARP_ASYMM:
+        return warp_asym(ph, o->wq, o->wk, o->wk2);
+    case MV_WARP_ASYMPM:                                     /* + in the first half, - (the break mirrored) in the second */
+        return ph < 0x80000000u ? warp_asym(ph << 1, o->wq, o->wk, o->wk2) >> 1
+                                : 0x80000000u + (warp_asym(ph << 1, 0u - o->wq, o->wk2, o->wk) >> 1);
+    case MV_WARP_FLIP:                                       /* past the flip point: upside down */
+        if (ph >= o->wq) *g = -32768;
+        return ph;
+    case MV_WARP_QUANT:                                      /* (the level: wt_quant) */
+        return ph;
+    default:                                                 /* MIRROR: forward, then back, twice as fast */
+        *q2 = ph < 0x80000000u ? ph << 1 : (0u - ph) << 1;
+        return ph;
+    }
+}
+/* QUANT: v (Q15) to the middle of its step (o->wd), held in range */
+static inline int32_t wt_quant(const mv_osc_t *o, int32_t v)
+{
+    const int32_t u = v < -32768 ? 0 : v > 32767 ? 65535 : v + 32768;
+    const int32_t w = (int32_t)(((uint64_t)(uint32_t)u * o->wk) >> 31) * o->wd + o->wd / 2 - 32768;
+    return w > 32767 ? 32767 : w;
+}
+/* the WT reader (as WAVE_LOOPS' JvTRI / WT one) at phase q */
+static inline int32_t wt_rd(const mv_osc_t *o, uint32_t q)
+{
+    const uint32_t lg = o->tlog2, ix = q >> (32u - lg), nx = (ix + 1u) & ((1u << lg) - 1u);
+    const int32_t fr = (int32_t)((q << lg) >> 18);
+    const int16_t *ta = o->ta, *tb = o->tb;
+    const int32_t va = ta[ix] + (((ta[nx] - ta[ix]) * fr) >> 14), vb = tb[ix] + (((tb[nx] - tb[ix]) * fr) >> 14);
+    return va + (((vb - va) * o->tm) >> 14);
+}
+/* one WARPed frame at phase ph */
+static inline int32_t wt_warped(const mv_osc_t *o, uint32_t ph)
+{
+    int32_t g, v;
+    uint32_t q2 = 0u;
+    const uint32_t q = warp_q(o, ph, &g, &q2);
+    v = wt_rd(o, q);
+    if (o->wme == MV_WARP_MIRROR) v += (int32_t)(((int64_t)(wt_rd(o, q2) - v) * o->wd) >> 15);
+    else if (o->wme == MV_WARP_QUANT) v = wt_quant(o, v);
+    return g == 32768 ? v : (int32_t)(((int64_t)v * g) >> 15);
+}
+
 void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
 {
     /* the knob as 0..2^20 (byte / 127, Q20: the JT's float knob to ~1e-6), plus the modulation, clamped */
@@ -72,6 +191,13 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
         if (pw > PW_MAX_Q32) pw = PW_MAX_Q32;
         o->pw = pw;
         o->dc = (int32_t)(pw >> 16) - 32768;    /* 2 pw - 1, Q15: the DC the width puts on the pulse */
+    } else if (wave == MV_W_AJSAW) {
+        /* PW d = k x 127/128 (the 87123's 7-bit PW against the counter's low 7 bits: 127 the thinnest), Q32 */
+        uint32_t d16;
+        o->pw = (uint32_t)k * 127u << 5;        /* Q20 x 127 x 2^5 = Q32 x 127/128 (<= 0xFE000000) */
+        d16 = o->pw >> 16;
+        /* the gated saw's mean, m = (2 - d - d^2) / 4, as the bipolar Q15 the loop subtracts: m x 65536 */
+        o->dc = (int32_t)((131072u - d16 - ((d16 * d16) >> 16)) >> 2);
     } else if (wave == MV_W_SAW) {
         int32_t beta;
         if (k < SAW_KMIN_Q20) k = SAW_KMIN_Q20;
@@ -105,9 +231,10 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
 #endif
         const uint32_t pos = (uint32_t)(((uint64_t)(uint32_t)k * (nf - 1u)) >> 4);   /* Q20 x waves -> Q16 */
         uint32_t j = pos >> 16, lv = 0;
+        const uint64_t sl = warp_setup(o);   /* WARP (Kris 11 Dec): the level for its steepest squeeze (OFF: x 1) */
         if (j >= nf - 1u) { j = nf - 2u; o->tm = 16384; }
         else o->tm = (int32_t)((pos & 0xFFFFu) >> 2);
-        while (lv + 1u < MV_WT_LEVELS && (uint64_t)MV_WT_HARM[lv] * o->inc > 0x80000000ull) lv++;
+        while (lv + 1u < MV_WT_LEVELS && (uint64_t)MV_WT_HARM[lv] * o->inc * sl > (0x80000000ull << 16)) lv++;
         o->tlog2 = MV_WT_LOG2[lv];
         o->ta = bank + j * MV_WT_SPF + MV_WT_OFF[lv];
         o->tb = o->ta + MV_WT_SPF;
@@ -154,6 +281,27 @@ void mv_osc_shape(mv_osc_t *o, uint32_t wave, uint32_t ctrl1, int32_t mod_q15)
             /* B3 = ph (ph - 1/2)(ph - 1): Q16 * Q16 * Q16 = Q48 in 64 bits, kept as Q30 (|B3| <= 0.048) */ \
             b3 = (int32_t)((((int64_t)x * (x - 32768)) * (x - 65536)) >> 18);                         \
             out[i] = ((saw * SAW_G_Q16) >> 16) - (int32_t)(((int64_t)c * b3) >> 31);   /* -> Q15 */   \
+        }                                                                                              \
+    } else if (wave == MV_W_AJSAW) {            /* the saw (0..1) gated by a pulse at 2x the pitch, DC removed */ \
+        const uint32_t pw = o->pw, pa = pw >> 1, pb = 0x80000000u + (pw >> 1);                        \
+        const int32_t dc = o->dc, ha = (int32_t)(pw >> 17), hb = 32768 + ha;   /* gate-on jumps d/2, 1/2 + d/2, Q16 */ \
+        for (i = 0; i < n; i++) {                                                                      \
+            int32_t v, bh, bb;                                                                         \
+            STEP;                                                                                      \
+            v = (ph << 1) >= pw ? (int32_t)(ph >> 16) : 0;   /* gate high: the saw, Q16 (2u in Q15) */  \
+            bh = blep(ph - 0x80000000u, inc, incq);                                                    \
+            bb = blep(ph - pb, inc, incq);                                                             \
+            v -= blep(ph, inc, incq);           /* wrap: 1 -> 0 (the gate off with it) */               \
+            v -= (bh * 32768) >> 16;            /* half: 1/2 -> 0 */                                   \
+            v += (blep(ph - pa, inc, incq) * ha) >> 16;   /* gate on: 0 -> d/2 */                      \
+            v += (bb * hb) >> 16;               /* gate on: 0 -> 1/2 + d/2 (PW 0: cancels the half's) */ \
+            out[i] = v - dc;                                                                           \
+        }                                                                                              \
+    } else if (wave == MV_W_WT && o->wme) {     /* WT WARPed (Kris 11 Dec): the read phase moved (wt_warped) */ \
+        (void)incq;                                                                                    \
+        for (i = 0; i < n; i++) {                                                                      \
+            STEP;                                                                                      \
+            out[i] = wt_warped(o, ph);                                                                 \
         }                                                                                              \
     } else if (wave == MV_W_JVTRI || wave == MV_W_WT) {   /* (WT: the same reader, its bank's tables) */ \
         const int16_t *ta = o->ta, *tb = o->tb;                                                        \
@@ -285,6 +433,21 @@ int32_t mv_wt_frame(uint32_t bank, uint32_t j, uint32_t ph16)
 #endif
 }
 
+int32_t mv_wt_frame_warp(uint32_t bank, uint32_t j, uint32_t ph16, uint32_t warp, uint32_t amount)
+{
+    mv_osc_t t = {0};
+    int32_t g, v;
+    uint32_t q, q2 = 0u;
+    t.wm = (uint8_t)(warp < MV_WARP_N ? warp : 0u); t.wa = (uint8_t)(amount > 127u ? 127u : amount);
+    (void)warp_setup(&t);
+    if (!t.wme) return mv_wt_frame(bank, j, ph16);
+    q = warp_q(&t, (ph16 & 0xFFFFu) << 16, &g, &q2);
+    v = mv_wt_frame(bank, j, q >> 16);
+    if (t.wme == MV_WARP_MIRROR) v += (int32_t)(((int64_t)(mv_wt_frame(bank, j, q2 >> 16) - v) * t.wd) >> 15);
+    else if (t.wme == MV_WARP_QUANT) v = wt_quant(&t, v * 2) / 2;   /* (the picture is Q14) */
+    return g == 32768 ? v : (int32_t)(((int64_t)v * g) >> 15);
+}
+
 uint32_t mv_wt_pos(const mv_osc_t *o, uint32_t bank)
 {
 #if MV_WT
@@ -380,6 +543,202 @@ void mv_ssaw_render(mv_ssaw_t *s, int32_t *out, uint32_t n)
     }
     s->ph[0] = p0; s->ph[1] = p1; s->ph[2] = p2; s->ph[3] = p3; s->ph[4] = p4; s->ph[5] = p5; s->ph[6] = p6;
     s->hx = hx; s->hy = hy;
+}
+
+/* ==== HYPERSAW (OSC1 10; the law and its tables in mv_osc.h, firmware/gen/mv_hsaw.h) ==== */
+#include "mv_hsaw.h"
+
+static const uint8_t HSAW_KNOT[9] = {0, 32, 64, 80, 96, 104, 112, 120, 127};   /* raw: 1..9 whole saws */
+
+uint32_t mv_hsaw_layout(uint32_t spread, uint32_t density, int32_t *cents_q16, int32_t *gain_q15)
+{
+    uint32_t j = 0, k = 0, i, nf, a, b, span;
+    int32_t x0, sp, g, t16, step;
+    if (spread > 127u) spread = 127u;
+    if (density > 127u) density = 127u;
+    while (j + 2u < MV_HSAW_NDENS && MV_HSAW_DENS[j + 1u].raw <= density) j++;   /* the table rows around DENSITY */
+    span = (uint32_t)(MV_HSAW_DENS[j + 1u].raw - MV_HSAW_DENS[j].raw);
+    t16 = (int32_t)(((density - MV_HSAW_DENS[j].raw) << 16) / span);
+    if (t16 > 65536) t16 = 65536;
+    x0 = MV_HSAW_DENS[j].x0 + (int32_t)(((int64_t)(MV_HSAW_DENS[j + 1u].x0 - MV_HSAW_DENS[j].x0) * t16) >> 16);
+    sp = MV_HSAW_DENS[j].sp + (int32_t)(((int64_t)(MV_HSAW_DENS[j + 1u].sp - MV_HSAW_DENS[j].sp) * t16) >> 16);
+    g = MV_HSAW_DENS[j].g + (int32_t)(((int64_t)(MV_HSAW_DENS[j + 1u].g - MV_HSAW_DENS[j].g) * t16) >> 16);
+    step = MV_HSAW_STEP_Q16[spread];
+    while (k + 1u < 9u && HSAW_KNOT[k + 1u] <= density) k++;   /* k + 1 full saws */
+    nf = k + 1u;
+    for (i = 0; i < nf; i++) {
+        cents_q16[i] = (int32_t)(((int64_t)(x0 + (int32_t)i * sp) * step) >> 16);
+        gain_q15[i] = g;
+    }
+    if (nf < 9u) {                              /* the top saw fading in: measured lead 0.2 / 0.5 / 0.8 raw for
+                                                   segments of 32 / 16 / 8 (the last, 120..127, as 8) */
+        int32_t f15;
+        a = HSAW_KNOT[k]; b = HSAW_KNOT[k + 1u];
+        span = b - a < 8u ? 8u : b - a;
+        f15 = (int32_t)((((density - a) * 10u + (span == 32u ? 2u : span == 16u ? 5u : 8u)) << 15) / (span * 10u));
+        if (f15 > 32768) f15 = 32768;
+        if (f15 > 0) {
+            cents_q16[nf] = (int32_t)(((int64_t)(x0 + (int32_t)nf * sp) * step) >> 16);
+            gain_q15[nf] = (int32_t)(((int64_t)g * f15) >> 15);
+            return nf + 1u;
+        }
+    }
+    return nf;
+}
+
+/* 2^(cents / 1200), Q30, for |cents| < 200 (Q16 in): e^y to the y^4 term, y = cents ln2 / 1200 (|y| < 0.12: < 2e-7) */
+static uint32_t hsaw_ratio(int32_t cents_q16)
+{
+    const int64_t one = 1ll << 30, y = ((int64_t)cents_q16 * 620218) >> 16;   /* Q30 */
+    const int64_t y2 = (y * y) >> 30, y3 = (y2 * y) >> 30, y4 = (y3 * y) >> 30;
+    return (uint32_t)(one + y + y2 / 2 + y3 / 6 + y4 / 24);
+}
+
+static uint32_t hsaw_isqrt(uint32_t v)          /* floor(sqrt(v)) */
+{
+    uint32_t r = 0, bit = 1u << 30;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= r + bit) { v -= r + bit; r = (r >> 1) + bit; } else r >>= 1;
+        bit >>= 2;
+    }
+    return r;
+}
+
+void mv_hsaw_init(mv_hsaw_t *h, uint32_t seed)
+{
+    uint32_t i, k;
+    for (i = 0; i < MV_HSAW_N; i++) h->ph[i] = h->inc[i] = h->rinc[i] = h->r[i] = h->rr[i] = 0;
+    for (i = 0; i < 4u; i++) for (k = 0; k < 3u; k++) h->tail[i][k] = 0;
+    h->g = h->gn = h->gs = h->gb = 0; h->sub = 0; h->rng = seed; h->key_inc = 0;
+    h->key_s = h->key_d = h->key_v = h->key_ok = 0; h->n = 0;
+}
+
+void mv_hsaw_key(mv_hsaw_t *h)
+{
+    uint32_t i, x = h->rng ? h->rng : 0xA5A5A5A5u;
+    for (i = 0; i < MV_HSAW_N; i++) {
+        x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+        h->ph[i] = (x >> 8) << 8;
+    }
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    h->sub = x >> 23;                           /* nine random sub squares */
+    h->rng = x;
+}
+
+void mv_hsaw_set(mv_hsaw_t *h, uint32_t inc, uint32_t spread, uint32_t density, uint32_t sub)
+{
+    uint32_t i, rinc;
+    if (spread > 127u) spread = 127u;
+    if (density > 127u) density = 127u;
+    if (sub > 127u) sub = 127u;
+    if (inc < 65537u) inc = 65537u;             /* (0.7 Hz: rinc stays 32-bit) */
+    if (!h->key_ok || h->key_s != spread || h->key_d != density || h->key_v != sub) {
+        int32_t c[MV_HSAW_N], g[MV_HSAW_N], b;
+        uint32_t n = mv_hsaw_layout(spread, density, c, g), j = sub >> 4, fr = sub & 15u;
+        for (i = 0; i < n; i++) { h->r[i] = hsaw_ratio(c[i]); h->rr[i] = hsaw_ratio(-c[i]); }
+        h->n = (uint8_t)n; h->g = g[0];
+        h->gn = n > 1u && g[n - 1u] != g[0] ? g[n - 1u] : g[0];
+        /* SUB: the table every 16 raw (its last step 112 -> 127 is 15), linear; the saws sqrt(1 - sub^2) */
+        b = j >= 8u ? MV_HSAW_SUB_Q15[8] : MV_HSAW_SUB_Q15[j]
+            + (int32_t)((MV_HSAW_SUB_Q15[j + 1u] - MV_HSAW_SUB_Q15[j]) * (int32_t)fr / (j == 7u ? 15 : 16));
+        if (sub == 127u) b = 32768;
+        h->gb = b;
+        h->gs = (int32_t)hsaw_isqrt((uint32_t)((1 << 30) - b * b));
+        h->key_s = (uint8_t)spread; h->key_d = (uint8_t)density; h->key_v = (uint8_t)sub;
+        h->key_ok = 1; h->key_inc = 0;          /* the steps follow */
+    }
+    if (h->key_inc != inc) {                    /* the pitch moved: each saw's step, and its reciprocal (one division) */
+        h->key_inc = inc;
+        rinc = mv_udiv64_32(1ull << 48, inc);
+        for (i = 0; i < h->n; i++) {
+            const uint64_t s = ((uint64_t)inc * h->r[i]) >> 30, q = ((uint64_t)rinc * h->rr[i]) >> 30;
+            h->inc[i] = s > 0x7FFFFFFFu ? 0x7FFFFFFFu : (uint32_t)s;
+            h->rinc[i] = q > 0xFFFFFFFFu ? 0xFFFFFFFFu : (uint32_t)q;
+        }
+    }
+}
+
+/* the four BLEP taps for a step of height hgt (raw units: +-2^16 a full saw's jump), the fraction f16 (Q16) of a frame
+ * after it */
+static inline void hsaw_blep(int32_t *a, int32_t hgt, uint32_t f16)
+{
+    const uint32_t ix = f16 >> 9, fr = f16 & 511u;
+    uint32_t t;
+    for (t = 0; t < 4u; t++) {
+        const int32_t r0 = MV_HSAW_BLEP_Q15[t][ix], r = r0 + (((MV_HSAW_BLEP_Q15[t][ix + 1u] - r0) * (int32_t)fr) >> 9);
+        a[t] += (int32_t)(((int64_t)hgt * r) >> 15);
+    }
+}
+
+/* The saws are summed raw (+-2^15 each, no gain) into two sums, the full saws and the fading top one (and the same two
+ * for the sub squares when SUB > 0), then each sum takes its gain once a frame: 2 (4) multiplies a frame, not one a
+ * saw. Frame k's value goes to sum[k + 2]; a step's four taps to sum[k .. k + 3]; the last 3 carry, raw, to the next
+ * block (so the output does not depend on the block size). */
+static void hsaw_chunk(mv_hsaw_t *h, int32_t *out, uint32_t n)
+{
+    int32_t sf[MV_HSAW_MAXN + 3u], st[MV_HSAW_MAXN + 3u], qf[MV_HSAW_MAXN + 3u], qt[MV_HSAW_MAXN + 3u];   /* (304 B: CPU1
+                                                   renders voices on a 2 KiB stack, app.ld) */
+    uint32_t i, k, sub = h->sub;
+    const uint32_t ns = h->n, top = h->gn != h->g ? ns - 1u : ns, subs = h->gb != 0;
+    const int32_t gf = (int32_t)(((int64_t)h->g * h->gs) >> 15), gt = (int32_t)(((int64_t)h->gn * h->gs) >> 15);
+    const int32_t bf = (int32_t)(((int64_t)h->g * h->gb) >> 15), bt = (int32_t)(((int64_t)h->gn * h->gb) >> 15);
+    for (k = 0; k < 3u; k++) { sf[k] = h->tail[0][k]; st[k] = h->tail[1][k]; qf[k] = h->tail[2][k]; qt[k] = h->tail[3][k]; }
+    for (k = 3u; k < n + 3u; k++) sf[k] = st[k] = 0;
+    if (subs) for (k = 3u; k < n + 3u; k++) qf[k] = qt[k] = 0;
+    for (i = 0; i < ns; i++) {
+        int32_t *sa = i < top ? sf : st, *sq = i < top ? qf : qt;
+        const uint32_t inc = h->inc[i], rinc = h->rinc[i], bit = 1u << i;
+        uint32_t ph = h->ph[i];
+        if (!subs) {                            /* saws only (the FM-1: no SUB knob yet) */
+            for (k = 0; k < n; k++) {
+                ph += inc;
+                sa[k + 2u] += (int32_t)(ph >> 16) - 32768;
+                if (ph < inc) {
+                    const uint32_t f16 = (uint32_t)(((uint64_t)ph * rinc) >> 32);
+                    hsaw_blep(sa + k, -65536, f16 > 65535u ? 65535u : f16);
+                }
+            }
+        } else {
+            uint32_t s = sub & bit;
+            for (k = 0; k < n; k++) {
+                ph += inc;
+                sa[k + 2u] += (int32_t)(ph >> 16) - 32768;
+                sq[k + 2u] += s ? 32767 : -32768;
+                if (ph < inc) {
+                    const uint32_t f16 = (uint32_t)(((uint64_t)ph * rinc) >> 32), f = f16 > 65535u ? 65535u : f16;
+                    s ^= bit;
+                    hsaw_blep(sa + k, -65536, f);
+                    hsaw_blep(sq + k, s ? 65535 : -65535, f);
+                }
+            }
+            sub = (sub & ~bit) | s;
+        }
+        h->ph[i] = ph;
+    }
+    h->sub = sub;
+    for (k = 0; k < 3u; k++) {                  /* the carry, raw (the sub's sums hold their last carry while unused) */
+        h->tail[0][k] = sf[n + k]; h->tail[1][k] = st[n + k];
+        if (subs) { h->tail[2][k] = qf[n + k]; h->tail[3][k] = qt[n + k]; }
+    }
+    if (subs) {                                 /* each sum's gain */
+        for (k = 0; k < n; k++) {
+            const int64_t v = (int64_t)sf[k] * gf + (int64_t)st[k] * gt + (int64_t)qf[k] * bf + (int64_t)qt[k] * bt;
+            out[k] = mv_clamp((int32_t)(v >> 15), -3 * 32768, 3 * 32768);
+        }
+    } else {
+        for (k = 0; k < n; k++)
+            out[k] = mv_clamp((int32_t)(((int64_t)sf[k] * gf + (int64_t)st[k] * gt) >> 15), -3 * 32768, 3 * 32768);
+    }
+}
+
+void mv_hsaw_render(mv_hsaw_t *h, int32_t *out, uint32_t n)
+{
+    while (n) {                                 /* in pieces of MV_HSAW_MAXN (the voices' blocks are one: MV_CTL) */
+        const uint32_t m = n < MV_HSAW_MAXN ? n : MV_HSAW_MAXN;
+        hsaw_chunk(h, out, m);
+        out += m; n -= m;
+    }
 }
 
 /* ==== Feedback oscillator (the loops and their formats in mv_osc.h) ==== */

@@ -15,6 +15,8 @@ static void copy(mv_patch_t *d, const uint8_t *s)
 {
     uint32_t i;
     for (i = 0; i < MV_PATCH_BYTES; i++) d->b[i] = s[i];
+    mv_patch_sanitize(d);                       /* (Kris 11 Dec: the factory set's JP indicator bytes, 0 / 1, are WT's
+                                                   WARP / AMOUNT bytes now: cleared off WT, as a load from flash is) */
 }
 static void copy_perf(uint8_t *d, const volatile uint8_t *s)
 {

@@ -33,6 +33,10 @@ WHAT = {
     "OSC 1|CTRL1": "control 1: its job follows the wave",
     "OSC 1|CTRL2": "control 2: its job follows the wave",
     "OSC 1|TABLE": "WAVE WT: the wavetable bank (CTRL1 scans it)",
+    "OSC 1|WARP": "WAVE WT: sync, bend, PWM, asym, mirror, flip, quantize",
+    "OSC 1|AMOUNT": "WAVE WT: how far WARP bends it",
+    "OSC 1|PHASE": "WT: where every note starts (FREE: runs on); both oscs",
+    "OSC 1|RAND": "WT: a random spread on PHASE (127: anywhere); both oscs",
     "OSC 2|WAVE": "",
     "OSC 2|CTRL1": "control 1: its job follows the wave",
     "OSC 2|CTRL2": "control 2: its job follows the wave",
@@ -40,6 +44,10 @@ WHAT = {
     "LFO|SYNC 1": "LFO 1 to the tempo (OFF: RATE 1)",
     "OSC 2|RANGE": "OSC 2 pitch in semitones; ends: WIDE",
     "OSC 2|TABLE": "WAVE WT: the wavetable bank (CTRL1 scans it)",
+    "OSC 2|WARP": "WAVE WT: sync, bend, PWM, asym, mirror, flip, quantize",
+    "OSC 2|AMOUNT": "WAVE WT: how far WARP bends it",
+    "OSC 2|PHASE": "the same PHASE as OSC 1's page",
+    "OSC 2|RAND": "the same RAND as OSC 1's page",
     "OSC 2|FINE": "fine tune (WIDE: big steps)",
     "OSC COMMON|RING": "ring modulator",
     "OSC COMMON|X-MOD": "cross modulation OSC 2 to OSC 1",
@@ -48,7 +56,7 @@ WHAT = {
     "PITCH ENV|DEPTH": "pitch envelope amount (+-63: 4 oct)",
     "PITCH ENV|ATTACK": "",
     "PITCH ENV|DECAY": "",
-    "FILTER|TYPE": "HPF BPF LPF, and JT-80x0's SH-101 and MOOG",
+    "FILTER|TYPE": "HPF BPF LPF, and JT-80x0's SH-101, MOOG, DIODE and MS-20 (MS-20's -24 SLOPE plays -18)",
     "FILTER|SLOPE": "dB per octave",
     "FILTER|CUTOFF": "",
     "FILTER|RESO": "",
@@ -155,7 +163,9 @@ RIGHT = ["SEL", "FX", "GLO"]
 # JP's, so a range says it: LFO1 SYNC, Kris 5 Nov)
 CHOICE_RANGE = {"LFO|SYNC 1": "OFF, 1/16 .. 8 MEAS",
                 "MULTI-FX|SYNC": "OFF, 1/16 .. 8 MEAS, LFO1",   # (CHORUS SYNC RATE, DELAY SYNC: Kris 7 Nov)
-                "DELAY|SYNC": "OFF, 1/16 .. 1/2"}
+                "DELAY|SYNC": "OFF, 1/16 .. 1/2",
+                "OSC 1|PHASE": "FREE, 0 .. 357 deg",   # (WT's PHASE, 3 degrees a step: Kris 11 Dec)
+                "OSC 2|PHASE": "FREE, 0 .. 357 deg"}
 # pages with no knobs: a line on what they show instead of four empty cells
 PAGE_NOTE = {
     "DEBUG": "CPU (avg, 3 s peak) · voices · octave · MIDI ch · notes in · clock · version",

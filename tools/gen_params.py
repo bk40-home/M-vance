@@ -129,6 +129,21 @@ def main():
                 mx += len(o["names_add"])
         else:
             fail(f"byte {off}: unknown value list {tt!r}")
+        if o.get("own"):                                # JT-80x0's own value in a JP byte it never plays (Kris 11 Dec:
+            x = o["own"]                                # WARP, AMOUNT, PHASE, RAND): the JE's range replaced, its id kept
+            if x["disp"] not in ("NUM", "ENUM"):
+                fail(f"byte {off}: own disp {x['disp']!r}")
+            mn, mx = x["min"], x["max"]
+            if not 0 <= mn <= x["default"] <= mx <= 127:
+                fail(f"byte {off}: own range/default")
+            disp, names = x["disp"], None
+            if disp == "ENUM":
+                names = list(x["names"])
+                if x.get("then_step"):                  # numbered values after the named ones (PHASE: 0, 3 .. 357)
+                    names += [str(k * x["then_step"]) for k in range(mx + 1 - len(names))]
+                if len(names) != mx + 1:
+                    fail(f"byte {off}: {len(names)} names for max {mx}")
+            d = dict(d, default=x["default"])
         if o.get("wt_table"):                           # JT-80x0's TABLE (Kris 4 Dec): a JP-8080 byte JT-80x0 ignored,
             names, disp = wt_banks(), "ENUM"            # its id kept; the value picks the WT bank, named from wt.txt
             mn, mx = 0, len(names) - 1

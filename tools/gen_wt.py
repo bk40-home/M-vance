@@ -26,7 +26,16 @@ picks frames, each one a wave of the bank, in the order given:
   ARP_Saw.wav @ 0-255/32    0, 32, 64 .. 224 (a range, optional /step; both ends counted from 0)
   ARP_Saw.wav @ even 8      8 frames evenly spaced, first and last included (a morph table's shape kept)
   ARP_Saw.wav @ all         every frame (the bank's 32-wave limit still holds)
-Items mix: `@ 0, 10-20/5, 255`.
+  ARP_Saw.wav @ best 8      the 8 frames whose straight crossfades come closest to every frame of the file (Kris 10 Dec
+                            2026, claude/jt80x0-wt-viewer-proposal-2026-12-10.md W2): first and last always kept, more
+                            frames where the table changes fast; N >= the file's frames: all. Alone on its line
+Items mix: `@ 0, 10-20/5, 255` (not with `best`).
+
+`best N` (best_pick): each frame's wave as built (level 0, 256 samples, int16: what the FM-1 plays), y_f. Kept frames
+a < b stand for the frames between them as the crossfade (1-t) y_a + t y_b, t = (f-a)/(b-a); a span's cost is the sum
+of |y_f - crossfade|^2 over its frames, from the exact integer Gram matrix y_i . y_j. Dynamic programming finds the N
+frames (0 and the last among them) with the least total. sim/wt-panel.js bestPick() does the same sums in the same
+order, so the page and this script pick the same frames (sim/wt-panel-test.mjs checks).
 """
 import argparse, re, struct, sys
 from pathlib import Path
@@ -99,8 +108,50 @@ def read_wav(p):
     return x[:len(x) // flen * flen].reshape(-1, flen), flen
 
 
-def pick(spec, nf, where):
-    """`@` spec -> frame indices (see the docstring); every one checked against the file's nf frames."""
+def best_pick(frames, n):
+    """`best N` (see the docstring): the N frame indices, ascending. frames: the file's frames (read_wav)."""
+    nf = len(frames)
+    if n >= nf:
+        return list(range(nf))
+    y = np.array([levels(x)[0] for x in frames], dtype=np.int64)    # level 0 as built: 256 samples, int16 values
+    G = (y @ y.T).astype(float)                         # exact (|y . y| < 2^53), then the same doubles as the page's
+    C = np.zeros((nf, nf))                              # C[a, b]: the span a..b's cost (b = a + 1: nothing between)
+    for a in range(nf - 1):
+        for b in range(a + 2, nf):
+            f = np.arange(a + 1, b)
+            t = (f - a) / (b - a)
+            u = 1.0 - t
+            e = G[f, f] + u * u * G[a, a] + t * t * G[b, b] - 2 * u * G[f, a] - 2 * t * G[f, b] + 2 * t * u * G[a, b]
+            C[a, b] = np.cumsum(e)[-1]                  # summed left to right, as the page sums
+    D = np.full(nf, np.inf)
+    D[0] = 0.0                                          # D[j]: the least cost of k + 1 kept frames from 0, the last j
+    back = []
+    for k in range(1, n):
+        E, P = np.full(nf, np.inf), np.zeros(nf, int)
+        for j in range(k, nf):
+            cand = D[k - 1:j] + C[k - 1:j, j]
+            i = int(np.argmin(cand))                    # the first of equal costs, as the page's strict <
+            E[j], P[j] = cand[i], k - 1 + i
+        D = E
+        back.append(P)
+    out, j = [nf - 1], nf - 1
+    for P in reversed(back):
+        j = int(P[j])
+        out.append(j)
+    return out[::-1]
+
+
+def pick(spec, nf, where, frames=None):
+    """`@` spec -> frame indices (see the docstring); every one checked against the file's nf frames. `best N` needs
+    the frames themselves."""
+    m = re.fullmatch(r"\s*best\s+(\d+)\s*", spec)
+    if m:
+        k = int(m.group(1))
+        if k < 2:
+            fail(f"{where}: best {k}: a bank needs 2 waves at least")
+        if frames is None:
+            fail(f"{where}: best {k}: picks frames of a .wav only")
+        return best_pick(frames, k)
     out = []
     for it in (s.strip() for s in spec.split(",")):
         m = re.fullmatch(r"even\s+(\d+)", it)
@@ -113,6 +164,8 @@ def pick(spec, nf, where):
         if it == "all":
             out += list(range(nf))
             continue
+        if re.fullmatch(r"best\b.*", it):
+            fail(f"{where}: `best N` stands alone on its line, not with other picks")
         m = re.fullmatch(r"(\d+)(?:\s*-\s*(\d+))?(?:\s*/\s*(\d+))?", it)
         if not m:
             fail(f"{where}: can't read frame pick {it!r}")
@@ -187,7 +240,7 @@ def main():
             if ref.lower().endswith(".wav"):
                 p = Path(ref) if Path(ref).is_absolute() else lst.parent / ref
                 fr, _ = read_wav(p)
-                for f in pick(spec, len(fr), ref) if spec else [0]:
+                for f in pick(spec, len(fr), ref, fr) if spec else [0]:
                     banks[-1][1].append((f"{ref} @ {f}", fr[f]))
             elif spec:
                 fail(f"{ref}: `@` picks frames of a .wav only")

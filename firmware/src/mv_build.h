@@ -43,6 +43,15 @@
                                the line's length; RAM 2 x 2 B x (44.1 x ms + 3) */
 #endif
 
+#ifndef MV_DLY_SNAP
+#define MV_DLY_SNAP 1       /* the DELAY's TIME on a change (Kris 10 Dec: patch-lab/patch-lab-audition-variety-plan-
+                               2026-12-10.md, P1). 1: with nothing to hear (the delay was off, or its input, taps and
+                               output have been silent for a whole line) a new time is taken at once; while anything
+                               sounds (held or sustained notes, echoes still ringing: a program change mid-phrase) it
+                               glides there as before, so tails carry on. 0: it always glides (before 10 Dec), which on a
+                               patch load bends the first echoes for up to seconds (0.2 samples a sample at most) */
+#endif
+
 #ifndef MV_STACKS
 #define MV_STACKS 0         /* a measuring build (Kris 28 Nov: the RAM, option 2): the four stacks (CPU0 user and
                                supervisor, CPU1's two halves) painted at boot, and the most each has used on the DEBUG

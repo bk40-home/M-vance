@@ -44,9 +44,6 @@
   .nm-in input { width:13em; font:inherit; font-family:ui-monospace,monospace; background:var(--bg); color:var(--text);
                  border:1px solid var(--line); border-radius:6px; padding:.3rem .5rem; }
   .nm-in input:focus { border-color:var(--theme); outline:none; }
-  details.pages summary { cursor:pointer; color:var(--theme); font-size:.8rem; letter-spacing:.12em; text-transform:uppercase;
-                          display:flex; gap:12px; align-items:center; }
-  details.pages summary label { color:var(--dim); text-transform:none; letter-spacing:0; }
   #pages { margin-top:8px; }
   #nosim { display:none; }
   /* the Sequences panel (seq-panel.js) */
@@ -104,24 +101,52 @@
   .wt-find { width:10em; }
   .wt-state { font-size:.85rem; color:var(--dim); margin-bottom:6px; }
   .wt-state.bad { color:var(--warn); }
-  .wt-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; }
-  .wt-list { list-style:none; margin:0; padding:0; max-height:360px; overflow:auto; border-top:1px solid var(--line); font-size:.85rem; }
+  .wt-cols { display:grid; grid-template-columns:minmax(180px,260px) minmax(0,1fr); gap:12px; }
+  .wt-list { list-style:none; margin:0; padding:0; max-height:640px; overflow:auto; border-top:1px solid var(--line); font-size:.85rem; }
   .wt-list:focus { outline:1px solid var(--theme); }
   .wt-list li { padding:3px 6px; border-bottom:1px solid var(--line); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .wt-list li:hover, .wt-list li.sel { background:var(--raised); }
   .wt-list li.on { color:var(--theme); font-weight:600; }
   .wt-list small, .wt-side small { color:var(--dim); }
   .wt-k { display:inline-block; width:1em; color:var(--theme); }
-  .wt-side { font-size:.85rem; display:flex; flex-direction:column; gap:6px; }
+  .wt-main { font-size:.85rem; display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .wt-views { display:flex; flex-direction:column; gap:4px; }
+  .wt-views[hidden] { display:none; }
+  .wt-vh { color:var(--theme); font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; margin-top:4px; }
+  .wt-vh small { color:var(--dim); text-transform:none; letter-spacing:0; margin-left:6px; }
+  .wt-views canvas { width:100%; display:block; border-radius:6px; }
+  canvas.wt-src { height:230px; }
+  canvas.wt-strip { height:44px; cursor:pointer; }
+  canvas.wt-fw { height:190px; }
+  .wt-scanbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .wt-scanbar input[type=range] { width:240px; accent-color:var(--theme); vertical-align:middle; }
+  .wt-scanv { font-family:ui-monospace,monospace; }
+  .wt-scanbar small { color:var(--dim); }
+  .wt-size.bad, .wt-ktotal.bad { color:var(--warn); }
+  .wt-n { width:3.5em; background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.2rem .3rem; }
+  .wt-keptbox { border-top:1px solid var(--line); margin-top:8px; padding-top:6px; font-size:.85rem; }
+  .wt-keptbox summary { cursor:pointer; color:var(--theme); }
+  .wt-keptbox summary small { color:var(--dim); }
   .wt-pickbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .wt-pickbar[hidden] { display:none; }
   .wt-pick { width:9em; font-family:ui-monospace,monospace; }
-  .wt-kepthead { border-top:1px solid var(--line); padding-top:6px; color:var(--theme); display:flex; gap:6px; align-items:center; }
+  .wt-kepthead { padding:6px 0 4px; display:flex; gap:6px; align-items:center; }
   .wt-kept { list-style:none; margin:0; padding:0; max-height:220px; overflow:auto; }
   .wt-kept li { padding:2px 0; }
   .wt-kept li span { font-family:ui-monospace,monospace; font-weight:600; }
   .wt-kept button { padding:0 .4rem; }
-  @media (max-width:760px) { .wt-cols { grid-template-columns:1fr; } }
+  @media (max-width:760px) { .wt-cols { grid-template-columns:1fr; } .wt-list { max-height:240px; } }
+  /* the tabs below the sound (Kris 10 Dec 2026: one of Pages, Sequences, Wavetables at a time, so each has the room) */
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); margin:12px 0 0; }
+  .tabs button { background:none; border:1px solid transparent; border-bottom:none; border-radius:8px 8px 0 0;
+                 color:var(--dim); padding:.45rem 1rem; letter-spacing:.08em; text-transform:uppercase; font-size:.8rem; cursor:pointer; }
+  .tabs button:hover { color:var(--text); }
+  .tabs button.on { color:var(--theme); border-color:var(--line); background:var(--surf); margin-bottom:-1px; }
+  .tabpane[hidden] { display:none !important; }
+  .tabpane.seqs { margin-top:0; border-top-left-radius:0; }
+  .pagesbox { padding:8px 0; }
+  .pagesbar { display:flex; gap:12px; align-items:center; color:var(--dim); font-size:.85rem; }
+  .pagesbar input { accent-color:var(--theme); vertical-align:middle; }
 </style>
 <header class="kit-top">
   <span class="badge">EDITOR</span>
@@ -163,12 +188,17 @@
       (Z S X D C V &hellip;). Edit a program from the Library to keep it there; Link FM-1 to edit the FM-1's sound.</p>
   </div>
 </section>
-<section class="seqs" id="seq"></section>
-<section class="seqs wt" id="wt"></section>   <!-- the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2) -->
 <p class="help bad" id="nosim">The simulator is not built here (sim/build.sh), so there is nothing to edit.</p>
-<details class="pages" open>
-  <summary>All pages <label>size <input id="tileSize" type="range" min="168" max="480" step="24" value="240" title="240: the screen's own size (sharpest)"></label></summary>
+<nav class="tabs" role="tablist" aria-label="the editor's panels">   <!-- (editor.js: the tab shown is remembered) -->
+  <button role="tab" data-tab="pages">All pages</button>
+  <button role="tab" data-tab="seq">Sequences</button>
+  <button role="tab" data-tab="wt">Wavetables</button>
+</nav>
+<div class="tabpane pagesbox" data-pane="pages" role="tabpanel">
+  <div class="pagesbar"><label>size <input id="tileSize" type="range" min="168" max="480" step="24" value="240" title="240: the screen's own size (sharpest)"></label></div>
   <div id="pages"></div>
-</details>
+</div>
+<section class="seqs tabpane" id="seq" data-pane="seq" role="tabpanel" hidden></section>
+<section class="seqs wt tabpane" id="wt" data-pane="wt" role="tabpanel" hidden></section>   <!-- the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2; its pictures 10 Dec) -->
 <script src="mvance.js?v=__BUILD__"></script>   <!-- the simulator (built by sim/build.sh) -->
 <script type="module" src="editor.js?v=__BUILD__"></script>

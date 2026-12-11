@@ -32,6 +32,10 @@ int32_t mv_param_rel(const mv_patch_t *p, uint32_t id);                /* value 
 void mv_param_set(mv_patch_t *p, uint32_t id, int32_t v);              /* clamped to min..max */
 uint32_t mv_patch_sanitize(mv_patch_t *p);                             /* clamp every parameter; returns how many
                                                                           were out of range (a foreign patch) */
+/* the WAVE values of WT (JT-80x0's own, Kris 2 / 4 Dec): OSC1 byte 30, OSC2 byte 33 */
+#define MV_OSC1_WT 8u
+#define MV_OSC1_HSAW 10u                        /* OSC1 HYPERSAW (Kris 11 Dec) */
+#define MV_OSC2_WT 5u
 int32_t mv_cc_apply(mv_patch_t *p, uint32_t cc, uint32_t val);         /* JP MODE2 CC -> parameter id, or -1 */
 uint32_t mv_cc_value(uint32_t id, int32_t v);  /* the inverse: the CC value that mv_cc_apply turns back into v */
 
