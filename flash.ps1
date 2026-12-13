@@ -7,7 +7,8 @@
 
 .DESCRIPTION
   Run  .\flash.ps1  with no arguments and pick from a menu. Or drive it directly:
-    -Build firmware (default)  WSL unit tests, WSL `sh build.sh` -> build\jt80x0.fwsc, install over USB-MIDI.
+    -Build firmware (default)  WSL unit tests (only when something they test changed since they last passed:
+                               tests/run_unit_changed.sh), WSL `sh build.sh` -> build\jt80x0.fwsc, install over USB-MIDI.
     -Build sim                 WSL `sh sim/build.sh` -> docs\sim (WebAssembly). Needs Emscripten (emsdk) in WSL.
     -Build all                 the firmware flow, then the simulator.
     -Build dock                the fm1-dock module (dock/): build\JT80X0.dock, to deploy from fm1-dock's console.
@@ -17,6 +18,7 @@
     -Bank <file.syx>           rebuild the factory bank first (make_bank --from-device); the path is repo-relative,
                                or a full Windows path (quotes from Explorer's "Copy as path" are fine).
     -SkipTests / -NoInstall    as before.
+    -ForceTests                run every unit test even when nothing changed since they last passed (menu T).
     -Defs "<-D...>"            build the firmware with these defines (DINGHY_DEFS), e.g. a trial of the build switches
                                in firmware/src/mv_build.h. The unit tests run as normal; the next build without -Defs
                                is the normal firmware again.
@@ -42,6 +44,7 @@ param(
     [ValidateSet('firmware','sim','all','dock')]
     [string]$Build = 'firmware',
     [switch]$SkipTests,
+    [switch]$ForceTests,
     [switch]$NoInstall,
     [string]$Bank = "",
     [switch]$Serve,
@@ -86,7 +89,8 @@ if ($PSBoundParameters.Count -eq 0) {
     # ---- interactive menu (no arguments were given) ----
     Write-Host ""
     Write-Host "  JT-80x0" -ForegroundColor Yellow
-    Write-Host "  1  Firmware: test, build, flash the FM-1   (default)"
+    Write-Host "  1  Firmware: test (if changed), build, flash the FM-1   (default)"
+    Write-Host "  T  Firmware: ALL tests (even unchanged), build, flash the FM-1"
     Write-Host "  F  Firmware: build, flash the FM-1, no tests (quick)"
     Write-Host "  2  Firmware: test and build only (no flash)"
     Write-Host "  3  Simulator: build (docs\sim)"
@@ -103,6 +107,7 @@ if ($PSBoundParameters.Count -eq 0) {
     switch ($choice.ToUpper()) {
         "1" { $doTests = $true; $doFirmware = $true; $doInstall = $true }
         "F" { $doFirmware = $true; $doInstall = $true }   # (as -SkipTests: Kris 21 Nov)
+        "T" { $ForceTests = $true; $doTests = $true; $doFirmware = $true; $doInstall = $true }   # (as -ForceTests: Kris 13 Dec)
         "2" { $doTests = $true; $doFirmware = $true }
         "3" { $doSim = $true }
         "4" { $doSim = $true; $doServe = $true }
@@ -122,8 +127,7 @@ if ($PSBoundParameters.Count -eq 0) {
     $doFirmware = $Build -in @('firmware','all')
     $doSim      = $Build -in @('sim','all')
     $doDock     = $Build -eq 'dock'
-    if ($doDock) { $doTests = -not $SkipTests }
-    $doTests    = $doFirmware -and -not $SkipTests
+    $doTests    = ($doFirmware -or $doDock) -and -not $SkipTests   # (the dock's tests: the next line used to undo them)
     $doInstall  = $doFirmware -and -not $NoInstall
     $doServe    = [bool]$Serve
 }
@@ -168,7 +172,7 @@ if ($bankFile) {
 
 # ---- 1. unit tests (the host C compiler is needed for them; the device build is not)
 if ($doTests) {
-    $rc = Invoke-Wsl "unit tests" "command -v cc >/dev/null || { echo 'no cc in WSL: sudo apt install build-essential (or skip tests)'; exit 1; }; sh tests/run_unit.sh"
+    $rc = Invoke-Wsl "unit tests" "command -v cc >/dev/null || { echo 'no cc in WSL: sudo apt install build-essential (or skip tests)'; exit 1; }; $(if ($ForceTests) { 'FORCE=1 ' })sh tests/run_unit_changed.sh"
     if ($rc -ne 0) { Finish $rc "Unit tests FAILED (exit $rc): nothing built or installed." }
 }
 
