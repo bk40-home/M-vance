@@ -1,13 +1,14 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* M-vance sequence transfer: implementation (the addresses and the rules in mv_seqx.h). Main loop only. */
 #include "mv_seqx.h"
+_Static_assert(MV_XCLIP_N <= 0x80u - MV_SX_TT_FAC, "the read-only clips fit tt 20..7F");
 
 /* tt -> what it names. Returns 1 a live track (*k its part), 2 a user clip, 3 a factory clip (*k its index), 0 none */
 static int sx_what(uint32_t tt, uint32_t *k)
 {
     if (tt < MV_SX_TT_TRK + 2u) { *k = tt == MV_SX_TT_TRK ? MV_PART_UP : MV_PART_LO; return 1; }
     if (tt >= MV_SX_TT_USER && tt < MV_SX_TT_USER + MV_CLIP_N) { *k = tt - MV_SX_TT_USER; return 2; }
-    if (tt >= MV_SX_TT_FAC && tt <= 0x7Fu && tt - MV_SX_TT_FAC < MV_FCLIP_N) { *k = tt - MV_SX_TT_FAC; return 3; }
+    if (tt >= MV_SX_TT_FAC && tt <= 0x7Fu && tt - MV_SX_TT_FAC < MV_XCLIP_N) { *k = tt - MV_SX_TT_FAC; return 3; }
     return 0;
 }
 
@@ -172,7 +173,9 @@ static void sx_head(mv_seqx_t *s, mv_clip_t *c, const mv_engine_t *e, uint8_t *h
         } else flags |= MV_SXF_EMPTY;
     } else if (what == 3) {                     /* a factory clip */
         const mv_fclip_t *f = mv_clip_factory(MV_CLIP_N + k);
+        uint32_t num;
         bars = f->bars; root = f->root; nn = f->n; flags |= MV_SXF_FLASH | MV_SXF_RO;
+        if (mv_clip_tag(MV_CLIP_N + k, &num) == 'P') flags |= MV_SXF_PAT;   /* (a PATTERN clip: the page shows P) */
         name = f->name;
         for (namelen = 0; name[namelen] && namelen < 16u; namelen++) {}
         mv_seq_rd_start(&s->d_rd, f->ev, f->bytes);

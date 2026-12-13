@@ -24,7 +24,7 @@
 // band-limited and peak-normalised together, rounded half to even as numpy), so what plays here is what a factory
 // build of the exported list plays. tests: sim/wt-panel-test.mjs (against gen_wt.py's output).
 
-import { drawStack, drawStrip, stripFrame } from './wt-view.js?v=20261211232820';
+import { drawStack, drawStrip, stripFrame } from './wt-view.js?v=20261213183642';
 
 // ---- the bank layout (firmware/gen/mv_wt.h; gen_wt.py LENS / HARM) ----
 export const LENS = [256, 128, 64, 32, 32, 32, 32];

@@ -62,6 +62,10 @@
 #define MV_SEQ_PT_GAP 8u                        /* a turning knob's points: one a CC every this many ticks at most */
 #define MV_SEQ_PT_HOLD 96u                      /* a knob still this many ticks: let go (touch-replace ends) */
 #define MV_SEQ_NTOUCH 4u                        /* CCs a track can be recording at once */
+#define MV_SEQ_GATE_CC 85u                      /* SEQ GATE (Kris 13 Dec: claude/jt80x0-seq-bass-gate-proposal-
+                                                   2026-12-13.md, 2c): a point on this CC (no JP meaning) is the
+                                                   part's gate, 127 open .. 0 shut, taken by the engine in the ISR
+                                                   (never a sound parameter, never queued for the main loop) */
 enum { MV_SQC_ALL = 1, MV_SQC_NOTES, MV_SQC_AUTO };   /* CLEAR: what goes (the engine's seq_clear[]) */
 
 /* the settings (global, kept in flash with the arp's: Kris 6 Nov, 6a), the engine's seqb[] */

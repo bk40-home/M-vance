@@ -47,7 +47,8 @@
 #define MV_SX_CHUNK 32u                         /* events a message (128 bytes of data) */
 #define MV_SX_MAXEV 4000u                       /* the most events a read sends (offset 14 bits: 32 + 4 x 4000) */
 #define MV_SX_REPORT_MS 500u                    /* linked: a track's change reported at most this often */
-enum { MV_SXF_FLASH = 1, MV_SXF_RO = 2, MV_SXF_EMPTY = 4 };   /* head flags: plays from flash, read only, nothing there */
+enum { MV_SXF_FLASH = 1, MV_SXF_RO = 2, MV_SXF_EMPTY = 4, MV_SXF_PAT = 8 };   /* head flags: plays from flash, read
+                                                   only, nothing there, a PATTERN clip (P: Kris 13 Dec; else F) */
 
 /* what mv_seqx_rx did */
 enum { MV_SX_NONE = 0,                          /* not area 04: for mv_xfer_rx */

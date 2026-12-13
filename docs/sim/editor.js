@@ -22,14 +22,14 @@
 //               muted sim's screen (scope, keys, SEQ pages) shows it
 // Nothing is sent to the FM-1 unless Connect, then Link or Write. ?load=/path.syx (same site): that file's first
 // program becomes the sound (the sound-match tool's "Open in editor").
-import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261211232820';
-import { FM1 } from './bank/fm1-midi.js?v=20261211232820';
-import { Link, GAP_MS } from './bank/link.js?v=20261211232820';
-import { mountPages } from './pages.js?v=20261211232820';
-import { startEngine } from './engine.js?v=20261211232820';
-import { mountSeq } from './seq-panel.js?v=20261211232820';
-import { Mirror } from './mirror.js?v=20261211232820';
-import { mountWt } from './wt-panel.js?v=20261211232820';
+import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261213183642';
+import { FM1 } from './bank/fm1-midi.js?v=20261213183642';
+import { Link, GAP_MS } from './bank/link.js?v=20261213183642';
+import { mountPages } from './pages.js?v=20261213183642';
+import { startEngine } from './engine.js?v=20261213183642';
+import { mountSeq } from './seq-panel.js?v=20261213183642';
+import { Mirror } from './mirror.js?v=20261213183642';
+import { mountWt } from './wt-panel.js?v=20261213183642';
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -257,7 +257,7 @@ async function loadUrl() {
 }
 
 async function start() {
-  try { engine = await startEngine({ base: './', stamp: '?v=20261211232820', screen: $('screen') }); }
+  try { engine = await startEngine({ base: './', stamp: '?v=20261213183642', screen: $('screen') }); }
   catch (e) {                              // no simulator built: nothing to edit
     $('sound').hidden = true; document.querySelector('.tabs').hidden = true;
     for (const p of document.querySelectorAll('.tabpane')) p.hidden = true;

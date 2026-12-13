@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Made by tools/gen_seq_ccs.py from firmware/gen/mv_params.h: do not edit. The CCs the
-// sequencer's automation records (the sound parameters mv_cc_apply moves), with their names.
+// sequencer's automation records (the sound parameters mv_cc_apply moves, and SEQ GATE), with their names.
 export const SOUND_CCS = {
   4: "OSC1 CTRL1",
   5: "VOICE PTIME",
@@ -38,6 +38,7 @@ export const SOUND_CCS = {
   81: "FILTER ENVDEP",
   82: "F.ENV ATTACK",
   83: "F.ENV DECAY",
+  85: "SEQ GATE",
   92: "AMP BASS",
   93: "FX LEVEL",
   94: "FX LEVEL",

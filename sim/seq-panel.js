@@ -198,7 +198,11 @@ export function mountSeq(root, opts) {
       const sel = q('select[data-a="open"]', laneEl(p));
       const o = [`<option value="">— choose —</option><option value="t">the ${PART[p]} track (read again)</option>`];
       o.push('<optgroup label="user clips">' + dir.user.map((h, k) => `<option value="${S.TT.user(k)}"${h ? '' : ' disabled'}>${k + 1} ${h ? esc(h.name || '(no name)') + ` · ${h.bars} bar` : '(empty)'}</option>`).join('') + '</optgroup>');
-      if (dir.fac.length) o.push('<optgroup label="factory clips">' + dir.fac.map((h, k) => h ? `<option value="${S.TT.fac(k)}">F${k + 1} ${esc(h.name)} · ${h.bars} bar</option>` : '').join('') + '</optgroup>');
+      if (dir.fac.length) {                 // the read-only clips: PATTERN (P1 ..: Kris 13 Dec), then factory (F1 ..)
+        const np = dir.fac.filter((h) => h && h.flags & S.FL.PAT).length;
+        const tag = (h, k) => (h.flags & S.FL.PAT ? `P${k + 1}` : `F${k + 1 - np}`);
+        o.push('<optgroup label="patterns and factory clips">' + dir.fac.map((h, k) => h ? `<option value="${S.TT.fac(k)}">${tag(h, k)} ${esc(h.name)} · ${h.bars} bar</option>` : '').join('') + '</optgroup>');
+      }
       if (shelf.length) o.push('<optgroup label="shelf">' + shelf.map((s, k) => `<option value="s${k}">${esc(s.name)} · ${s.clip.bars} bar</option>`).join('') + '</optgroup>');
       sel.innerHTML = o.join(''); sel.value = '';
     }

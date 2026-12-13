@@ -1095,10 +1095,11 @@ static void g_clip(void)
 {
     const mv_fclip_t *f = mv_clip_factory(KU.u->cl_sel);
     char nm[20];
-    uint32_t n = 0;
+    uint32_t n = 0, fk;
     if (f) for (; f->name[n] && n < 16u; n++) nm[n] = f->name[n];
     else for (; n < MV_CLIP_NAME; n++) nm[n] = KU.u->cl_name[n];
-    txt(PX0 + 2, PY0 - 4, &FONT_LAB, f ? "FACTORY CLIP" : "CLIP NAME", KT.dim);
+    txt(PX0 + 2, PY0 - 4, &FONT_LAB,
+        !f ? "CLIP NAME" : mv_clip_tag(KU.u->cl_sel, &fk) == 'P' ? "PATTERN" : "FACTORY CLIP", KT.dim);
     name_cursor(nm, n, f ? 99u : KU.u->cl_pos, PY0 + 8);
     txt_fit(120, PY0 + 46, 220, &FONT_TTL, KU.la, KT.theme, 1);
 }
@@ -1419,7 +1420,12 @@ static void kui_lines(const ui_page_t *pg)
         else if (msg == MV_CLM_EMPTY) ks(KU.la, "EMPTY: NOTHING");
         else if (msg == MV_CLM_LONG) ks(KU.la, "TOO LONG TO SAVE");
         else if (u->cl_mode == MV_CL_SAVE) { p = ks(ks(KU.la, "SAVE "), T1); k2(ks(p, " > "), u->cl_sel + 1u); }
-        else if (f) { p = ku(ks(KU.la, "LOAD F"), u->cl_sel - MV_CLIP_N + 1u); ks(ks(p, " > "), T1); }
+        else if (f) {                           /* LOAD P3 > U, LOAD F5 > L */
+            uint32_t fk;
+            const char tag = mv_clip_tag(u->cl_sel, &fk);   /* (first: fk is read below) */
+            p = ku(ks(KU.la, tag == 'P' ? "LOAD P" : "LOAD F"), fk);
+            ks(ks(p, " > "), T1);
+        }
         else if (d && d->used) { p = k2(ks(KU.la, "LOAD "), u->cl_sel + 1u); ks(ks(p, " > "), T1); }
         else k2(ks(KU.la, "EMPTY "), u->cl_sel + 1u);
     }

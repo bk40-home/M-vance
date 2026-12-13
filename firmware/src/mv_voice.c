@@ -26,6 +26,7 @@ enum {
 };
 
 #define LOG2_CTL 4u                             /* MV_CTL = 16 frames */
+#define MV_GATE_SHIFT 2                         /* SEQ GATE: a block moves the gain 1/4 of the way (~1.3 ms) */
 enum { MODE_POLY, MODE_MONO, MODE_UNISON };     /* play modes (mv_ev_drain) */
 /* X-MOD: 69 Hz of OSC1 deviation per knob step (JpXmodLaw, triangle calibration) as a Q32 step at MV_FS */
 #ifndef XMOD_STEP_Q32                           /* (MV_RATE_RT: the rate in use's, mv_rate.h) */
@@ -208,6 +209,7 @@ void mv_engine_init(mv_engine_t *e)
         mv_lfo_init(&P->lfo2, v ? 0x13579BDu : 0x7654321u);
         mv_lfo_init(&P->pwm, 0x2F1C3A5u); P->pwm_u = 0;
         P->nstack = 0; P->uni_note = -1; P->mode = MODE_POLY; P->last_inc = 0; P->bal_g = 32768;
+        P->gate_t = 127u; P->gate_g = 32768;   /* SEQ GATE: open */
         P->v0 = 0; P->nvp = v ? 0u : MV_NV;
     }
     e->slice_key = MV_KEY_SINGLE | (uint32_t)MV_NV << 8 | (uint32_t)MV_NV << 16;   /* SINGLE on all MV_NV: matches the
@@ -539,6 +541,10 @@ static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
 {
     mv_engine_t *e = (mv_engine_t *)ctx;
     if (vel & MV_SEQ_PT) {
+        if ((note & 127u) == MV_SEQ_GATE_CC) {   /* SEQ GATE: taken here, at its tick (no main-loop wait) */
+            e->part[part & 1u].gate_t = (uint8_t)(vel & 127u);
+            return;
+        }
         uint32_t w = e->au_out_w;
         if (w - e->au_out_r < MV_AUQ) {         /* (full: dropped) */
             e->au_out[w & (MV_AUQ - 1u)] = (uint16_t)((part & 1u) << 14 | (note & 127u) << 7 | (vel & 127u));
@@ -547,6 +553,11 @@ static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
         return;
     }
     ev_play(e, part, note, vel & 127u);
+}
+
+void mv_engine_gate(mv_engine_t *e, uint32_t part, uint32_t val)
+{
+    e->part[part & 1u].gate_t = (uint8_t)(val > 127u ? 127u : val);
 }
 
 int mv_engine_knob(mv_engine_t *e, uint32_t part, uint32_t cc, uint32_t val)
@@ -603,6 +614,7 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
         if (e->seq_live) mv_seq_stop(&e->seq, e->seqb, seq_emit, e);   /* its notes end, held recordings close */
         if (run && e->seq_at) mv_seq_locate(&e->seq, e->seqb, e->seq_at - 1u, seq_emit, e);   /* a DAW's position */
         else if (run) mv_seq_start(&e->seq);    /* bar 1 */
+        if (!run) e->part[0].gate_t = e->part[1].gate_t = 127u;   /* stopped: SEQ GATE open */
         e->seq_live = (uint8_t)run;
         e->seq_restart = 0; e->seq_at = 0;
         e->seq_armed = 0;                       /* (stopped: nothing is armed; started: armed again just below) */
@@ -612,13 +624,18 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
         uint32_t part = (uint32_t)e->seq_load - 1u;
         if (e->seq_lrom) mv_seq_load_rom(&e->seq, part, e->seq_lrom, e->seq_lbytes, e->seq_ln, e->seq_lroot, seq_emit, e);
         else mv_seq_load(&e->seq, part, e->seq_lbuf, e->seq_ln, e->seq_lroot, seq_emit, e);
+        e->part[part].gate_t = 127u;            /* (SEQ GATE: open until the clip's next point) */
         e->seq_load = 0;
     }
     for (i = 0; i < 2u; i++) {
         if (e->seq.t[i].rom && e->seq.t[i].rom_n > MV_SEQ_NEV)
             arm &= ~(1u << i);                  /* a flash clip too long for RAM: plays, never records (the panel
                                                    refuses it too: this only guards) */
-        if (e->seq_clear[i]) { mv_seq_clear(&e->seq, i, e->seq_clear[i], seq_emit, e); e->seq_clear[i] = 0; }
+        if (e->seq_clear[i]) {
+            if (e->seq_clear[i] != MV_SQC_NOTES) e->part[i].gate_t = 127u;   /* (its points gone: SEQ GATE open) */
+            mv_seq_clear(&e->seq, i, e->seq_clear[i], seq_emit, e); e->seq_clear[i] = 0;
+        }
+        if (e->seqb[MV_SQ_MUTE(i)]) e->part[i].gate_t = 127u;   /* (muted: its points do not play) */
         if ((e->seq_armed >> i & 1u) && !(arm >> i & 1u)) mv_seq_disarm(&e->seq, i);   /* held keys: note-offs */
         if (!(e->seq_armed >> i & 1u) && (arm >> i & 1u) && e->seq.t[i].rom)   /* REC on a factory clip: into RAM
                                                    first (the panel armed it only if it fits) */
@@ -1096,6 +1113,20 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
             int mix;                            /* BALANCE off the centre in DUAL / SPLIT: LOWER on its own bus */
             g[0] = e->perf[MV_PF_MODE] == MV_KEY_SINGLE ? 32768 : bal_gain(e->perf[MV_PF_BAL], MV_PART_UP);
             g[1] = e->perf[MV_PF_MODE] == MV_KEY_SINGLE ? 32768 : bal_gain(e->perf[MV_PF_BAL], MV_PART_LO);
+            for (i = 0; i < 2u; i++) {          /* SEQ GATE: each part's gain follows its gate a block at a time
+                                                   (1/4 of the way: ~1.3 ms), and the bus gain's ramp below takes
+                                                   it across the block: no click. Open (32768): nothing changes */
+                mv_part_t *P = &e->part[i];
+                const uint32_t gt = P->gate_t;
+                const int32_t tgt = gt >= 127u ? 32768 : (int32_t)gt * 258;
+                int32_t gg = P->gate_g;
+                if (gg != tgt) {
+                    gg += (tgt - gg) / (1 << MV_GATE_SHIFT);
+                    if (gg - tgt < (1 << MV_GATE_SHIFT) && tgt - gg < (1 << MV_GATE_SHIFT)) gg = tgt;
+                    P->gate_g = gg;
+                }
+                if (gg != 32768) g[i] = (int32_t)(((int64_t)g[i] * gg) >> 15);
+            }
             mix = g[0] != 32768 || g[1] != 32768 || e->part[0].bal_g != 32768 || e->part[1].bal_g != 32768;
             for (i = 0; i < MV_CTL; i++) bus[i] = 0;
             pbus[0] = bus; pbus[1] = bus;       /* at the centre both parts add straight into the bus */

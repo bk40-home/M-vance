@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# JT-80x0 PATTERN presets (Kris, 13 Dec 2026): our own bass lines and gate patterns, written for this repo
+# (public). tools/patterns/gen_pattern_mids.py turns this file into the firmware's PATTERN clips
+# (firmware/gen/mv_pclips.h: P1, P2 .. in this file's order, after the 12 user clips) and one .mid a pattern
+# (tools/patterns/mid/). Proposal: claude/jt80x0-seq-bass-gate-proposal-2026-12-13.md (1a, 4a, 6a).
+#
+# BASS name | short | gate | steps
+#   name   up to 16 characters (the FM-1 list); short: up to 6 (the clip name)
+#   gate   a note's length as a fraction of its span (its step and the '_' after it), 0.05 .. 1.0
+#   steps  16ths, 16 a bar (1 or 2 bars); spaces and '|' only separate. Every pattern is written on ROOT C2 (36), so
+#          the sequencer's TRANSPOSE moves it from the key you press
+#     .      rest
+#     n      a note n semitones from ROOT (-12 .. 24); suffixes:  !  accent (velocity 127, else 100)
+#                                                              ~  slide: held into the next note (legato / glide)
+#     _      the note before carries on through this step
+#
+# GATE name | short | step | levels
+#   step   1/32, 1/16 or 1/16T: each level lasts this long; the levels repeat to fill one bar
+#   levels X open (127), . shut (0), or a number 0..127 (a step part open)
+#   The level goes to SEQ GATE (CC 85): the part's gain, smoothed (~1.3 ms edges); never the sound's own level
+
+# ---- bass: the patterns trance and EDM producers reach for first --------------------------------------------------
+BASS Offbeat          | OFFBT  | 0.80 | . . 0 _   . . 0 _   . . 0 _   . . 0 _
+BASS Double Offbeat   | DBLOFF | 0.80 | . . 0 0   . . 0 0   . . 0 0   . . 0 0
+BASS Rolling 16ths    | ROLL16 | 0.70 | . 0 0 0   . 0 0 0   . 0 0 0   . 0 0 0
+BASS Uplifting Roll   | UPLIFT | 0.70 | . 0 12 0  . 0 12 0  . 0 12 0  . 0 12 12
+BASS Gallop           | GALLOP | 0.75 | 0 . 0 0   0 . 0 0   0 . 0 0   0 . 0 0
+BASS Psy Roll         | PSYROL | 0.55 | . 0! 0 0  . 0! 0 0  . 0! 0 0  . 0! 0 0 | . 0! 0 0  . 0! 0 0  . 0! 0 0  . 12! 10 7
+BASS Octave Disco     | OCTDSC | 0.80 | 0 _ 12 _  0 _ 12 _  0 _ 12 _  0 _ 12 _
+BASS Acid 303         | ACID   | 0.60 | 0 0~ 12! 0  . 0 3~ 5  0 . 12! 0  10~ 7 . 0!
+BASS Tresillo         | TRESIL | 0.90 | 0 _ _ 0   _ _ 0 _   0 _ _ 0   _ _ 0 _
+BASS Dotted 8ths      | DOTTED | 0.85 | 0 _ _ 0   _ _ 0 _   _ 0 _ _   0 _ _ 0
+BASS Tech House       | TECHHS | 0.70 | . . 0 .   . 0 0 .   . . 0 .   . 10 . 0  | . . 0 .   . 0 0 .   . . 0 .   7 . 5 3
+BASS 2-Step           | TWOSTP | 0.85 | 0 _ . 0   _ . . 0   . . 0 _   . 12 . .  | 0 _ . 0   _ . . 0   . . 7 _   . 5 3 .
+
+# ---- gates: the six from JtMidiController's SEQ GATE family (same names; level = 1 - its step, depth -1), then four --
+GATE Gate 16ths       | G16    | 1/32  | X .
+GATE Gate 8ths        | G8     | 1/32  | X X . .
+GATE Gallop Gate      | GGALOP | 1/32  | X . . .  X . X .  X . . .  X . X .
+GATE Pump             | PUMP   | 1/32  | . . 64 X  X X X X
+GATE Tresillo Gate    | GTRES  | 1/32  | X . . X  . . X .  X . . X  . . X .
+GATE Trance Chop      | CHOP   | 1/16  | X X . X  X . X X  . X . X  X X . X
+GATE Gate 16T         | G16T   | 1/16T | X .
+GATE Offbeat Gate     | GOFFBT | 1/16  | . . X X
+GATE Stutter Fill     | STUTTR | 1/32  | X X . .  X X . .  X X . .  X X . .  X X . .  X X . .  X . X .  X . X .
+GATE Sidechain 4      | SIDE4  | 1/32  | 0 24 56 88  112 X X X

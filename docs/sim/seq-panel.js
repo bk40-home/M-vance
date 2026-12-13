@@ -27,12 +27,12 @@
 //              recording, a CLIP LOAD on the panel) is reported (6a): a lane with no unsent change follows it, one with
 //              a change asks Take / Keep mine
 // The editor (editor.js) passes the device and forwards area-04 messages to feed(). No DOM outside root.
-import * as S from './seq-model.js?v=20261211232820';
-import * as M from './seq-midi.js?v=20261211232820';
-import { Roll, noteName } from './seq-roll.js?v=20261211232820';
-import { AutoLane } from './seq-auto.js?v=20261211232820';
-import { SOUND_CCS } from './seq-ccs.js?v=20261211232820';
-import { mountPicker } from './seq-picker.js?v=20261211232820';
+import * as S from './seq-model.js?v=20261213183642';
+import * as M from './seq-midi.js?v=20261213183642';
+import { Roll, noteName } from './seq-roll.js?v=20261213183642';
+import { AutoLane } from './seq-auto.js?v=20261213183642';
+import { SOUND_CCS } from './seq-ccs.js?v=20261213183642';
+import { mountPicker } from './seq-picker.js?v=20261213183642';
 
 const PROBE_MS = 600;                      // a factory clip's head not answered in this long: no more of them
 const NFAC_MAX = 96;                       // factory clips the address can name (tt 20..7F)
@@ -198,7 +198,11 @@ export function mountSeq(root, opts) {
       const sel = q('select[data-a="open"]', laneEl(p));
       const o = [`<option value="">— choose —</option><option value="t">the ${PART[p]} track (read again)</option>`];
       o.push('<optgroup label="user clips">' + dir.user.map((h, k) => `<option value="${S.TT.user(k)}"${h ? '' : ' disabled'}>${k + 1} ${h ? esc(h.name || '(no name)') + ` · ${h.bars} bar` : '(empty)'}</option>`).join('') + '</optgroup>');
-      if (dir.fac.length) o.push('<optgroup label="factory clips">' + dir.fac.map((h, k) => h ? `<option value="${S.TT.fac(k)}">F${k + 1} ${esc(h.name)} · ${h.bars} bar</option>` : '').join('') + '</optgroup>');
+      if (dir.fac.length) {                 // the read-only clips: PATTERN (P1 ..: Kris 13 Dec), then factory (F1 ..)
+        const np = dir.fac.filter((h) => h && h.flags & S.FL.PAT).length;
+        const tag = (h, k) => (h.flags & S.FL.PAT ? `P${k + 1}` : `F${k + 1 - np}`);
+        o.push('<optgroup label="patterns and factory clips">' + dir.fac.map((h, k) => h ? `<option value="${S.TT.fac(k)}">${tag(h, k)} ${esc(h.name)} · ${h.bars} bar</option>` : '').join('') + '</optgroup>');
+      }
       if (shelf.length) o.push('<optgroup label="shelf">' + shelf.map((s, k) => `<option value="s${k}">${esc(s.name)} · ${s.clip.bars} bar</option>`).join('') + '</optgroup>');
       sel.innerHTML = o.join(''); sel.value = '';
     }

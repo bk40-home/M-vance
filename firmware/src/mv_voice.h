@@ -143,6 +143,12 @@ typedef struct {
     int32_t uni_note;                           /* UNISON: the held note, -1 none */
     uint32_t last_inc;                          /* the last note played (note-only step): the glide's start */
     int32_t bal_g;                              /* its bus gain (BALANCE) reached at the end of the last block, Q15 */
+    volatile uint8_t gate_t;                    /* SEQ GATE (mv_seq.h MV_SEQ_GATE_CC): the level asked for, 0..127
+                                                   (127 open: no gate). Its points (the ISR), MIDI CC 85 (the main
+                                                   loop: a byte store); back to 127 at STOP, CLEAR, LOAD, MUTE, a
+                                                   program change .. */
+    int32_t gate_g;                             /* .. and the gain it has reached, Q15 (32768 open): followed a
+                                                   block at a time (MV_GATE_SHIFT), ramped across each block */
     uint8_t vel_last;                           /* the velocity of its last note-on: JP VELOCITY on what the part
                                                    reads once for all its voices (LFO rates, FX: Kris 22 Nov, 6b) */
 } mv_part_t;
@@ -238,6 +244,8 @@ typedef struct {
 
 
 void mv_engine_init(mv_engine_t *e);
+/* SEQ GATE: part's gate to val (0..127, 127 open; above 127: 127). Safe from the main loop and the ISR (a byte) */
+void mv_engine_gate(mv_engine_t *e, uint32_t part, uint32_t val);
 void mv_engine_note_on(mv_engine_t *e, uint32_t note, uint32_t vel);   /* main loop */
 void mv_engine_note_off(mv_engine_t *e, uint32_t note);                 /* main loop */
 /* the same with a destination: MV_TO_UP / MV_TO_LO / MV_TO_ROUTE (MIDI in, gated by the parts' channels) */

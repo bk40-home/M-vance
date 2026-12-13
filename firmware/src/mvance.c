@@ -389,6 +389,8 @@ static void prog_to_engine(uint32_t n)
     eng.lower = *mv_prog_lower(&prog, n);
     for (i = 0; i < MV_PF_N; i++) eng.perf[i] = pf[i];
     auto_forget();                              /* (the sequencer's automation: STOP goes back to this program) */
+    mv_engine_gate(&eng, MV_PART_UP, 127u);     /* SEQ GATE open (a clip's next point sets it again) */
+    mv_engine_gate(&eng, MV_PART_LO, 127u);
 }
 
 /* the factory bank question (A1): 1 while it shows (the panel waits; the keys play), and the bank to record */
@@ -589,6 +591,17 @@ static void midi_in(void)
         else if (ty == 0xD0u) ctl_from(1u, d1);  /* channel pressure: the JP's CONTROL (morph) */
         else if (ty == 0xB0u && d1 == 1u) eng.wheel = d2;                            /* mod wheel: LFO2 in */
         else if (ty == 0xB0u && d1 == 64u) (void)fk_sus_pedal(&sus, d2, sus_release, 0);   /* sustain (no JP CC 64) */
+        else if (ty == 0xB0u && d1 == MV_SEQ_GATE_CC) {   /* SEQ GATE (Kris 13 Dec, 2c): to the part(s) PANEL edits,
+                                                   as the JP CCs below; recorded into an armed track as a point */
+            if (eng.perf[MV_PF_MODE] == MV_KEY_SINGLE || ui.panel != MV_UI_LOWER) {
+                mv_engine_gate(&eng, MV_PART_UP, d2);
+                if (MV_SEQ) (void)mv_engine_knob(&eng, MV_PART_UP, d1, d2);
+            }
+            if (eng.perf[MV_PF_MODE] != MV_KEY_SINGLE && ui.panel != MV_UI_UPPER) {
+                mv_engine_gate(&eng, MV_PART_LO, d2);
+                if (MV_SEQ) (void)mv_engine_knob(&eng, MV_PART_LO, d1, d2);
+            }
+        }
         else if (ty == 0xB0u) {                 /* the JP MODE2 CCs: into the part(s) PANEL edits (not by channel, as the
                                                    JT: one keyboard on one channel can still edit either part) */
             /* (the sequencer, Kris 20 Nov: a CC that moved a part's sound is a knob move to it: recorded into an

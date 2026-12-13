@@ -562,9 +562,11 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
     if (p >= P_CL && p < P_CL + 4u) {           /* CLIP: values only (the page's two lines show the names) */
         const mv_ui_t *u = ui_self;
         if (!u) { s[0] = 0; return; }
-        if (p == P_CL + 0u) {                   /* 1..12, then the factory clips F1, F2 .. */
-            if (u->cl_sel < MV_CLIP_N) num(s, u->cl_sel + 1, 0);
-            else { s[0] = 'F'; num(s + 1, (int32_t)(u->cl_sel - MV_CLIP_N) + 1, 0); }
+        if (p == P_CL + 0u) {                   /* 1..12, then the PATTERN clips P1 .., the factory ones F1 .. */
+            uint32_t k;
+            const char tag = mv_clip_tag(u->cl_sel, &k);
+            if (!tag) num(s, (int32_t)k, 0);
+            else { s[0] = tag; num(s + 1, (int32_t)k, 0); }
         }
         else if (p == P_CL + 1u) num(s, u->cl_pos + 1, 0);
         else if (p == P_CL + 2u) {              /* the character under the cursor; a space shown as SPC */
@@ -1248,7 +1250,7 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
         j = 0;
         if (msg == MV_CLM_BUSY) w = "ANOTHER SAVE WAITS";
         else if (msg == MV_CLM_RO || (f && u->cl_mode == MV_CL_SAVE)) w = "FACTORY: LOAD ONLY";
-        else if (f && !msg) w = "LOAD F";
+        else if (f && !msg) w = mv_clip_tag(u->cl_sel, &i) == 'P' ? "LOAD P" : "LOAD F";
         else if (u->clips && u->clips->err) w = "WRITE FAILED";
         else if (u->clips && u->clips->pend == u->cl_sel) w = "WRITTEN AT STOP";
         else if (msg == MV_CLM_LOADED) w = "LOADED > ";
@@ -1258,9 +1260,10 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
         else w = "SAVE ";
         for (; *w; w++) b[j++] = *w;
         if (msg == MV_CLM_LOADED) b[j++] = TRK[t];
-        else if (f) {                           /* LOAD F5 > L (SAVE: the line above says it cannot) */
+        else if (f) {                           /* LOAD F5 > L, LOAD P3 > U (SAVE: the line above says it cannot) */
             if (!msg && u->cl_mode == MV_CL_LOAD) {
-                uint32_t fk = u->cl_sel - MV_CLIP_N + 1u;
+                uint32_t fk;
+                (void)mv_clip_tag(u->cl_sel, &fk);
                 if (fk >= 10u) b[j++] = (char)('0' + fk / 10u);
                 b[j++] = (char)('0' + fk % 10u);
                 b[j++] = ' '; b[j++] = '>'; b[j++] = ' '; b[j++] = TRK[t];

@@ -19,6 +19,11 @@
  *              only (SAVE answers MV_CLIP_RO). They play straight from flash (mv_seq_load_rom): any length to 32
  *              bars, any number of notes. SAVE of a track playing one: decoded into the record if it fits (else
  *              MV_CLIP_LONG)
+ *   PATTERN    (Kris 13 Dec: claude/jt80x0-seq-bass-gate-proposal-2026-12-13.md, 1a 6a) read-only clips of our own,
+ *              public (firmware/gen/mv_pclips.h, made by tools/patterns/gen_pattern_mids.py from patterns.txt): bass
+ *              lines on ROOT C2 and SEQ GATE patterns. They come first among the read-only ones: k = MV_CLIP_N ..
+ *              + MV_PCLIP_N - 1, shown P1, P2 ..; the local factory clips follow them (F1 ..). Played as the factory
+ *              ones are (an mv_fclip_t each)
  *   record     16-byte head: 'C', format 2, LENGTH in bars (format 1, before 7 Nov: a 1..4 code for 1 / 2 / 4 / 8
  *              bars, read as such), ROOT, QUANT, 0, events (16-bit LE), name (6), 0, 0; then the
  *              events, 4 bytes each: tick (16-bit LE), note, velocity (0 = note-off). A sector: MV_CLIP_PER records,
@@ -31,6 +36,12 @@
 #include "mv_voice.h"
 #include "store.h"
 #include "mv_fclips.h"
+#if defined(MV_FCLIPS_TEST) && !defined(MV_PCLIP_N)   /* a test with factory clips of its own: no PATTERN ones */
+#define MV_PCLIP_N 0u
+static const mv_fclip_t MV_PCLIPS[1] = {{"", 1, 0xFF, 0, 0, 0}};
+#elif !defined(MV_FCLIPS_TEST)
+#include "mv_pclips.h"
+#endif
 
 #define MV_CLIP_SLOT 1u                         /* the slot (0: the programs' performance bytes, mv_prog.h) */
 #define MV_CLIP_PER 3u                          /* clips a sector */
@@ -42,7 +53,8 @@
 _Static_assert(MV_CLIP_SEC <= SECTOR_MAX, "3 clips fit a sector");
 _Static_assert(MV_CLIP_SLOT < NSLOT, "the clips' slot exists");
 #define MV_CLIP_NONE 0xFFu
-#define MV_CLIP_ALL (MV_CLIP_N + MV_FCLIP_N)    /* user clips, then the factory ones */
+#define MV_XCLIP_N (MV_PCLIP_N + MV_FCLIP_N)    /* the read-only clips: PATTERN (P), then factory (F) */
+#define MV_CLIP_ALL (MV_CLIP_N + MV_XCLIP_N)    /* user clips, then the read-only ones */
 
 typedef struct {
     uint8_t used;                               /* 1: it holds a track (its events may still be 0) */
@@ -71,10 +83,22 @@ int mv_clip_save(mv_clip_t *c, const mv_engine_t *e, uint32_t part, uint32_t k, 
  * there (or unreadable); MV_CLIP_AGAIN: the last LOAD is not taken yet (try on the next pass) */
 int mv_clip_load(mv_clip_t *c, mv_engine_t *e, uint32_t k, uint32_t part);
 static inline int mv_clip_dirty(const mv_clip_t *c) { return c->pend != MV_CLIP_NONE; }
-/* a factory clip (k >= MV_CLIP_N): its entry, else 0 */
+/* a read-only clip (k >= MV_CLIP_N: PATTERN, then factory): its entry, else 0 */
 static inline const mv_fclip_t *mv_clip_factory(uint32_t k)
 {
-    return k >= MV_CLIP_N && k < MV_CLIP_ALL ? &MV_FCLIPS[k - MV_CLIP_N] : 0;
+    if (k < MV_CLIP_N || k >= MV_CLIP_ALL) return 0;
+    k -= MV_CLIP_N;
+    return (int32_t)k < (int32_t)MV_PCLIP_N ? &MV_PCLIPS[k] : &MV_FCLIPS[k - MV_PCLIP_N];
+}
+/* how the panel shows read-only clip k: 'P' (PATTERN) or 'F' (factory), and *num its number (1 ..); 0 for a user
+ * clip (*num: k + 1) */
+static inline char mv_clip_tag(uint32_t k, uint32_t *num)
+{
+    if (k < MV_CLIP_N) { *num = k + 1u; return 0; }
+    k -= MV_CLIP_N;
+    if ((int32_t)k < (int32_t)MV_PCLIP_N) { *num = k + 1u; return 'P'; }   /* (signed: no "< 0" warning when there are none) */
+    *num = k - MV_PCLIP_N + 1u;
+    return 'F';
 }
 /* the waiting SAVE to flash (call only when nothing sounds): its sector read, its record put in, the sector written.
  * 0 done (or nothing to do), else the write failed (err set; the SAVE is dropped, the directory reread) */

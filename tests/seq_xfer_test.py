@@ -108,16 +108,17 @@ def notes(spec):
     return sorted(ev, key=lambda e: (e[0], e[2] != 0))
 
 
-def fclips():
-    """the factory clips the host build has (firmware/gen/mv_fclips_local.h, if any): [(name, bars, root, n, events)]"""
-    p = ROOT / "firmware/gen/mv_fclips_local.h"
+def fclips(header="mv_fclips_local.h", tag="F"):
+    """the factory clips the host build has (firmware/gen/mv_fclips_local.h, if any), or (header "mv_pclips.h", tag
+    "P") its PATTERN clips (Kris 13 Dec): [(name, bars, root, n, events)]"""
+    p = ROOT / "firmware/gen" / header
     if not p.exists():
         return []
     src = p.read_text()
     arrs = {m.group(1): [int(x) for x in re.sub(r"/\*.*?\*/", " ", m.group(2), flags=re.S).split(",") if x.strip()]
-            for m in re.finditer(r"MV_FCLIP_EV(\d+)\[\d+\] = \{(.*?)\};", src, re.S)}
+            for m in re.finditer(r"MV_%sCLIP_EV(\d+)\[\d+\] = \{(.*?)\};" % tag, src, re.S)}
     out = []
-    for m in re.finditer(r'\{"([^"]*)", (\d+), (\d+), (\d+), (\d+), MV_FCLIP_EV(\d+)\}', src):
+    for m in re.finditer(r'\{"([^"]*)", (\d+), (\d+), (\d+), (\d+), MV_%sCLIP_EV(\d+)\}' % tag, src):
         name, bars, root, n, nb, k = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4)), int(m.group(5)), m.group(6)
         b, pos, tick, vel, ev = arrs[k][:nb], 0, 0, 100, []
         while pos < len(b):
@@ -212,14 +213,25 @@ def main():
         r = reads(dump, 0x13)
         check(r and r[-1][0][6] == 0, "a second clip write while the first waits for flash: refused (busy)")
 
-        # 5. factory clips read as the firmware has them
+        # 5. PATTERN clips (P1 .., tt 20 + k: Kris 13 Dec), then factory clips (F1 .., after them), read as the
+        #    firmware has them; a P clip's head has PAT (8), an F clip's not
+        pc = fclips("mv_pclips.h", "P")
+        check(len(pc) == 22, f"22 PATTERN clips in mv_pclips.h ({len(pc)})")
+        for k in (0, 7, 12, len(pc) - 1):       # (OFFBEAT, ACID 303, GATE 16THS, the last)
+            name, bars, root, n, ev = pc[k]
+            _, dump = run(exe, tmp, "pat", [(100, rq(0x20 + k)), (3000, "end")])
+            r = reads(dump, 0x20 + k)
+            ok = bool(r) and r[-1][0][2] == bars and r[-1][0][3] == min(root, 0x7F) and r[-1][0][5] & 11 == 11
+            ok = ok and bytes(r[-1][0][16:32]).rstrip() == name.encode() and r[-1][1] == ev[:4000] and len(ev) == n
+            check(ok, f"PATTERN P{k + 1} ({name}, {n} events): read as coded, flagged PAT")
         fc = fclips()
         if fc:
             for k in (0, len(fc) // 2, len(fc) - 1):
                 name, bars, root, n, ev = fc[k]
-                _, dump = run(exe, tmp, "fac", [(100, rq(0x20 + k)), (3000, "end")])
-                r = reads(dump, 0x20 + k)
-                ok = bool(r) and r[-1][0][2] == bars and r[-1][0][3] == root and r[-1][0][5] & 3 == 3
+                tt = 0x20 + len(pc) + k
+                _, dump = run(exe, tmp, "fac", [(100, rq(tt)), (3000, "end")])
+                r = reads(dump, tt)
+                ok = bool(r) and r[-1][0][2] == bars and r[-1][0][3] == root and r[-1][0][5] & 11 == 3
                 ok = ok and bytes(r[-1][0][16:32]).rstrip() == name.encode() and r[-1][1] == ev[:4000] and len(ev) == n
                 check(ok, f"factory F{k + 1} ({name}, {n} events): read as coded")
         else:
@@ -229,8 +241,8 @@ def main():
         r = reads(dump, 0x12)
         check(r and r[-1][1] == [] and r[-1][0][6] == len(B) & 0x7F and bytes(r[-1][0][8:11]) == b"DIR",
               "RQ1 size 32: the head only (n, name), no events")
-        _, dump = run(exe, tmp, "nofac", [(100, rq(0x20 + len(fc))), (500, "end")])
-        check(not reads(dump, 0x20 + len(fc)), "a factory clip past the last: no answer")
+        _, dump = run(exe, tmp, "nofac", [(100, rq(0x20 + len(pc) + len(fc))), (500, "end")])
+        check(not reads(dump, 0x20 + len(pc) + len(fc)), "a factory clip past the last: no answer")
 
         # 6. linked (the page reads what plays): a track's change reports both heads, at most every 500 ms
         link = sysex(0x11, [0x01, 0, 0, 0], [0, 0, 0, 0])
