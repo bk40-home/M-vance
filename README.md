@@ -75,6 +75,11 @@ Switching TOUCH on or off ends any notes still held. While it is on, a held key'
 the key is read. The sensing is Charles Vestal's, from fm1-base: `third_party/fm1-kit/firmware/fk_touch/README.md`. The
 SMK-37 build keeps its own velocity; the web simulator and the fm1-dock module have no TOUCH.
 
+On the SMK-37 the **pitch wheel** bends by the program's BEND range and the **mod wheel** brings in LFO 2, as CC 1
+would. Both go out on the keys' channel(s). Each finds its own range as you use it: the mod wheel takes where it sits at
+power-up as its bottom, so leave it down (left up, it reads 0 until it has been down once). A bend or CC 1 from MIDI in
+stays until you touch the wheel.
+
 ## The panel
 
 The JP-8080's sections are pages on the FM-1's screen. A section button opens its first page, again the next (it

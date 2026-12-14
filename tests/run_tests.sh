@@ -22,6 +22,7 @@ run "FM-1 app on the host: the default script plays, screens and sound" sh tests
 run "SMK-37 app on the host: the default script" env BOARD=smk37 sh tests/run_host.sh
 run "FM-1 MIDI: USB, the TRS jack, a clock, the channel" sh tests/run_host.sh tests/scripts/midi.txt
 run "SMK-37: velocity, a pad, an outer key, the pitch wheel" env BOARD=smk37 sh tests/run_host.sh tests/scripts/smk37.txt
+run "M-Vsynth2 #15, SMK-37 wheels: the bend and CC 1 out as the wheels move, nothing while they rest" sh -c 'BOARD=smk37 sh tests/run_host.sh tests/scripts/wheels.txt | awk "/MIDI out [EB]0/ {printf \"%s %s %s %s,\", \$1, \$5, \$6, \$7}" | grep -x "2000 E0 127 127,2500 E0 0 64,3000 B0 1 127,3300 B0 1 60,3600 B0 1 0,5000 E0 0 0,5400 E0 0 64," >/dev/null'
 
 $CC -DBOARD_SMK37=1 -Ifirmware/hal -o "$OUT/smk_flash_test" tests/smk_flash_test.c
 run "SMK-37 flash map: settings, blobs, owner tag, slots in the store; never the head, BTIF/USRTRIM, USR, key_mac" "$OUT/smk_flash_test"

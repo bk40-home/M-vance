@@ -1,0 +1,20 @@
+# SMK-37 wheels (issue #15): the pitch wheel bends the sound and sends E0, the mod wheel sends CC 1 and feeds the
+# CTRL routes; a bend from MIDI in stays while the wheel rests. The host's wheels rest at 535 / 620 (a unit's readings);
+# the wheels are read from 1000 ms (SMK_WHEEL_SETTLE)
+1400 vel 100
+1500 keys 0x80
+# pitch wheel to the top: +2 st, then let go
+2000 wheel 0 1000
+2500 wheel 0 535
+# mod wheel up, part way, down
+3000 wheel 1 1000
+3300 wheel 1 800
+3600 wheel 1 620
+# MIDI in bend +1 st (the wheel rests): it holds; then back to the centre
+4000 midi 0xE0 0 96
+4600 midi 0xE0 0 64
+# pitch wheel to the bottom: -2 st, then let go
+5000 wheel 0 300
+5400 wheel 0 535
+5800 keys 0
+6500 end
