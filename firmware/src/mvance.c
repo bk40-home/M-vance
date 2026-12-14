@@ -213,6 +213,7 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
 #if BOARD_SMK37
                 uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
 #endif
+                uint8_t chmode, chlo, chup, notein, clkin, spare4[11];   /* MIDI 1/2, 2/2 (below) */
               } set;
 /* touch .. pvelo (Kris 22 Nov): GLO > KEYS. TOUCH 1 ON (velocity and pressure from the keys: fm1-kit fk_touch), CURVE
  * and SENS -5..+5, PATCH VELO 1 ON (the patches' JP VELOCITY offsets: eng.pvelo). The spares were all taken, so the
@@ -226,11 +227,18 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
  * 0 the bank's default). The record grew again: one from before loads by its old size (FADERS_OLD), with the faders
  * all 0: bank PERF, every fader its default. spare3: 3 for the next ones */
 #define FADERS_OLD __builtin_offsetof(__typeof__(set), fbank)
-#define SET_LOAD_OLD() (settings_load(&set, FADERS_OLD) && settings_load(&set, KEYS_OLD))
+#define SET_LOAD_OLD0() (settings_load(&set, FADERS_OLD) && settings_load(&set, KEYS_OLD))
 static mv_fader_t fdr;                          /* the faders' pickup (main loop only) */
 #else
-#define SET_LOAD_OLD() settings_load(&set, KEYS_OLD)
+#define SET_LOAD_OLD0() settings_load(&set, KEYS_OLD)
 #endif
+/* chmode .. clkin (Kris 14 Dec, user feedback: claude/jt80x0-midi-page-delivery-2026-12-14.md): CH MODE and the locked
+ * LOWER CH / UPPER CH (MIDI 1/2), NOTE IN and CLOCK IN (MIDI 2/2); mv_ui.h MV_CHM_* / MV_IN_* / MV_CLK_*. The spares
+ * were gone (spare2: 1, the SMK-37's spare3: 3; not enough for 5), so the record grew by a block of 16: one from before
+ * loads by its old size (MIDI_OLD), with the block all 0: CH MODE PERF, NOTE IN ALL, CLOCK IN AUTO (or OFF where the
+ * record had CLOCK INT), the locked channels their defaults. spare4: 11 for the next ones (take one, keep the size) */
+#define MIDI_OLD __builtin_offsetof(__typeof__(set), chmode)
+#define SET_LOAD_OLD() (settings_load(&set, MIDI_OLD) && SET_LOAD_OLD0())
 /* midi: one more spare (Kris 7 Nov, DAW use, 6a): the MIDI page's MV_MIDI_* bits (mv_ui.h). A record from before has 0
  * there: LOCAL ON, CLOCK AUTO, CLK OUT OFF, which is how it behaved.
  * LOCAL is never kept (Kris 8 Nov): every power-up starts LOCAL ON, so a keyboard left silent after a DAW session is
@@ -255,6 +263,16 @@ static uint32_t clip_req;                       /* a CLIP LOAD / SAVE to do (MV_
 static uint32_t idle_ok, midi_src, clk_n, clk_t0, clk_bpm, clk_run, clk_beat_ms;
 static uint32_t clk_last, clk_seen;            /* fm1_ms of the last F8 in, and one has come: CLK OUT stays quiet
                                                    while a clock arrives (CLOCK AUTO), so it never echoes one back */
+static uint32_t clk_src;                        /* the port the last F8 taken came from (midi_get's 1..3): CLOCK IN
+                                                   moved off it lets the clock go (Kris 14 Dec) */
+static uint32_t clk_rt_t;                       /* fm1_ms of the last clock / START / STOP taken: CLK IN AUTO holds to
+                                                   clk_src's port until it has been quiet 2 s (Kris 14 Dec: "there is
+                                                   usually only one master, so grab the first") */
+/* the MIDI notes sounding, by note number (Kris 14 Dec, hanging notes): 0 none, else MIDI_ON | the parts it went to
+ * (MV_TO_*, << 4) | its channel (0..15). A note-off on the same channel ends it where its note-on went, whatever
+ * CH MODE, the channels, the program or NOTE IN say by then (as a key remembers its channels: held_ch) */
+#define MIDI_ON 0x80u
+static uint8_t midi_on[128];
 /* The MIDI clock's tempo, averaged over its last 4 quarter notes (Kris 5 Nov, fix 2). One quarter is timed on the
  * 1 ms tick, so it reads e.g. 461, 462, 461 .. ms at 130 BPM: taken alone, the arp's beat and every synced LFO1 step
  * changed on almost every beat (and mv_engine_sync redid its 64-bit divide each time). The sum of 4 has 0.25 ms
@@ -280,8 +298,9 @@ static uint32_t key_parts(uint32_t note)
 }
 static uint32_t part_ch(uint32_t part)          /* 0..15: a part's MIDI channel out */
 {
-    uint32_t c = eng.perf[part == MV_PART_LO ? MV_PF_CHLO : MV_PF_CHUP];
-    return c ? c - 1u : set.ch ? set.ch - 1u : 0u;   /* (GLOBAL: the global channel; OMNI sends on 1) */
+    uint32_t c = mv_ui_part_chan(&ui, eng.perf, part == MV_PART_LO);   /* (CH MODE: the program's, or the locked) */
+    return c && c != MV_CH_OFF ? c - 1u : set.ch ? set.ch - 1u : 0u;   /* (GLOBAL, OFF: the global channel; OMNI
+                                                   sends on 1) */
 }
 /* LOCAL (Kris 7 Nov, DAW use, 1a): with LOCAL OFF the keys only go to MIDI out (the computer sends them back on MIDI in,
  * where they play, arpeggiate and record as any MIDI note). A key remembers whether it played here (KEY_LOCAL beside
@@ -538,8 +557,27 @@ static void midi_in(void)
     int src;
     while ((src = midi_get(&st, &d1, &d2)) != 0) {   /* 1 USB, 2 the TRS jack, 3 Bluetooth */
         uint32_t ty = st & 0xF0u;
-        if (st >= 0xF8u && st <= 0xFCu && st != 0xF9u && (ui.midi & MV_MIDI_CLKINT))
-            continue;                           /* CLOCK INT (Kris 7 Nov, 2a): clock and START / CONT / STOP ignored */
+        if (st >= 0xF8u && st <= 0xFCu && st != 0xF9u) {
+            if (!mv_ui_clock_port(&ui, (uint32_t)src))
+                continue;                       /* CLOCK IN (Kris 14 Dec; OFF was CLOCK INT, 7 Nov 2a): clock and START
+                                                   / CONT / STOP ignored when OFF, or from a port it doesn't name */
+            if (ui.clkin == MV_CLK_AUTO && clk_src && (uint32_t)src != clk_src && fm1_ms - clk_rt_t < 2000u)
+                continue;                       /* AUTO: the first port's clock holds; another's waits until it has
+                                                   been quiet 2 s (as long as the tempo is kept: below) */
+            clk_src = (uint32_t)src;            /* (START before any F8 included: the sequencer's lock is that port's) */
+            clk_rt_t = fm1_ms;
+        }
+        if ((ty == 0x80u || (ty == 0x90u && !d2)) && d1 < 128u && (midi_on[d1] & MIDI_ON) &&
+            (midi_on[d1] & 15u) == (st & 15u)) {   /* a note-off for a note sounding: where its note-on went (before
+                                                   NOTE IN and the gate, which may have moved since) */
+            const uint32_t to = (uint32_t)midi_on[d1] >> 4 & MV_TO_ROUTE;
+            midi_on[d1] = 0;
+            if (fk_sus_note_off(&sus, d1, to)) mv_engine_note_to(&eng, d1, 0, to);
+            continue;
+        }
+        if (st < 0xF0u && !mv_ui_note_port(&ui, (uint32_t)src))
+            continue;                           /* NOTE IN (Kris 14 Dec): notes, CCs, bend, pressure, program change
+                                                   from the port it names only (ALL: any) */
         if (st == 0xF8u) {                      /* clock: 24 a quarter note */
             clk_last = fm1_ms; clk_seen = 1;
             if (clk_n % 24u == 0u) {
@@ -576,15 +614,24 @@ static void midi_in(void)
 #else
         if (st == 0xFCu) { clk_run = 0; continue; }   /* STOP (MV_SEQ 0: no sequencer to stop) */
 #endif
-        {   /* the channel gate (the JT's PerfRouter): a part listens on its own channel (CH LO / CH UP), or on the
-               global one when that is 0 (OMNI: all); in SINGLE only UPPER listens. Notes then go where the mode and
-               the split say, within the parts that heard them */
-            uint32_t ch = st & 15u, to = 0, cu = eng.perf[MV_PF_CHUP] ? eng.perf[MV_PF_CHUP] : set.ch;
-            uint32_t cl = eng.perf[MV_PF_CHLO] ? eng.perf[MV_PF_CHLO] : set.ch;
-            if (!cu || cu - 1u == ch) to |= MV_TO_UP;
-            if (eng.perf[MV_PF_MODE] != MV_KEY_SINGLE && (!cl || cl - 1u == ch)) to |= MV_TO_LO;
+        {   /* the channel gate (the JT's PerfRouter): a part listens on its own channel (CH LO / CH UP, or with CH MODE
+               GLOBAL the locked LOWER CH / UPPER CH: Kris 14 Dec), or on the global one when that is 0 (OMNI: all);
+               OFF: not at all. In SINGLE only UPPER listens. Notes then go where the mode and the split say, within
+               the parts that heard them */
+            uint32_t ch = st & 15u, to = 0, cu = mv_ui_part_chan(&ui, eng.perf, 0), cl = mv_ui_part_chan(&ui, eng.perf, 1);
+            if (!cu) cu = set.ch;
+            if (!cl) cl = set.ch;
+            if (cu != MV_CH_OFF && (!cu || cu - 1u == ch)) to |= MV_TO_UP;
+            if (eng.perf[MV_PF_MODE] != MV_KEY_SINGLE && cl != MV_CH_OFF && (!cl || cl - 1u == ch)) to |= MV_TO_LO;
             if (!to) continue;                  /* not our channel */
-            if (ty == 0x90u && d2) { if (d1 < 128u) { fk_sus_note_on(&sus, d1); mv_engine_note_to(&eng, d1, d2, to); } midi_src = (uint32_t)src; continue; }
+            if (ty == 0x90u && d2) {
+                if (d1 < 128u) {
+                    fk_sus_note_on(&sus, d1); mv_engine_note_to(&eng, d1, d2, to);
+                    midi_on[d1] = (uint8_t)(MIDI_ON | to << 4 | ch);   /* (its note-off: above) */
+                }
+                midi_src = (uint32_t)src;
+                continue;
+            }
             if (ty == 0x80u || ty == 0x90u) { if (fk_sus_note_off(&sus, d1, to)) mv_engine_note_to(&eng, d1, 0, to); continue; }
         }
         if (ty == 0xE0u) eng.bend14 = (int32_t)((uint32_t)d2 << 7 | d1) - 8192;   /* pitch bend */
@@ -731,6 +778,13 @@ static void app_main(void)
         }
         if (bad || set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
         eng.tempo = set.tempo;
+        if (!bad && (set.midi & MV_MIDI_CLKINT)) set.clkin = MV_CLK_OFF;   /* (a record from before 14 Dec: CLOCK INT,
+                                                   kept since as CLOCK IN OFF; MIDI_KEPT drops the old bit) */
+        if (bad || set.chmode > MV_CHM_GLOBAL) set.chmode = MV_CHM_PERF;
+        if (bad || !set.chup || set.chup > MV_CH_OFF) set.chup = MV_CH_DEF_UP;   /* (0: never set, a record from before) */
+        if (bad || !set.chlo || set.chlo > MV_CH_OFF) set.chlo = MV_CH_DEF_LO;
+        if (bad || set.notein >= MV_IN_N) set.notein = MV_IN_ALL;
+        if (bad || set.clkin >= MV_CLK_N) set.clkin = MV_CLK_AUTO;
         set.midi = bad ? 0u : (uint8_t)(set.midi & MIDI_KEPT);   /* the MIDI page: LOCAL ON always (a record saved
                                                    before 8 Nov may hold LOCAL OFF), unknown bits dropped */
         if (!bad && set.seqf != SEQF_BARS && set.seq[MV_SQ_LENUP]) {   /* LENGTH codes 1..4 -> 1 / 2 / 4 / 8 bars */
@@ -765,6 +819,8 @@ static void app_main(void)
     prog_to_engine(set.prog);                   /* the program last played (the ISR reads the bytes live) */
     mv_ui_init(&ui, &prog);
     ui.midi = set.midi;                         /* the MIDI page's settings (loaded above) */
+    ui.chmode = set.chmode; ui.chlo = set.chlo; ui.chup = set.chup;   /* MIDI 1/2, 2/2 (above) */
+    ui.notein = set.notein; ui.clkin = set.clkin;
     ui.touch = set.touch; ui.vcurve = set.vcurve; ui.psens = set.psens; ui.pvelo = set.pvelo;   /* KEYS (above) */
 #if BOARD_SMK37
     ui.fbank = set.fbank;                       /* FADERS (above) */
@@ -918,7 +974,9 @@ pass:
                 for (k = 0; k < MV_ARP_N; k++) set.arp[k] = eng.arpb[k];
                 set.tempo = eng.tempo;
                 for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];
-                set.midi = (uint8_t)(ui.midi & MIDI_KEPT);   /* MIDI: CLOCK, CLK OUT, BLUETOOTH (LOCAL is not kept) */
+                set.midi = (uint8_t)(ui.midi & MIDI_KEPT);   /* MIDI: CLK OUT, BLUETOOTH (LOCAL is not kept) */
+                set.chmode = ui.chmode; set.chlo = ui.chlo; set.chup = ui.chup;   /* MIDI 1/2, 2/2 */
+                set.notein = ui.notein; set.clkin = ui.clkin;
                 fk_ble_enable(!(ui.midi & MV_MIDI_BTOFF));   /* (the first ON holds the main loop ~0.5 s: the radio's
                                                    calibration; after that a switch is at once) */
 #if MV_UI_KIT
@@ -1003,6 +1061,8 @@ pass:
         if (clk_bpm && fm1_ms - clk_t0 > 2000u) {   /* the clock has stopped coming: forget its tempo */
             clk_bpm = 0; clk_run = 0;
             clk_qi = clk_qn = clk_qsum = 0;     /* (a clock that comes back starts a new average) */
+            clk_n = 0;                          /* .. and a new quarter (Kris 14 Dec: its first F8 measured from the
+                                                   old clk_t0 made a quarter of the whole gap, e.g. 39 BPM for 120) */
         }
         if (sel_dirty) { sel_dirty = 0; dirty = 1; t_change = fm1_ms; }   /* the program's number: kept in flash */
 #if MV_SEQX
@@ -1063,20 +1123,19 @@ pass:
         /* the arp's quarter note in samples: the MIDI clock's 4-quarter average while it comes (clk_bpm drops 2 s
          * after it stops), else TEMPO. 32-bit: FS * clk_qsum is at most 44100 * 4 * 2000 = 352.8 M (a quarter
          * over 2 s ends the clock). A divide a pass, main loop only; mv_engine_sync divides only on a change. */
-        {   /* the MIDI page (Kris 7 Nov, DAW use): CLOCK INT taken while a clock was being followed lets go of it (the
-             * sequencer stops if the clock was running it: no pulses would come to move it) */
-            static uint32_t midi_was;
-            if ((ui.midi & ~midi_was & MV_MIDI_CLKINT) && (clk_bpm || eng.seq_ext)) {
-                clk_bpm = 0; clk_run = 0; clk_qi = clk_qn = clk_qsum = 0; clk_seen = 0;
+        {   /* the MIDI page (Kris 7 Nov, DAW use; 14 Dec CLOCK IN): CLOCK IN turned to OFF, or to a port other than the
+             * one the clock being followed comes from, lets go of it (the sequencer stops if the clock was running it:
+             * no pulses would come to move it). AUTO, or that port, keeps following it */
+            if ((clk_bpm || eng.seq_ext || clk_seen) && !mv_ui_clock_port(&ui, clk_src)) {
+                clk_bpm = 0; clk_run = 0; clk_qi = clk_qn = clk_qsum = 0; clk_seen = 0; clk_n = 0;
                 if (eng.seq_ext) { eng.seq_run = 0; eng.seq_arm = 0; eng.seq_ext = 0; }
             }
-            midi_was = ui.midi;
         }
         {   /* CLK OUT (3a): on, and the FM-1 on its own tempo (CLOCK INT, or no F8 in for 0.5 s): never back to a
              * clock's source. PLAY (the sequencer started from the panel: seq_ext 0) sends START, then beat 1's F8 at
              * the next buffer, and restarts the arp's pattern with it, as an incoming START does; stopping sends STOP */
             static uint32_t mco_run;
-            uint32_t ext = !(ui.midi & MV_MIDI_CLKINT) && clk_seen && fm1_ms - clk_last < 500u;
+            uint32_t ext = ui.clkin != MV_CLK_OFF && clk_seen && fm1_ms - clk_last < 500u;
             /* a COUNT-IN (Kris 3 Dec): START and the arp's restart wait for bar 1. Counting: the ISR's count, or one it
              * is about to start (REC from stopped, armed, COUNT-IN on: the same test as seq_block's) */
             uint32_t count = eng.ck_pre || (eng.seq_run && !eng.seq_live && eng.ckb[MV_CK_COUNT] && !eng.seq_ext &&

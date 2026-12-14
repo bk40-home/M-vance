@@ -98,7 +98,10 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_PF + MV_PF_VSPLIT: *idx = eng.perf[MV_PF_VSPLIT]; return 7;
     case P_PF + MV_PF_ARP: *idx = eng.perf[MV_PF_ARP] & 3u; return 4;
     case P_PANEL: *idx = u->panel; return 3;
-    case P_LOCAL: case P_CLKSRC: case P_CLKOUT: case P_BT: *idx = midi_bit(u->midi, p); return 2;
+    case P_LOCAL: case P_CLKOUT: case P_BT: *idx = midi_bit(u->midi, p); return 2;
+    case P_CLKSRC: *idx = u->clkin; return MV_CLK_N;   /* MIDI 2/2 (Kris 14 Dec): CLK IN, NOTE IN; 1/2: CH MODE */
+    case P_NOTEIN: *idx = u->notein; return MV_IN_N;
+    case P_CHMODE: *idx = u->chmode; return 2;
     case P_TOUCH: *idx = u->touch; return 2;
     case P_PVELO: *idx = u->pvelo; return 2;
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
@@ -148,6 +151,8 @@ static int kui_raw(uint32_t p, int32_t *v, int32_t *lo, int32_t *hi)
     case P_PF + MV_PF_SPLIT: *v = eng.perf[MV_PF_SPLIT]; *hi = 127; return 1;
     case P_PF + MV_PF_CHLO: *v = eng.perf[MV_PF_CHLO]; *hi = 16; return 1;
     case P_PF + MV_PF_CHUP: *v = eng.perf[MV_PF_CHUP]; *hi = 16; return 1;
+    case P_GCHLO: *v = u->chlo; *lo = 1; *hi = MV_CH_OFF; return 1;   /* MIDI 1/2: the locked channels (17: OFF) */
+    case P_GCHUP: *v = u->chup; *lo = 1; *hi = MV_CH_OFF; return 1;
     case P_SV + 0: *v = u->sv_to; *hi = MV_NPROG - 1; return 1;
     case P_SV + 1: *v = u->sv_pos; *hi = MV_PROG_NAME - 1; return 1;
     case P_SV + 2: *v = eng.patch.b[u->sv_pos % MV_PROG_NAME]; *lo = 32; *hi = 125; return 1;
@@ -901,21 +906,31 @@ static void arrow(int32_t x0, int32_t x1, int32_t y, int on)
 
 static void g_midi(void)
 {
-    /* the paths: the keys to the sound (LOCAL) and to USB, MIDI in to the sound; the clock's source and CLK OUT */
-    const int local = !(KU.u->midi & MV_MIDI_LOCALOFF), cint = (KU.u->midi & MV_MIDI_CLKINT) != 0u;
+    /* the paths: the keys to the sound (LOCAL) and to USB, MIDI in to the sound (NOTE IN's port); the clock's source
+     * (CLK IN) and CLK OUT; the parts' channels (CH MODE: the program's, or locked) */
+    static const char *const PORT[MV_IN_N] = {"ANY", "USB", "TRS", "BLE"};
+    const int local = !(KU.u->midi & MV_MIDI_LOCALOFF), cint = KU.u->clkin == MV_CLK_OFF;
     const int cout = (KU.u->midi & MV_MIDI_CLKOUT) != 0u;
-    char s[16], *p;
+    char s[32], v[8], *p;
+    uint32_t mode;
+    int32_t f;
     block(PX0, PY0 - 4, 56, "KEYS", "FM-1", 1);
     block(PX0 + PW - 64, PY0 - 4, 64, "SOUND", "ENGINE", 1);
     arrow(PX0 + 58, PX0 + PW - 66, PY0 + 6, local);
     txt_fit(PX0 + PW / 2 - 2, PY0 + 12, 90, &FONT_LAB, local ? "LOCAL ON" : "LOCAL OFF", local ? KT.theme : KT.warn, 1);
     block(PX0, PY0 + 36, 56, "MIDI", "USB OUT", 1);
-    block(PX0 + PW - 64, PY0 + 36, 64, "MIDI IN", "USB / TRS", 1);
-    if (clk_bpm && !cint) { p = ku(ks(s, "CLOCK IN "), clk_bpm); ks(p, " BPM"); }
-    else ks(s, cint ? "CLOCK: INT" : "CLOCK: AUTO");
+    block(PX0 + PW - 64, PY0 + 36, 64, "MIDI IN", PORT[KU.u->notein < MV_IN_N ? KU.u->notein : 0u], 1);
+    col_value(&eng, P_CLKSRC, set.ch, v, &mode, &f);
+    if (clk_bpm && !cint) { p = ku(ks(s, "CLK IN "), clk_bpm); ks(p, " BPM"); }
+    else ks(ks(s, "CLK IN: "), v);
     txt_fit(PX0 + PW / 2 - 2, PY0 + 40, 96, &FONT_LAB, s, clk_bpm && !cint ? KT.accent : KT.dim, 1);
     txt_fit(PX0 + PW / 2 - 2, PY0 + 54, 96, &FONT_LAB, cout ? "CLK OUT ON" : "CLK OUT OFF", cout ? KT.theme : KT.dim, 1);
     seg((PX0 + 28) * 16, (PY0 + 27) * 16, (PX0 + 28) * 16, (PY0 + 35) * 16, 20, KT.theme);   /* the keys to USB */
+    if (KU.u->chmode == MV_CHM_GLOBAL) {        /* the channels: locked (MIDI 1/2), or each program's (PERFORM 2/2) */
+        col_value(&eng, P_GCHLO, set.ch, v, &mode, &f); p = ks(ks(s, "CH LOCKED  LO "), v);
+        col_value(&eng, P_GCHUP, set.ch, v, &mode, &f); ks(ks(p, "  UP "), v);
+    } else ks(s, "CHANNELS: EACH PROGRAM'S");
+    txt_fit(PX0 + PW / 2, PY1 - 14, PW - 4, &FONT_LAB, s, KU.u->chmode == MV_CHM_GLOBAL ? KT.theme : KT.dim, 1);
 }
 
 /* GLO > KEYS (Kris 22 Nov): what the keys play, live, to set CURVE and SENS by: the last velocity, CONTROL (the
@@ -1231,6 +1246,8 @@ static void g_home(void)
     lend = PX0 + 2 + text_w(&FONT_LAB, s);      /* where the PROGRAM line ends (the OCT chip keeps clear of it) */
     if (ui.midi & MV_MIDI_LOCALOFF) { txt(lend + 8, PY0 + 18, &FONT_LAB, "LOCAL OFF", KT.warn); lend += 8 + text_w(&FONT_LAB, "LOCAL OFF"); }
     else if (KU.edited) { txt(lend + 8, PY0 + 18, &FONT_LAB, "EDITED", KT.warn); lend += 8 + text_w(&FONT_LAB, "EDITED"); }
+    if (ui.chmode == MV_CHM_GLOBAL) { txt(lend + 8, PY0 + 18, &FONT_LAB, "CH LOCK", KT.dim); lend += 8 + text_w(&FONT_LAB, "CH LOCK"); }
+                                                /* (MIDI 1/2, Kris 14 Dec: a part's silence never a mystery) */
     if (mode == MV_KEY_DUAL) cat = "DUAL";
     else if (mode == MV_KEY_SPLIT) {            /* SPLIT and its key */
         const uint32_t sp = eng.perf[MV_PF_SPLIT];
@@ -1346,7 +1363,7 @@ static uint32_t page_kind(const ui_page_t *pg)
     case P_PF + MV_PF_VSPLIT: return G_PERF2;
     case P_MIDICH: return G_GLOB1;
     case P_THEME: return G_GLOB2;
-    case P_LOCAL: return G_MIDI;
+    case P_LOCAL: case P_CHMODE: case P_NOTEIN: return G_MIDI;   /* (MIDI 1/2, 2/2: one picture) */
     case P_TOUCH: return G_KEYS;
     case P_DEBUG: return G_DEBUG;
     case P_SQLEN: case P_CK: return G_SEQ;      /* (CLICK: the tracks and the playhead, as SEQ 1/4) */
@@ -1374,6 +1391,8 @@ static uint32_t state_key(void)
     for (i = 0; i < MV_ARP_N; i++) h = hsh(h, eng.arpb[i]);
     for (i = 0; i < MV_SQ_N; i++) h = hsh(h, eng.seqb[i]);
     h = hsh(h, (uint32_t)u->panel | (uint32_t)u->midi << 8 | eng.nv << 16 | (uint32_t)eng.tempo << 24);
+    h = hsh(h, (uint32_t)u->chmode | (uint32_t)u->chlo << 4 | (uint32_t)u->chup << 10 | (uint32_t)u->notein << 16 |
+               (uint32_t)u->clkin << 20);   /* (MIDI 1/2, 2/2; HOME's CH LOCK) */
     h = hsh(h, KU.hot << 8 | u->page | (uint32_t)tempo_hot() << 31);
     return hsh(h, (uint32_t)u->theme << 8 | u->colour);
 }

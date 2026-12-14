@@ -277,14 +277,15 @@ static void read_script(const char *path)
             host_sx_add(e.t, m, k);
             continue;
         }   /* (any board: the screen now -> OUT-<ms>.ppm) */
-        else if (!strcmp(what, "midi") || !strcmp(what, "trs")) {
+        else if (!strcmp(what, "midi") || !strcmp(what, "trs") || !strcmp(what, "ble")) {   /* (ble: Kris 14 Dec) */
             sscanf(line, "%*u %*s %i %u %u", (int *)&a, &b, &c);
-            e.st = (uint8_t)a; e.d1 = (uint8_t)b; e.d2 = (uint8_t)c; e.src = what[0] == 't' ? 2 : 1;
-        } else if (!strcmp(what, "clock")) {    /* 24 a quarter: one every 2500 / BPM ms */
-            uint32_t k;
-            sscanf(line, "%*u %*s %u %u", &bpm, &nclk);
+            e.st = (uint8_t)a; e.d1 = (uint8_t)b; e.d2 = (uint8_t)c; e.src = what[0] == 't' ? 2 : what[0] == 'b' ? 3 : 1;
+        } else if (!strcmp(what, "clock")) {    /* 24 a quarter: one every 2500 / BPM ms; a third number: the port
+                                                   (1 USB, the default; 2 TRS; 3 Bluetooth. Kris 14 Dec, CLK IN) */
+            uint32_t k, port = 1;
+            if (sscanf(line, "%*u %*s %u %u %u", &bpm, &nclk, &port) < 3 || port < 1u || port > 3u) port = 1;
             for (k = 0; k < nclk && n < 65536u && bpm; k++) {
-                host_ev_t c0 = {e.t + k * 2500u / bpm, 0, -1, 0xF8, 0, 0, -1, 0, 0, 0, 0, 1};
+                host_ev_t c0 = {e.t + k * 2500u / bpm, 0, -1, 0xF8, 0, 0, -1, 0, 0, 0, 0, (uint8_t)port};
                 ev[n++] = c0;
             }
             continue;

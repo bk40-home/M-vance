@@ -19,11 +19,12 @@
 400 shot
 500 keys 1
 900 keys 0
-1000 enc 2 -1
+1000 enc 5 -1
 1100 keys 1
 1500 keys 0
 1600 midi 0x90 60 100
 2000 midi 0x80 60 0
+2050 btn 7
 2100 enc 4 1
 3100 btn 12
 4100 btn 12

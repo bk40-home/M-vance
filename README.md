@@ -48,11 +48,21 @@ Integers only. The chip has a single-precision FPU, but only one object uses it:
 
 The FM-1 is a Bluetooth MIDI device called **JT-80x0 XXXX**: connect to it from a Mac (Audio MIDI Setup > Bluetooth
 Configuration), an iPhone or an iPad (the app's Bluetooth MIDI page). It plays what comes in and sends what USB sends
-(keys, knob CCs, program changes), but not the MIDI clock. **BT MIDI** on the GLO walk's MIDI page switches it ON or OFF
+(keys, knob CCs, program changes), but not the MIDI clock. **BT MIDI** on the GLO walk's MIDI 2/2 page switches it ON or OFF
 and shows **LINKED** while a computer is connected. It is ON from the factory and kept with the settings. One link at a
 time, no pairing code. The program transfer and the library page stay on USB. Bluetooth starts at power-on, and the
 first second after that is silent while the radio calibrates. The stack is fm1-base's own (no JieLi library):
 `third_party/fm1-kit/firmware/fk_ble/README.md`. `./build.sh --no-ble` builds without it (`jt80x0-usb.fwsc`).
+
+## MIDI channels and ports
+
+GLO's **MIDI 1/2** page sets where the two parts listen. **CH MODE PERF** (the default) uses each program's own CH LO /
+CH UP, as before. **CH MODE GLOBAL** locks the parts to **LO CH** and **UP CH** (1..16, or OFF for no MIDI notes),
+whatever program is chosen: an external MIDI mixer or two sequencer tracks stay put across program changes. HOME shows
+**CH LOCK** while it is on, and PERFORM's CH LO / CH UP read LOCKED. **MIDI 2/2** picks the ports: **NOTE IN** (ALL, or
+USB / TRS / BLE only) for notes, CCs, bend and program change, and **CLK IN** (AUTO: the first port a clock comes from, until it has been quiet 2 s; OFF: the FM-1's own
+TEMPO, was INT; or USB / TRS / BLE only) for the clock and START / STOP. With a keyboard and a sequencer both plugged in,
+AUTO already ignores the second clock; CLK IN set to the sequencer's port makes it certain.
 
 ## Velocity, pressure and the JP's VELOCITY and CONTROL
 
@@ -98,7 +108,7 @@ builds the earlier amber panel.
 | **ENV** | PITCH ENV, FILTER ENV, AMP ENV |
 | **SEL** | FILTER (3 pages: the third OCT CTRL), AMP |
 | **FX** | TONE, MULTI-FX, DELAY, REVERB (2 pages, global) |
-| **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO / THEME, COLOUR), MIDI (LOCAL, CLOCK, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
+| **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO / THEME, COLOUR), MIDI (2 pages: CH MODE, LO CH, UP CH, LOCAL / NOTE IN, CLK IN, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
 | **ARP** | tap: the arp on / off; hold 0.5 s: ARP (2 pages, global) |
 | **SEQ** | 1/4: LENGTH (the selected track's), QUANT, MUTE L, MUTE U (global); 2/4: the piano roll, with BAR, PITCH, TRANSPOSE and ROOT; 3/4: the clips (CLIP, CURSOR, CHAR, MODE LOAD / SAVE: SAVE does it); 4/4: CLICK, the metronome (CLICK OFF / REC / ON, LEVEL, COUNT). **PLAY**: the sequencer on / off. **REC**: tap, arm the selected track; hold 1 s, clear it |
 | **OCT- + OCT+** | hold one, press the other: PART SELECT (OCT- LOWER, OCT+ UPPER, both BOTH): the part the pages, the knobs, REC and the keys act on. The keys and knob CCs send on that part's channel (CH UP / CH LO, or GLOBAL); BOTH plays as the mode says |

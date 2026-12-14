@@ -103,6 +103,11 @@ typedef struct {
     uint32_t cl_msg_t;                          /* .. from then (fm1_ms) */
     uint8_t midi;                               /* MIDI page (Kris 7 Nov, DAW use): MV_MIDI_* bits, kept in flash (the
                                                    caller loads it from the settings and saves it on MV_UI_SETTING) */
+    uint8_t chmode, chlo, chup;                 /* MIDI 1/2 (Kris 14 Dec, user feedback): CH MODE (MV_CHM_PERF: each
+                                                   program's CH LO / CH UP; MV_CHM_GLOBAL: these two, locked, whatever
+                                                   program plays) and the locked channels (1..16, MV_CH_OFF: deaf) */
+    uint8_t notein, clkin;                      /* MIDI 2/2: the port channel messages are taken from (MV_IN_*) and
+                                                   the clock's (MV_CLK_*). All five kept in flash as midi is */
     uint8_t touch, pvelo;                       /* KEYS page (Kris 22 Nov): TOUCH 1 ON (velocity and pressure from the
                                                    keys), VELO SW 1 PATCH (the patches' JP VELOCITY offsets apply) .. */
     int8_t vcurve, psens;                       /* .. CURVE and SENS, -5..+5. Kept in flash as MIDI's are */
@@ -120,14 +125,41 @@ typedef struct {
 /* the MIDI page's settings, one byte (fm1-port/mvance-midi-daw-proposal-2026-11-07.md, 1a 2a 3a 6a). 0 is today's
  * behaviour, so a settings record from before (0 in its spare) changes nothing:
  *   MV_MIDI_LOCALOFF  LOCAL OFF: the FM-1's keys go to MIDI out only; the sound plays what comes back on MIDI in
- *   MV_MIDI_CLKINT    CLOCK INT: incoming F8 / FA / FB / FC are ignored (0 = AUTO: followed while they come)
+ *   MV_MIDI_CLKINT    CLOCK INT, in a record from before 14 Dec only (read once as CLK IN OFF: mv_ui_t.clkin)
  *   MV_MIDI_CLKOUT    CLK OUT ON: F8 at TEMPO to USB MIDI while the FM-1 is on its own tempo; PLAY sends FA / FC
  *   MV_MIDI_BTOFF     BLUETOOTH OFF (Kris 19 Nov): no Bluetooth MIDI, the radio quiet (0 = ON: a record from before) */
 #define MV_MIDI_LOCALOFF 0x01u
-#define MV_MIDI_CLKINT 0x02u                    /* (bits 1..2 reserved for the source: 0 AUTO, 1 INT) */
+#define MV_MIDI_CLKINT 0x02u                    /* (retired 14 Dec: never written again; bit 2 free) */
 #define MV_MIDI_CLKOUT 0x08u
 #define MV_MIDI_BTOFF 0x10u
-#define MV_MIDI_MASK (MV_MIDI_LOCALOFF | MV_MIDI_CLKINT | MV_MIDI_CLKOUT | MV_MIDI_BTOFF)   /* a loaded byte is cleaned with it */
+#define MV_MIDI_MASK (MV_MIDI_LOCALOFF | MV_MIDI_CLKOUT | MV_MIDI_BTOFF)   /* a loaded byte is cleaned with it. CLKINT
+                                                   is a record from before 14 Dec only: read once as CLOCK IN OFF */
+/* MIDI 1/2 and 2/2 (Kris 14 Dec, claude/jt80x0-midi-page-delivery-2026-12-14.md). Every 0 is the behaviour before, so
+ * a settings record from before changes nothing:
+ *   CH MODE   PERF: a part listens (and sends) on its program's CH LO / CH UP, as before. GLOBAL: on the locked LOWER CH
+ *             / UPPER CH here, whatever program is chosen (an external MIDI mixer, two sequencer tracks)
+ *   LOWER CH, UPPER CH   1..16, or OFF (the part hears no MIDI notes; its keys still send on the global channel)
+ *   NOTE IN   ALL, or USB / TRS / BLE only: the port notes, CCs, bend, pressure and program change are taken from
+ *   CLOCK IN  AUTO (any port, while one comes), OFF (ignored: TEMPO rules; was INT), or USB / TRS / BLE only */
+enum { MV_CHM_PERF, MV_CHM_GLOBAL };
+#define MV_CH_OFF 17u                           /* a locked channel's OFF (1..16 the channels; 0 is never kept) */
+#define MV_CH_DEF_UP 1u                         /* the locked channels' defaults: UPPER 1, LOWER 2 */
+#define MV_CH_DEF_LO 2u
+enum { MV_IN_ALL, MV_IN_USB, MV_IN_TRS, MV_IN_BLE, MV_IN_N };   /* NOTE IN (USB .. BLE: midi_get's source 1..3) */
+enum { MV_CLK_AUTO, MV_CLK_OFF, MV_CLK_USB, MV_CLK_TRS, MV_CLK_BLE, MV_CLK_N };   /* CLOCK IN (OFF = 1, CLKINT's bit) */
+/* a part's channel as it is used now: 0 the global MIDI CH, 1..16, MV_CH_OFF. perf: the program's performance bytes */
+static inline uint32_t mv_ui_part_chan(const mv_ui_t *u, const volatile uint8_t *perf, uint32_t lower)
+{
+    if (u->chmode == MV_CHM_GLOBAL) return lower ? u->chlo : u->chup;
+    return perf[lower ? MV_PF_CHLO : MV_PF_CHUP];
+}
+/* a message from port src (midi_get: 1 USB, 2 TRS, 3 Bluetooth) taken by NOTE IN (channel messages) */
+static inline int mv_ui_note_port(const mv_ui_t *u, uint32_t src) { return u->notein == MV_IN_ALL || u->notein == src; }
+/* .. and by CLOCK IN (F8 / FA / FB / FC): AUTO any, OFF none, else that port's (MV_CLK_USB + src - 1) */
+static inline int mv_ui_clock_port(const mv_ui_t *u, uint32_t src)
+{
+    return u->clkin == MV_CLK_AUTO || (u->clkin >= MV_CLK_USB && u->clkin - MV_CLK_USB + 1u == src);
+}
 enum { MV_CL_LOAD, MV_CL_SAVE };                /* CLIP MODE */
 enum { MV_CLM_NONE, MV_CLM_LOADED, MV_CLM_SAVED, MV_CLM_EMPTY, MV_CLM_BUSY, MV_CLM_RO, MV_CLM_LONG };   /* CLIP: what it came to */
 #define MV_ROLL_ROWS 23u                        /* ROLL: note rows shown (8 px each: about 2 octaves) */

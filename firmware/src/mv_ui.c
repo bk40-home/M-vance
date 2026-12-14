@@ -12,14 +12,21 @@
 #define P_VOICES 0x101u
 #define P_TEMPO 0x102u                          /* GLOBAL: the arp's tempo (BPM) */
 #define P_LOCAL 0x103u                          /* MIDI (Kris 7 Nov, DAW use): LOCAL ON / OFF (mv_ui_t.midi bits) */
-#define P_CLKSRC 0x104u                         /* MIDI: CLOCK AUTO / INT */
+#define P_CLKSRC 0x104u                         /* MIDI 2/2: CLK IN AUTO / OFF / USB / TRS / BLE (Kris 14 Dec; was
+                                                   CLOCK AUTO / INT, a bit of mv_ui_t.midi: now mv_ui_t.clkin) */
 #define P_CLKOUT 0x105u                         /* MIDI: CLK OUT OFF / ON */
 #define P_BT 0x106u                             /* MIDI: BLUETOOTH ON / OFF (Kris 19 Nov; LINKED shows a computer on it) */
-#define IS_MIDI(p) ((p) >= P_LOCAL && (p) <= P_BT)
+#define IS_MIDI(p) ((p) == P_LOCAL || (p) == P_CLKOUT || (p) == P_BT)   /* the MIDI page's switches (mv_ui_t.midi bits) */
 #define P_TOUCH 0x107u                          /* KEYS (Kris 22 Nov): TOUCH OFF / ON (fm1-kit fk_touch) */
 #define P_VCURVE 0x108u                         /* KEYS: CURVE, the keys' velocity curve -5..+5 */
 #define P_PSENS 0x109u                          /* KEYS: SENS, their pressure sensitivity -5..+5 */
 #define P_PVELO 0x10Au                          /* KEYS: VELO SW OFF / PATCH (the patches' JP VELOCITY offsets) */
+#define P_CHMODE 0x10Bu                         /* MIDI 1/2 (Kris 14 Dec, user feedback): CH MODE PERF / GLOBAL .. */
+#define P_GCHLO 0x10Cu                          /* .. LO CH and UP CH, the locked channels (1..16, OFF) */
+#define P_GCHUP 0x10Du
+#define P_NOTEIN 0x10Eu                         /* MIDI 2/2: NOTE IN ALL / USB / TRS / BLE */
+#define IS_MIDI2(p) ((p) == P_CLKSRC || ((p) >= P_CHMODE && (p) <= P_NOTEIN))   /* the MIDI pages' others (mv_ui_t
+                                                   chmode .. clkin, a byte each) */
 #define P_RV 0x110u                             /* REVERB: P_RV + MV_RV_* (global settings, mv_reverb.h) */
 #define P_ARP 0x120u                            /* ARP: P_ARP + MV_ARP_* (global settings, mv_arp.h) */
 #define P_SV 0x130u                             /* SAVE: P_SV + 0 TO, 1 CURSOR, 2 CHAR, 3 MODE */
@@ -99,7 +106,9 @@ static const ui_page_t PAGES[] = {
 #else
     {"GLOBAL", BTN_GLO, 0, 1, {P_MIDICH, P_VOICES, P_TEMPO, P_NONE}},
 #endif
-    {"MIDI", BTN_GLO, 0, 1, {P_LOCAL, P_CLKSRC, P_CLKOUT, P_BT}},   /* DAW use (Kris 7 Nov): LOCAL, CLOCK, CLK OUT;
+    {"MIDI", BTN_GLO, 0, 2, {P_CHMODE, P_GCHLO, P_GCHUP, P_LOCAL}},   /* the parts' channels, locked or the program's;
+                                                   LOCAL (Kris 14 Dec, user feedback: two pages) */
+    {"MIDI", BTN_GLO, 1, 2, {P_NOTEIN, P_CLKSRC, P_CLKOUT, P_BT}},   /* the ports, CLK OUT (Kris 7 Nov, DAW use),
                                                    BLUETOOTH (19 Nov) */
     {"KEYS", BTN_GLO, 0, 1, {P_TOUCH, P_VCURVE, P_PSENS, P_PVELO}},   /* velocity and pressure from the keys, the
                                                    patches' VELOCITY offsets (Kris 22 Nov) */
@@ -252,7 +261,11 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_RV + MV_RV_FREEZE: return "FREEZE";
     case P_TEMPO: return "TEMPO";
     case P_LOCAL: return "LOCAL";
-    case P_CLKSRC: return "CLOCK";
+    case P_CLKSRC: return "CLK IN";
+    case P_CHMODE: return "CH MODE";
+    case P_GCHLO: return "LO CH";
+    case P_GCHUP: return "UP CH";
+    case P_NOTEIN: return "NOTE IN";
     case P_CLKOUT: return "CLK OUT";
     case P_BT: return "BT MIDI";
     case P_TOUCH: return "TOUCH";
@@ -366,7 +379,9 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const CLM[2] = {"LOAD", "SAVE"};
     static const char *const CKM[MV_CKM_N] = {"OFF", "REC", "ON"};   /* CLICK: never, recording, running */
     static const char *const CKC[2] = {"OFF", "1 BAR"};             /* COUNT-IN */
-    static const char *const CSRC[2] = {"AUTO", "INT"};
+    static const char *const CSRC[MV_CLK_N] = {"AUTO", "OFF", "USB", "TRS", "BLE"};   /* CLK IN (mv_ui.h MV_CLK_*) */
+    static const char *const NIN[MV_IN_N] = {"ALL", "USB", "TRS", "BLE"};             /* NOTE IN (MV_IN_*) */
+    static const char *const CHM[2] = {"PERF", "GLOBAL"};                            /* CH MODE (MV_CHM_*) */
     static const char *const GLIDE[MV_GLIDE_N] = {"LAST", "CHORD"};   /* GLIDE MODE */
     static const char *const SYNC[MV_CSYNC_N] = {"OFF", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4",
                                                  "1/2T", "1/4.", "1/2", "1/1T", "1/2.", "1/1", "2/1T", "1/1.",
@@ -399,7 +414,9 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_CK + MV_CK_MODE: return CKM[v < MV_CKM_N ? v : 0u];
     case P_CK + MV_CK_COUNT: return CKC[v & 1u];
     case P_LOCAL: return OFFON[v & 1u];         /* (v: midi_bit's, 1 ON; the bit kept is LOCAL OFF) */
-    case P_CLKSRC: return CSRC[v & 1u];
+    case P_CLKSRC: return CSRC[v < MV_CLK_N ? v : 0u];
+    case P_NOTEIN: return NIN[v < MV_IN_N ? v : 0u];
+    case P_CHMODE: return CHM[v & 1u];
     case P_CLKOUT: return OFFON[v & 1u];
     case P_BT: return OFFON[v & 1u];            /* (v: midi_bit's, 1 ON; the bit kept is BLUETOOTH OFF) */
     case P_TOUCH: return OFFON[v & 1u];
@@ -461,7 +478,7 @@ static void num(char *s, int32_t v, int sign)
  * turn right is ON on every switch of the page) */
 static uint32_t midi_mask(uint32_t p)
 {
-    return p == P_LOCAL ? MV_MIDI_LOCALOFF : p == P_CLKSRC ? MV_MIDI_CLKINT : p == P_BT ? MV_MIDI_BTOFF : MV_MIDI_CLKOUT;
+    return p == P_LOCAL ? MV_MIDI_LOCALOFF : p == P_BT ? MV_MIDI_BTOFF : MV_MIDI_CLKOUT;
 }
 static uint32_t midi_inv(uint32_t p) { return p == P_LOCAL || p == P_BT; }
 static uint32_t midi_bit(uint32_t midi, uint32_t p) { return (midi & midi_mask(p) ? 1u : 0u) ^ midi_inv(p); }
@@ -496,6 +513,16 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         return;
     }
     if (IS_MIDI(p)) { copy7(s, choice_name(p, midi_bit(ui_self ? ui_self->midi : 0u, p))); return; }   /* MIDI page */
+    if (p == P_GCHLO || p == P_GCHUP) {         /* MIDI 1/2: a locked channel, 1..16 or OFF */
+        const uint32_t c = ui_self ? (p == P_GCHLO ? ui_self->chlo : ui_self->chup) : 1u;
+        if (c >= 1u && c <= 16u) num(s, (int32_t)c, 0); else copy7(s, "OFF");
+        return;
+    }
+    if (IS_MIDI2(p)) {                          /* MIDI 1/2, 2/2: CH MODE, NOTE IN, CLK IN */
+        const mv_ui_t *u = ui_self;
+        copy7(s, choice_name(p, !u ? 0u : p == P_CHMODE ? u->chmode : p == P_NOTEIN ? u->notein : u->clkin));
+        return;
+    }
     if (p == P_TOUCH || p == P_PVELO) {         /* KEYS */
         copy7(s, choice_name(p, ui_self ? (p == P_TOUCH ? ui_self->touch : ui_self->pvelo) : 0u));
         return;
@@ -536,6 +563,10 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
             if (pv < 12u) s[i++] = '-', s[i++] = '1';
             else s[i++] = (char)('0' + pv / 12u - 1u);
             s[i] = 0;
+            return;
+        }
+        if ((k == MV_PF_CHLO || k == MV_PF_CHUP) && ui_self && ui_self->chmode == MV_CHM_GLOBAL) {
+            copy7(s, "LOCKED");                 /* (CH MODE GLOBAL: MIDI 1/2's channels rule, not the program's) */
             return;
         }
         if ((k == MV_PF_CHLO || k == MV_PF_CHUP) && !pv) { copy7(s, "GLOBAL"); return; }
@@ -664,6 +695,8 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
     u->clips = 0; u->cl_sel = 0; u->cl_pos = 0; u->cl_mode = MV_CL_LOAD; u->cl_act = 0; u->cl_msg = MV_CLM_NONE;
     u->cl_msg_t = 0;
     u->midi = 0;                                /* MIDI page: today's behaviour until the settings load it */
+    u->chmode = MV_CHM_PERF; u->chlo = MV_CH_DEF_LO; u->chup = MV_CH_DEF_UP;   /* MIDI 1/2, 2/2 (Kris 14 Dec): the */
+    u->notein = MV_IN_ALL; u->clkin = MV_CLK_AUTO;   /* behaviour before, until the settings load them */
 #if MV_UI_KIT
     u->theme = 0; u->colour = 0;                /* GLOBAL 2/2: AMBER, THEME until the settings load them */
 #endif
@@ -674,8 +707,9 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
 /* a part's MIDI channel out (0..15): its CH UP / CH LO, or out_ch (the global one) where that is GLOBAL (0) */
 static uint32_t part_out_ch(const mv_engine_t *e, uint32_t part, uint32_t out_ch)
 {
-    uint32_t c = e->perf[part == MV_PART_LO ? MV_PF_CHLO : MV_PF_CHUP];
-    return c ? c - 1u : out_ch;
+    uint32_t c = ui_self ? mv_ui_part_chan(ui_self, e->perf, part == MV_PART_LO)
+                         : e->perf[part == MV_PART_LO ? MV_PF_CHLO : MV_PF_CHUP];   /* (CH MODE: Kris 14 Dec) */
+    return c && c != MV_CH_OFF ? c - 1u : out_ch;   /* (OFF: the global one, as the keys) */
 }
 
 /* a column's value moved by step (detents, signed): clamp, store, send the CC (decision 5). Returns
@@ -722,6 +756,18 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         *b = (int8_t)mv_clamp((int32_t)*b + step, -5, 5);
         return *b != was ? MV_UI_SETTING : 0u;
     }
+    if (p == P_CHMODE || p == P_GCHLO || p == P_GCHUP || p == P_NOTEIN || p == P_CLKSRC) {   /* MIDI 1/2, 2/2
+                                                   (Kris 14 Dec): kept in flash */
+        uint8_t *b = p == P_CHMODE ? &u->chmode : p == P_GCHLO ? &u->chlo : p == P_GCHUP ? &u->chup
+                   : p == P_NOTEIN ? &u->notein : &u->clkin, was = *b;
+        const int32_t lo = p == P_GCHLO || p == P_GCHUP ? 1 : 0;
+        const int32_t hi = p == P_CHMODE ? MV_CHM_GLOBAL : p == P_NOTEIN ? (int32_t)MV_IN_N - 1
+                         : p == P_CLKSRC ? (int32_t)MV_CLK_N - 1 : (int32_t)MV_CH_OFF;   /* (1..16, then OFF) */
+        *b = (uint8_t)mv_clamp((int32_t)*b + step, lo, hi);
+        return *b != was ? MV_UI_SETTING : 0u;
+    }
+    if ((p == P_PF + MV_PF_CHLO || p == P_PF + MV_PF_CHUP) && u->chmode == MV_CHM_GLOBAL)
+        return 0;                               /* PERFORM's channels while CH MODE is GLOBAL: LOCKED, not edited */
     if (IS_MIDI(p)) {                           /* MIDI page: a turn right sets the value (ON, INT), left clears it;
                                                    kept in flash (LOCAL: until the power goes) */
         uint32_t m = midi_mask(p), was = u->midi, set = (step > 0) ^ midi_inv(p);
@@ -1445,6 +1491,10 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_VOICES) { lo = 1; hi = (int32_t)MV_NV; }
                 else if (p == P_TEMPO) { lo = TEMPO_MIN; hi = TEMPO_MAX; }
                 else if (IS_MIDI(p)) { lo = 0; hi = 1; }
+                else if (p == P_CHMODE) { lo = 0; hi = 1; }   /* MIDI 1/2, 2/2 (Kris 14 Dec) */
+                else if (p == P_GCHLO || p == P_GCHUP) { lo = 1; hi = (int32_t)MV_CH_OFF; }
+                else if (p == P_NOTEIN) { lo = 0; hi = (int32_t)MV_IN_N - 1; }
+                else if (p == P_CLKSRC) { lo = 0; hi = (int32_t)MV_CLK_N - 1; }
                 else if (p == P_TOUCH || p == P_PVELO) { lo = 0; hi = 1; }   /* KEYS */
                 else if (p == P_VCURVE || p == P_PSENS) { lo = -5; hi = 5; centre = 0; }
                 else if (p >= P_ARP && p < P_ARP + MV_ARP_N) { lo = MV_ARP_MIN[p - P_ARP]; hi = MV_ARP_MAX[p - P_ARP]; }

@@ -1,6 +1,7 @@
 # the DEBUG page (Kris 3 Nov): GLO x9 (PLAY MODE 1/3 2/3 3/3, PERFORM 1/2 2/2, GLOBAL 1/2 2/2, MIDI, DEBUG; MIDI added 7 Nov,
 # shot at 1290; GLOBAL 2/2, THEME and COLOUR, with the screen kit 15 Nov, shot at 1260); the footer gone from HOME and
 # the pages (the scope and the columns take the space). FM-1 ids: GLO 7, HOME 8, LFO 5, KNOB2 enc 3.
+# MIDI 2/2 (14 Dec): one more GLO at 1295, so the later shots show the pages they did.
 # tests/run_host.sh tests/scripts/debug.txt: the screens
 50 keys 0x91
 600 shot
@@ -17,6 +18,7 @@
 1260 shot
 1270 btn 7
 1290 shot
+1295 btn 7
 1300 btn 7
 1700 shot
 1800 keys 0
