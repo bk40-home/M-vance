@@ -147,6 +147,28 @@
   .pagesbox { padding:8px 0; }
   .pagesbar { display:flex; gap:12px; align-items:center; color:var(--dim); font-size:.85rem; }
   .pagesbar input { accent-color:var(--theme); vertical-align:middle; }
+  /* the Bank generator tab (gen-panel.js, Kris 14 Dec 2026) */
+  .gen .gbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .gen .gbar .spacer { flex:1; }
+  .gen .lbl { color:var(--dim); font-size:.85rem; }
+  .gen h4 { margin:12px 0 2px; font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; color:var(--theme); }
+  .gen .gslot { display:grid; grid-template-columns:2em 11em 10em minmax(0,1fr) auto; gap:8px; align-items:center;
+                padding:4px 0; border-top:1px solid var(--line); }
+  .gen .gno { color:var(--dim); font-size:.8rem; text-align:right; }
+  .gen .gname { font:600 .85rem ui-monospace,monospace; background:var(--bg); color:var(--text); border:1px solid var(--line);
+                border-radius:6px; padding:.25rem .4rem; width:100%; box-sizing:border-box; }
+  .gen .gslot.locked .gname { border-color:var(--theme); }
+  .gen select { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; font-size:.8rem; }
+  .gen .gcands { display:flex; flex-wrap:wrap; gap:5px; }
+  .gen .gc { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:14px;
+             padding:1px 8px 1px 1px; font-size:.8rem; cursor:pointer; background:var(--surf); }
+  .gen .gc:hover { border-color:var(--dim); }
+  .gen .gc.kept { border-color:var(--theme); background:var(--fill, var(--raised)); }
+  .gen .gc.orig::after { content:"original"; font-size:.65rem; color:var(--dim); margin-left:4px; }
+  .gen .gplay { padding:0 6px; font-size:.7rem; border-radius:10px; }
+  .gen .gact { display:flex; gap:4px; } .gen .gact button { padding:.15rem .45rem; font-size:.75rem; }
+  .gen .glock.on { background:var(--theme); color:var(--on-theme); border-color:var(--theme); }
+  .gen .gnew { color:var(--theme); } .gen .gorig { color:var(--warn); }
 </style>
 <header class="kit-top">
   <span class="badge">EDITOR</span>
@@ -193,12 +215,14 @@
   <button role="tab" data-tab="pages">All pages</button>
   <button role="tab" data-tab="seq">Sequences</button>
   <button role="tab" data-tab="wt">Wavetables</button>
+  <button role="tab" data-tab="gen">Bank generator</button>
 </nav>
 <div class="tabpane pagesbox" data-pane="pages" role="tabpanel">
   <div class="pagesbar"><label>size <input id="tileSize" type="range" min="168" max="480" step="24" value="240" title="240: the screen's own size (sharpest)"></label></div>
   <div id="pages"></div>
 </div>
 <section class="seqs tabpane" id="seq" data-pane="seq" role="tabpanel" hidden></section>
-<section class="seqs wt tabpane" id="wt" data-pane="wt" role="tabpanel" hidden></section>   <!-- the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2; its pictures 10 Dec) -->
+<section class="seqs wt tabpane" id="wt" data-pane="wt" role="tabpanel" hidden></section>
+<section class="seqs gen tabpane" id="gen" data-pane="gen" role="tabpanel" hidden></section>   <!-- the Bank generator (gen-panel.js, Kris 14 Dec 2026) -->   <!-- the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2; its pictures 10 Dec) -->
 <script src="mvance.js?v=__BUILD__"></script>   <!-- the simulator (built by sim/build.sh) -->
 <script type="module" src="editor.js?v=__BUILD__"></script>

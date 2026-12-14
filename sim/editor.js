@@ -17,6 +17,8 @@
 //               sound is on (the sim; linked, the FM-1), over the sequencer's SysEx area 04 (mv_seqx.h)
 //   wavetables  the Wavetables panel (wt-panel.js, Kris 7 Dec: wavetables A2): a folder of WAVs auditioned in the sim's
 //               engine (its audition bank: every WT oscillator plays it), frames picked, kept, exported as a bank list
+//   generator   the Bank generator tab (gen-panel.js, Kris 14 Dec 2026): a bank of new patches bred from the supplied
+//               set and the user's own banks; a candidate clicked there becomes the sound here
 //   mirror      linked, the sim also mirrors what the FM-1 plays (mirror.js, Kris 22 Nov): the tracks the panel reads
 //               from it, its clock and START / STOP (CLK OUT on), its keys' notes and the notes played here, so the
 //               muted sim's screen (scope, keys, SEQ pages) shows it
@@ -30,6 +32,7 @@ import { startEngine } from './engine.js?v=__BUILD__';
 import { mountSeq } from './seq-panel.js?v=__BUILD__';
 import { Mirror } from './mirror.js?v=__BUILD__';
 import { mountWt } from './wt-panel.js?v=__BUILD__';
+import { mountGen } from './gen-panel.js?v=__BUILD__';
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -40,6 +43,7 @@ const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt
 const status = (msg, bad) => { const s = $('status'); s.textContent = msg; s.className = bad === 'ok' ? 'help ok' : bad ? 'help bad' : 'help'; };
 
 let engine = null, link = null, seq = null, mirror = null, wtPanel = null;   // (wtPanel: mountWt's, for the tabs)
+let genPanel = null;                       // the Bank generator tab (gen-panel.js)
 let base = null;                           // the sound as opened (Revert, Compare, "modified")
 let comparing = null;                      // comparing: the edit, held while base plays
 let what = "the sim's program";            // what is being edited (the edit line)
@@ -301,6 +305,24 @@ async function start() {
       status('OSC1 WAVE is WT in the edit: turn OSC1 CTRL1 (SCAN) on the tiles to sweep the wavetable.', 'ok');
     },
     note: () => (link && link.fm1 ? '(Linked: you hear the FM-1, which has no audition bank yet: unlink to hear it here.)' : '') });
+  // the Bank generator (Kris 14 Dec 2026): its candidates play as this page's sound; its phrases go where the keys go
+  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=__BUILD__',
+    open: (sound, label) => {
+      if (!dropEdit()) return;
+      engine.startAudio().then(() => { $('audio').textContent = '▶ Audio on'; });   // (a click: audio may start)
+      open(sound, label);
+    },
+    notes: (st, d1, d2) => {
+      if (link && link.linked && fm1.out) { fm1.sendNow(new Uint8Array([st, d1, d2])); if (mirror) mirror.note(st, d1, d2); }
+      else engine.midi(st, d1, d2);
+    },
+    editSound: () => (link ? soundCopy(link.cur) : null),
+    canSend: () => !!fm1.out && !busy,
+    sendBank: async (pairs) => {
+      busy = true; if (link) link.hold = true; soundUi();
+      try { await fm1.sendSlots(pairs); } finally { if (link) link.hold = false; busy = false; soundUi(); }
+    },
+  });
   $('audio').addEventListener('click', () => engine.startAudio().then(() => { $('audio').textContent = '▶ Audio on'; }));
   if (chan) chan.postMessage({ type: 'hello' });   // (an Edit sent while this page was opening comes again)
   soundUi();
@@ -316,6 +338,7 @@ function showTab(t) {
   try { localStorage.setItem(TAB_KEY, t); } catch { /* (storage off) */ }
   dispatchEvent(new Event('resize'));      // (canvases sized while hidden: the rolls, the wavetable pictures)
   if (t === 'wt' && wtPanel) wtPanel.redraw();
+  if (t === 'gen' && genPanel) genPanel.redraw();
 }
 for (const b of document.querySelectorAll('.tabs [data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab));
 showTab((() => { try { return localStorage.getItem(TAB_KEY) || 'pages'; } catch { return 'pages'; } })());

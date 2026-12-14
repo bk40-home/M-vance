@@ -60,7 +60,7 @@ if command -v node >/dev/null 2>&1; then
     node third_party/fm1-kit/web/test/fm1ota_test.mjs .   # the firmware page's installer, and as tools/fm1_install.py
     python3 tools/gen_library_page.py --data "$OUT/library_data.json" >/dev/null
     node tests/library_test.js "$OUT/library_data.json"
-    node sim/bank/bank-test.mjs && node sim/bank/link-test.mjs   # (the SysEx and link code the editor and library use)
+    node sim/bank/bank-test.mjs && node sim/bank/link-test.mjs && node sim/bank/generate-test.mjs   # (the SysEx and link code the editor and library use; the bank generator)
     node sim/seq-model-test.mjs build/host/mvance-seqx   # the Sequences panel's SysEx, and against the host build (Kris 20 Nov)
     node sim/seq-midi-test.mjs                    # its MIDI import: the same loops and events as tools/mid2clip.py
     node sim/mirror-test.mjs build/host/mvance-seqx   # Link FM-1: what it plays, mirrored into the sim (Kris 22 Nov)

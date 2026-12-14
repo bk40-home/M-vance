@@ -245,28 +245,6 @@ always comes back different, so the Amount is what changes.
 Before sharing a variation of a commercial patch, rename it, and prefer the higher Amounts: a close version is
 arguably still the original designer's work.
 
-## Bank Builder (13 Dec)
-
-A 64-slot user bank made from your favourite banks, picked by ear. Open **Bank Builder** at the top of the
-Patch Lab page (or http://localhost:8766/bank), type a name and press **Make a bank**. Filling all 64 slots takes
-about a minute.
-
-- **Layout:** 1-16 leads, 17-28 pads and strings, 29-40 basses, 41-48 plucks and arps, 49-56 sync and sequence,
-  57-64 FX and other. Each slot's kind can be changed, which gives it a new source.
-- **Each slot** offers its favourite, marked *original*, plus three new patches bred from it. A breed takes one to
-  three whole sections (oscillators, filter, amp, LFOs, effects) from a similar favourite and the rest from the
-  slot's favourite, then nudges 2-4 settings. It must be at least 6 live settings from every library patch and from
-  both parents, and must sound. Each favourite family supplies at most one slot, so a reused patch cannot fill
-  two slots. Sources are taken from your favourite banks in turn.
-- **On each slot:** click a candidate to keep it (the pick is used until you do). **new** makes three more breeds,
-  **source** gives the slot a different favourite, **vary** adds two Variations of the kept one (needs the G3 model),
-  the arrow moves the slot up, and the lock keeps the slot out of refills. The name box is the exported name.
-- **Export** writes `bank-perf.syx` and `bank.mid` (64 performances: JP-8080, JT-8000 and M-vance read these as a
-  bank) and `bank-user.syx` (64 user patches). The page says which slots are originals: a bank with any is for your
-  own use only.
-
-Banks are kept in `.lab/banks/<name>/` (local, git-ignored). Breeding needs no PyTorch; vary does.
-
 ## In the browser
 
 Double-click `tools/lab/start-lab.bat` (Windows; it starts the server in WSL with the venv), or in WSL:
@@ -316,7 +294,6 @@ so a browser-only version later swaps that interface and keeps the page.
 | `controls.py`, `test_controls.py` | Category, slider and switch controls; their checks |
 | `vocab.py`, `feedback.py`, `test_feedback.py` | Words (built-in and yours), ratings, taste; their checks |
 | `preview.py` | The phrase each result plays on the page |
-| `bank.py`, `bank.html`, `test_bank.py` | The Bank Builder: breeding, slots and export; its page; its checks |
 | `favourites.py`, `test_favourites.py` | F1: favourite banks; checks for them, the favourites filter and the Variations sampler |
 | `serve.py`, `lab.html`, `start-lab.bat` | The Patch Lab page: a local server and the page it serves |
 | `test_tail.py` | The tail-address fix in the firmware, `make_bank.py` and the web library (needs `build/mid2bank`, Node) |

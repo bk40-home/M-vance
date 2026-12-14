@@ -18,15 +18,17 @@ mkdir -p "$OUT"
 cp sim/index.html sim/sim.js sim/pages.js sim/engine.js sim/audio-worklet.js "$OUT"/
 cp sim/mirror.js "$OUT"/                                  # Link FM-1: what it plays, mirrored into the sim (Kris 22 Nov)
 cp sim/editor.html sim/editor.js "$OUT"/                 # the sound editor (Kris 15 Nov; the banks: docs/library.html)
+cp sim/gen-panel.js "$OUT"/                              # its Bank generator tab (Kris 14 Dec 2026: bank/generate.js, bank/supplied.bin)
 cp sim/wt-panel.js sim/wt-view.js "$OUT"/               # its Wavetables panel: audition a folder of WAVs (Kris 7 Dec, wavetables A2); its pictures (10 Dec)
 python3 tools/gen_seq_ccs.py -o sim/seq-ccs.js >/dev/null   # the sound's CCs (automation), from mv_params.h
 cp sim/seq-model.js sim/seq-midi.js sim/seq-roll.js sim/seq-auto.js sim/seq-ccs.js sim/seq-panel.js sim/seq-picker.js "$OUT"/   # its Sequences panel (Kris 20 Nov: mv_seqx.h; the Factory clips dialog, 21 Nov)
 cp third_party/fm1-kit/web/theme.css third_party/fm1-kit/web/theme.js third_party/fm1-kit/web/count.js third_party/fm1-kit/web/sim.css "$OUT"/   # the look and the page counter (fm1-kit)
 BUILD=$(date +%Y%m%d%H%M%S)                            # the build stamp: index.html and sim.js ask for
-sed -i "s/__BUILD__/$BUILD/g" "$OUT/index.html" "$OUT/sim.js" "$OUT/editor.html" "$OUT/editor.js" "$OUT/seq-midi.js" "$OUT/seq-roll.js" "$OUT/seq-auto.js" "$OUT/seq-panel.js" "$OUT/seq-picker.js" "$OUT/mirror.js" "$OUT/wt-panel.js"   # ?v=<stamp>, so no stale cached script survives
+sed -i "s/__BUILD__/$BUILD/g" "$OUT/index.html" "$OUT/sim.js" "$OUT/editor.html" "$OUT/editor.js" "$OUT/seq-midi.js" "$OUT/seq-roll.js" "$OUT/seq-auto.js" "$OUT/seq-panel.js" "$OUT/seq-picker.js" "$OUT/mirror.js" "$OUT/wt-panel.js" "$OUT/gen-panel.js"   # ?v=<stamp>, so no stale cached script survives
 mkdir -p "$OUT/bank"                                   # the SysEx code the editor imports; the old bank editor (no
                                                        # longer linked: retire it once the library and editor pass)
 cp sim/bank/bank-model.js sim/bank/fm1-midi.js sim/bank/link.js sim/bank/editor.js sim/bank/editor.html "$OUT/bank/"
+cp sim/bank/generate.js sim/bank/supplied.bin "$OUT/bank/"   # the bank generator and its supplied set (tools/lab/supplied.py)
 sed -i "s/__BUILD__/$BUILD/g" "$OUT/bank/editor.html" "$OUT/bank/editor.js"   # (the editor too: Part B)
 emcc -O2 -DDINGHY_WEBSIM -DAPP_VER='"sim"' \
     -DMV_NV=12u -DMV_HOST_CORE1=1 \
