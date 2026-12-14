@@ -1,5 +1,5 @@
 # GLO > KEYS (Kris 22 Nov: fm1-kit fk_touch, the JP's VELOCITY and CONTROL). The kit's screens (MV_UI_KIT 1, the
-# default): GLO eight times (PLAY MODE 1/2 2/2, PERFORM 1/2 2/2, GLOBAL 1/2 2/2, MIDI, KEYS). FM-1 ids: KNOB1..4 enc
+# default): GLO nine times (PLAY MODE 1/3 2/3 3/3, PERFORM 1/2 2/2, GLOBAL 1/2 2/2, MIDI, KEYS). FM-1 ids: KNOB1..4 enc
 # 2..5 (TOUCH, CURVE, SENS, VELO SW); GLO 7. Program 1 (Pluck 01): VELO SW on, VELOCITY CUTOFF +22; CONTROL moves
 # AMP LFO1 / LFO2 / AMP ENV A / BASS / TREBLE. tests/run_host.sh tests/scripts/touch.txt, then check the WAV by part:
 #   1.0-2.0 s  VELO SW OFF: a note at 20 and at 127 sound the same (as before: velocity ignored)
@@ -9,6 +9,7 @@
 #              key 9 leant on 60 % sends channel pressure (D0) up to ~76 and the sound morphs; back to 0 at release
 100 btn 7
 200 btn 7
+250 btn 7
 300 btn 7
 400 btn 7
 500 btn 7

@@ -1,0 +1,65 @@
+# GLIDE MODE CHORD (Kris 14 Dec 2026: claude/jt80x0-poly-glide-seq-edit-proposal-2026-12-14.md, 3a). Program 1 made to
+# hold (FILTER ENV and AMP ENV SUSTAIN up), PORTA on, TIME ~60 (a pass of 15 detents steps x4), then PLAY MODE 3/3 GLIDE = CHORD. FM-1 ids: ENV 4,
+# GLO 7; KNOB1..4 = enc 2..5. Chords, each 1 s:
+#   1.0  C E G      (the first: nothing to slide from)
+#   2.0  D F A      overlapped 60 ms: each voice slides up from its own note, no new attack
+#   3.0  C E G      overlapped: back down
+#   4.0  A C E      gapped 150 ms: a new attack, each note sliding from the nearest of the chord before
+#   5.0  B D G      overlapped
+#   6.0  C E G C    overlapped, 3 > 4: the top C strikes from G
+# tests/run_host.sh tests/scripts/polyglide.txt; listen to build/host/mvance.wav; the shots: the PLAY MODE pages
+100 btn 4
+150 btn 4
+200 enc 4 127
+250 btn 4
+300 enc 4 127
+350 enc 5 -127
+360 enc 5 40
+400 btn 7
+450 enc 4 1
+460 enc 5 -127
+480 enc 5 15
+500 shot
+550 btn 7
+600 btn 7
+650 enc 2 1
+700 shot
+1000 midi 0x90 60 100
+1000 midi 0x90 64 100
+1000 midi 0x90 67 100
+2000 midi 0x90 62 100
+2000 midi 0x90 65 100
+2000 midi 0x90 69 100
+2060 midi 0x80 60 0
+2060 midi 0x80 64 0
+2060 midi 0x80 67 0
+3000 midi 0x90 60 100
+3000 midi 0x90 64 100
+3000 midi 0x90 67 100
+3060 midi 0x80 62 0
+3060 midi 0x80 65 0
+3060 midi 0x80 69 0
+3850 midi 0x80 60 0
+3850 midi 0x80 64 0
+3850 midi 0x80 67 0
+4000 midi 0x90 57 100
+4000 midi 0x90 60 100
+4000 midi 0x90 64 100
+5000 midi 0x90 59 100
+5000 midi 0x90 62 100
+5000 midi 0x90 67 100
+5060 midi 0x80 57 0
+5060 midi 0x80 60 0
+5060 midi 0x80 64 0
+6000 midi 0x90 60 100
+6000 midi 0x90 64 100
+6000 midi 0x90 67 100
+6000 midi 0x90 72 100
+6060 midi 0x80 59 0
+6060 midi 0x80 62 0
+6060 midi 0x80 67 0
+7500 midi 0x80 60 0
+7500 midi 0x80 64 0
+7500 midi 0x80 67 0
+7500 midi 0x80 72 0
+9000 end

@@ -129,6 +129,9 @@ typedef struct {
     uint8_t note, gate, sync_live, flt_key[3];             /* flt_key: the mode / reso / cutoff bytes mv_flt_set last saw */
     uint8_t part;                               /* the part it belongs to (MV_PART_UP / MV_PART_LO): its slice */
     uint8_t vel;                                /* the velocity it was struck at, 1..127 (JP VELOCITY: mv_engine_t.pvelo) */
+    uint8_t eat_off;                            /* GLIDE CHORD: it slid onto the note it was already on, so the old
+                                                   key's note-off (still to come) must not end it */
+    uint16_t chord;                             /* GLIDE CHORD: the part's chord (mv_part_t.ch_id) it last joined */
 } mv_voice_t;
 
 /* a part's own state (the ISR's): what was per engine before the performance */
@@ -151,6 +154,13 @@ typedef struct {
                                                    block at a time (MV_GATE_SHIFT), ramped across each block */
     uint8_t vel_last;                           /* the velocity of its last note-on: JP VELOCITY on what the part
                                                    reads once for all its voices (LFO rates, FX: Kris 22 Nov, 6b) */
+    /* GLIDE MODE CHORD (Kris 14 Dec 2026, 3a): note-ons within MV_CHORD_MS of a chord's first are one chord; each
+     * takes the nearest not yet taken note of the chord before and glides from it (overlapped: that voice moves) */
+    uint8_t pc[MV_NV], cc[MV_NV], pc_n, cc_n;   /* the previous chord's notes, this chord's (in the order played) */
+    uint32_t pc_used;                           /* the previous chord's notes taken (bits) */
+    uint16_t ch_id;                             /* this chord's number */
+    uint32_t ch_t;                              /* mv_engine_t.smp at its first note */
+    uint32_t g_from;                            /* strike's glide start for the next voice (0: glide_to's own) */
 } mv_part_t;
 
 typedef struct {
@@ -176,6 +186,7 @@ typedef struct {
                                                    velocity (direct: to as given, not routed by the mode / split) */
     volatile uint32_t ev_w, ev_r;
     uint32_t ages;
+    uint32_t smp;                               /* samples rendered (wraps): GLIDE CHORD's time */
     volatile uint32_t nv;                       /* voices that take new notes, 1..MV_NV (set by the main loop: a
                                                    voice above it finishes its note and then rests) */
     int32_t tone_b, tone_t;                     /* tone one-pole states (bass LP, treble LP), Q24 */

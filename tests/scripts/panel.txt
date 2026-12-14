@@ -36,6 +36,7 @@
 3600 enc 2 1
 3700 shot
 3800 btn 7
+3850 btn 7
 3900 btn 7
 4000 enc 2 3
 4100 shot

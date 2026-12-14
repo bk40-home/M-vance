@@ -21,7 +21,9 @@ stays, and only its `api` object changes.
 
     POST /api/parse        {"text": "..."} -> controls (controls.Controls: category, sliders, switches, read_as)
     GET  /api/health       -> {"state": loading|ready|error, "log": [...], "error", "modes": {mode: [n choices]}}
-    POST /api/run          {"mode": "search" | "generate" | "create", "text": "...", "n": 8, "controls": {...}}
+    POST /api/run          {"mode": "search" | "generate" | "create" | "similar" | "vary", "text": "...", "n": 8,
+                            "controls": {...}, "ref": {"run", "index"} (similar, vary: the result to start from)
+                            or {"fav": sha} (vary: a favourite), "amount": 0.15 | 0.25 | 0.4 | 0.6 (vary)}
                            -> {"id": run id}  (controls: as /api/parse returns, edited; missing: read from the text;
                            search and create use them, generate (G2) reads the text)
                            (search: n results; generate: n starts; create: n new patches - only when the G3
@@ -37,6 +39,22 @@ stays, and only its `api` object changes.
     GET  /api/words        {"mine": Kris's own words (V2, .lab/words.json), "built_in": how many}
     POST /api/words        {"word", "controls"}: save the controls as a word;  POST /api/words/delete {"word"}
     GET  /api/runs         -> [{"id", "mode", "text", "state", "count"}], newest first
+    GET  /bank             the Bank Builder page (bank.html): a 64-slot user bank from the favourites (bank.py)
+    GET  /api/banks        [{"id", "name", "created", "empty", "all_new"}]
+    GET  /api/bank/<id>    the bank (bank.summary: slots, candidates without bytes) + its unfinished jobs
+    POST /api/bank/new     {"name"} -> {"id", "job"}: a new bank, then a fill of every slot
+    POST /api/bank/<id>/edit   {"slot", "keep": i | null, "lock", "name", "group"} (a new group re-sources the slot)
+    POST /api/bank/<id>/redo | source | vary  {"slot" (, "amount")} -> {"job"}: new breeds | a new favourite | two
+                                Variations of the slot's chosen candidate
+    POST /api/bank/<id>/fill   {"all": false} -> {"job"}: empty unlocked slots (all: every unlocked slot)
+    POST /api/bank/<id>/swap   {"a", "b"};  POST /api/bank/<id>/export -> {"urls", "all_new", "picks"}
+    GET  /banks/<id>/audio/<f>.mp3 | /banks/<id>/export/<f>.syx|mid
+    GET  /api/favourites   {"banks": [{"name", "file", "added", "sounds": [{"sha", "name"}]}]} (F1, favourites.py)
+    POST /api/favourites/add     {"name", "filename", "data": base64 of the .syx / .mid}: add (or replace) a bank
+    POST /api/favourites/delete  {"name"}
+    (controls.favourites = true: Search and Similar take only the favourite sounds. Variations (F2, mode "vary",
+    once the G3 model loads): new patches from one patch, about `amount` of its settings rewritten by the model,
+    structure kept, never a copy (g3gen.Creator.vary))
     GET  /files/<id>/<results.syx | audio/<name>.mp3|wav>
     GET  /sim/<path>       the built web pages (docs/sim/): theme.css / theme.js for this page, and the bank editor
                            (sim/bank/editor.html?load=...) with its simulator, so a result bank can be played in the
@@ -72,14 +90,17 @@ import generate as G  # noqa: E402
 import g3gen  # noqa: E402
 import controls as C  # noqa: E402
 import feedback as F  # noqa: E402
+import favourites as FV  # noqa: E402
+import base64  # noqa: E402
 import vocab as V  # noqa: E402  (torch is imported only when a G3 model is there to load)
+import bank as B  # noqa: E402  (the Bank Builder, 13 Dec)
 
 LAB = ROOT / ".lab"
 RUNS = LAB / "runs"                                     # one folder per run (git-ignored with the rest of .lab)
-MODES = {"search": (4, 8, 16), "generate": (2, 4, 8)}   # mode -> the n it takes (results / starts / new patches)
+MODES = {"search": (4, 8, 16), "generate": (2, 4, 8), "similar": (4, 8, 16)}   # mode -> the n it takes (results / starts / new patches)
 CREATE_N = (4, 8, 16)                                   # "create" (G3) joins MODES once its model loads
 MAX_TEXT = 300                                          # characters: the longest description taken
-CTYPES = {".json": "application/json", ".syx": "application/octet-stream", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+CTYPES = {".mid": "audio/midi", ".json": "application/json", ".syx": "application/octet-stream", ".mp3": "audio/mpeg", ".wav": "audio/wav",
           ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
           ".css": "text/css; charset=utf-8", ".wasm": "application/wasm"}
 SIM = ROOT / "docs/sim"                                 # the built pages (theme, bank editor, simulator)
@@ -88,10 +109,16 @@ JOBS: dict = {}                                         # run id -> job dict (th
 HEALTH = {"state": "loading", "log": [], "error": None}  # the start-up load, for the page
 FEEDBACK = LAB / "feedback.db"                          # step 2: Kris's ratings (local)
 WORDS = LAB / "words.json"                              # V2: Kris's own words (local)
+FAVS = LAB / "favourites.json"                          # F1: Kris's favourite banks (local: not ours to publish)
+FAV_LOCK = threading.Lock()                             # (adds / deletes from the HTTP threads)
 PREF = F.Preference()                                   # what the ratings have taught (refitted on each rating)
 CLAP_OF: dict = {}                                      # sha -> the library sound's CLAP embedding (warm_up)
 PREF_LOCK = threading.Lock()                            # (the HTTP threads refit, the job thread ranks)
 WORK: "queue.Queue[str]" = queue.Queue()
+BANKS = LAB / "banks"                                   # Bank Builder: one folder per bank (bank.json, audio/, export/)
+BANK_MEM: dict = {}                                     # bank id -> the bank (the page's edits and the job share it)
+BANK_LOCK = threading.Lock()                            # (edits come from the HTTP threads, fills from the job thread)
+BUILDER: dict = {}                                      # the job thread's Builder, rebuilt when favourites change
 LOCK = threading.Lock()
 
 
@@ -135,6 +162,7 @@ def warm_up(backend: str):
                                     LAB / "models/probe.npz")
             creator.pref = PREF
             MODES["create"] = CREATE_N
+            MODES["vary"] = CREATE_N                    # F2 Variations uses the same model
             log(f"G3 model loaded (epoch {creator.epoch})")
         elif importlib.util.find_spec("torch") is None:
             log("Create (G3) is off: this Python has no PyTorch (start it with the venv's python)")
@@ -160,17 +188,43 @@ def worker(backend: str) -> None:
             if loaded is None:
                 raise RuntimeError(f"the server could not load: {HEALTH['error']}")
             searcher, engine, gen, creator, attrs = loaded
+            if j["mode"] == "bank":                     # Bank Builder jobs: no run folder, the bank is the record
+                j["state"] = "running"
+                bank_job(j, searcher, engine, creator)
+                j["state"], j["progress"] = "done", 1.0
+                continue
             ctl = C.Controls.from_json(j["controls"]) if j.get("controls") else \
                 C.from_text(j["text"], V.load_user(WORDS))
             ctl.text = j["text"]
             j["state"] = "running"
-            if j["mode"] == "search":
+            if j["mode"] == "similar":                  # library sounds built and sounding like a result (13 Dec)
+                ref = run_result(j["ref"]["run"]).get("results", [])[j["ref"]["index"]]
+                clap = np.array(ref["clap"], dtype=np.float32) if ref.get("clap") else CLAP_OF.get(ref.get("sha", ""))
+                level, res = C.similar_library(searcher, attrs, bytes.fromhex(ref["patch"]), clap, ref.get("attributes"),
+                                               j["n"], exclude=[ref.get("sha", "")], clap_of=CLAP_OF.get,
+                                               only=fav_only(ctl))
+                j["log"].append(f"like {ref.get('name')}: same {level}; {len(res)} results; rendering ...")
+                q = ctl.query()
+                j["result"] = S.write_results(q, res, searcher.sounds, RUNS / rid, True, engine)
+                j["result"]["controls"] = ctl.to_json()
+                j["result"]["similar_to"] = {"name": ref.get("name"), "level": level}
+            elif j["mode"] == "search":
                 with PREF_LOCK:
-                    q, res = C.search_library(searcher, attrs, ctl, j["n"], PREF, CLAP_OF.get)
+                    q, res = C.search_library(searcher, attrs, ctl, j["n"], PREF, CLAP_OF.get, only=fav_only(ctl))
                 j["log"].append(f"read as: {', '.join(ctl.read_as) or '(no tag words)'}; "
                                 f"{len(res)} results; rendering ...")
                 j["result"] = S.write_results(q, res, searcher.sounds, RUNS / rid, True, engine)
                 j["result"]["controls"] = ctl.to_json()
+            elif j["mode"] == "vary":                   # F2: new patches made from one patch
+                src, name, sha = vary_source(j["ref"])
+                x = searcher.sounds.get(sha or "")
+                cat = ctl.category or (x and (x.name_cat or (x.probe_cats[0] if x.probe_cats else None)))
+                q, res, source = creator.vary(src, name, ctl, j["n"], j["amount"], log=j["log"].append,
+                                              progress=lambda f, j=j: j.__setitem__("progress", round(min(f, 0.99), 3)))
+                j["log"].append("rendering the results and the source ...")
+                j["result"] = g3gen.write_created(q, res, RUNS / rid, engine, True, creator.epoch, ctl,
+                                                  creator.last_seed, "vary", source, j["amount"], cat)
+                j["result"]["ref"] = j["ref"]               # (the page's More: the same source again)
             elif j["mode"] == "create":
                 q, res = creator.run(ctl, j["n"], log=j["log"].append,
                                      progress=lambda f, j=j: j.__setitem__("progress", round(min(f, 0.99), 3)))
@@ -203,8 +257,188 @@ def past_runs() -> list:
     seen.update({rid: j for rid, j in JOBS.items()})
     out = [{"id": d["id"], "mode": d.get("mode"), "text": d.get("text"), "state": d.get("state"),
             "count": len((d.get("result") or {}).get("results") or (d.get("result") or {}).get("pairs") or [])}
-           for d in seen.values()]
+           for d in seen.values() if d.get("mode") != "bank"]
     return sorted(out, key=lambda d: d["id"], reverse=True)
+
+
+# ------------------------------------------------------------------------------------------------- Bank Builder
+def get_bank(bid: str):
+    """The bank (cached; call with BANK_LOCK held), or None."""
+    if bid not in BANK_MEM:
+        f = BANKS / bid / "bank.json"
+        if not f.exists():
+            return None
+        BANK_MEM[bid] = B.load(BANKS / bid)
+    return BANK_MEM[bid]
+
+
+def bank_builder(searcher, engine) -> "B.Builder":
+    """The job thread's Builder: favourites with their groups and families, the library's tokens (the "new"
+    rule). Rebuilt when favourites.json changes."""
+    stamp = FAVS.stat().st_mtime if FAVS.exists() else None
+    if BUILDER.get("stamp") == stamp and BUILDER.get("b"):
+        return BUILDER["b"]
+    favs = FV.sounds(FV.load(FAVS))
+    if not favs:
+        raise ValueError("add your favourite banks first (Patch Lab page, Favourite banks): a bank is made from them")
+    if "corpus" not in BUILDER:
+        z = np.load(LAB / "g3/dataset.npz", allow_pickle=True)
+        BUILDER["corpus"] = (z["tok"].astype(np.int64), json.loads(str(z["params"])))
+    import sqlite3
+    con = sqlite3.connect(f"file:{LAB / 'lab.db'}?mode=ro", uri=True)
+    try:
+        fam = dict(con.execute("SELECT sha_sound, family FROM family"))
+        files = dict(con.execute("SELECT sha_sound, files FROM sound"))
+    finally:
+        con.close()
+
+    def cat(sha):
+        x = searcher.sounds.get(sha)
+        return x and (x.name_cat or (x.probe_cats[0] if x.probe_cats else None))
+    from engine_mvance import load_init_patch
+    tok, params = BUILDER["corpus"]
+    BUILDER["b"] = B.Builder(engine, tok, params, B.prepare_favourites(favs, cat, fam, files),
+                             bytes(load_init_patch()), CLAP_OF.get)
+    BUILDER["stamp"] = stamp
+    return BUILDER["b"]
+
+
+def bank_job(j: dict, searcher, engine, creator) -> None:
+    """fill (every unlocked slot with no candidates, or every unlocked slot: all), redo (new breeds), source (a new
+    favourite for the slot), vary (two Variations of the slot's chosen candidate: needs the G3 model)."""
+    bd = bank_builder(searcher, engine)
+    bid, op, folder = j["bank"], j["op"], BANKS / j["bank"]
+    with BANK_LOCK:
+        bank = get_bank(bid)
+    if op == "fill":
+        todo = [k for k, s in enumerate(bank["slots"]) if not s["lock"] and (j.get("all") or not s["cands"])]
+        for i, k in enumerate(todo):
+            with BANK_LOCK:
+                bd.fill_slot(bank, k, folder, log=j["log"].append)
+                B.save(folder, bank)
+            j["progress"] = round((i + 1) / len(todo), 3)
+    elif op in ("redo", "source"):
+        with BANK_LOCK:
+            bd.fill_slot(bank, j["slot"], folder, new_source=op == "source", log=j["log"].append)
+            B.save(folder, bank)
+    elif op == "vary":
+        if creator is None:
+            raise ValueError("vary needs the G3 model (start the page with the WSL venv's python)")
+        with BANK_LOCK:
+            s = bank["slots"][j["slot"]]
+            c = B.chosen(s)
+        if c is None:
+            raise ValueError("the slot is empty: fill it first")
+        _, res, _ = creator.vary(bytes.fromhex(c["patch"]), c["name"], C.Controls(), 2, j["amount"],
+                                 log=j["log"].append)
+        with BANK_LOCK:
+            for r in res:
+                cid, tag = bd.new_id(s)
+                nm = f"{B.PREFIX[s['group']]} VAR {j['slot'] + 1:02d}{tag}"[:16]
+                p = B.with_name(r["patch"], nm)
+                au = B.audio_name()
+                if bd.audition(p, s["group"], folder / au):
+                    s["cands"].append({"id": cid, "kind": "vary", "name": nm, "patch": p.hex(), "new": True,
+                                       "from": [c["name"]], "changed": r["source_differ"],
+                                       "nearest": r["nearest"]["differ"], "audio": au})
+            B.save(folder, bank)
+
+
+def queue_bank(bid: str, op: str, **kw) -> str:
+    rid = f"bank-{bid}-{time.strftime('%H%M%S')}-{op}-{len(JOBS)}"
+    with LOCK:
+        JOBS[rid] = {"id": rid, "mode": "bank", "text": f"{op} {bid}", "n": 0, "state": "queued", "progress": 0.0,
+                     "log": [], "result": None, "bank": bid, "op": op} | kw
+        WORK.put(rid)
+    return rid
+
+
+def bank_jobs(bid: str) -> list:
+    """This bank's unfinished jobs, oldest first (the page shows them and polls)."""
+    return [view(j) | {"op": j["op"], "slot": j.get("slot")} for j in JOBS.values()
+            if j.get("mode") == "bank" and j.get("bank") == bid and j["state"] in ("queued", "running")]
+
+
+def _bank_post(self, bid: str, op: str, body: dict) -> None:
+    """POST /api/bank/new and /api/bank/<id>/<op>."""
+    if op == "new":
+        name = re.sub(r"[^\x20-\x7e]", "", str(body.get("name", "")))[:60].strip() or time.strftime("Bank %d %b")
+        with BANK_LOCK:
+            bid = B.bank_id(name)
+            k = 2
+            while (BANKS / bid).exists():
+                bid, k = f"{B.bank_id(name)}-{k}", k + 1
+            bank = B.new_bank(name)
+            bank["id"] = bid
+            B.save(BANKS / bid, bank)
+            BANK_MEM[bid] = bank
+        return self.send(200, {"id": bid, "job": queue_bank(bid, "fill")})
+    with BANK_LOCK:
+        bank = get_bank(bid)
+        if bank is None:
+            return self.send(404, {"error": "no such bank"})
+        slot = body.get("slot")
+        if op in ("edit", "redo", "source", "vary") and not (isinstance(slot, int) and 0 <= slot < B.SLOTS):
+            return self.send(400, {"error": "slot must be 0..63"})
+        if op == "edit":                                 # keep / lock / name / group of one slot
+            s = bank["slots"][slot]
+            if "keep" in body:
+                k = body["keep"]
+                if k is not None and not (isinstance(k, int) and 0 <= k < len(s["cands"])):
+                    return self.send(400, {"error": "keep: a candidate index or null"})
+                s["keep"] = k
+            if "lock" in body:
+                s["lock"] = bool(body["lock"])
+            if "name" in body:
+                s["name"] = re.sub(r"[^\x20-\x7e]", "", str(body["name"]))[:16].rstrip()
+            if "group" in body:
+                if body["group"] not in B.GROUPS:
+                    return self.send(400, {"error": f"group must be one of {', '.join(B.GROUPS)}"})
+                if body["group"] != s["group"]:          # a new kind: the old candidates go, a new source comes
+                    s.update(group=body["group"], source=None, family=None, cands=[], keep=None)
+                    B.save(BANKS / bid, bank)
+                    return self.send(200, {"job": queue_bank(bid, "source", slot=slot)})
+            B.save(BANKS / bid, bank)
+            return self.send(200, {"ok": True})
+        if op == "swap":                                 # move a slot: swap two
+            a, b = body.get("a"), body.get("b")
+            if not all(isinstance(x, int) and 0 <= x < B.SLOTS for x in (a, b)):
+                return self.send(400, {"error": "a and b must be slots 0..63"})
+            sl = bank["slots"]
+            sl[a], sl[b] = sl[b], sl[a]                  # (audio files have their own names: nothing to rename)
+            B.save(BANKS / bid, bank)
+            return self.send(200, {"ok": True})
+        if op == "export":
+            r = B.export(bank, BANKS / bid)
+            return self.send(200, r | {"urls": [f"/banks/{bid}/{f}" for f in r["files"]]})
+        if op in ("redo", "source"):
+            if bank["slots"][slot]["lock"]:
+                return self.send(400, {"error": "the slot is locked"})
+            return self.send(200, {"job": queue_bank(bid, op, slot=slot)})
+        if op == "vary":
+            amount = next((a for a in g3gen.VARY_AMOUNTS if abs(a - float(body.get("amount", 0.25))) < 1e-6), None)
+            if amount is None:
+                return self.send(400, {"error": f"amount must be one of {g3gen.VARY_AMOUNTS}"})
+            if "vary" not in MODES:
+                return self.send(400, {"error": "vary needs the G3 model (not loaded)"})
+            return self.send(200, {"job": queue_bank(bid, "vary", slot=slot, amount=amount)})
+        if op == "fill":
+            return self.send(200, {"job": queue_bank(bid, "fill", all=bool(body.get("all")))})
+    return self.send(404, {"error": "no such bank action"})
+
+
+def bank_list() -> list:
+    out = []
+    for f in sorted(BANKS.glob("*/bank.json")):
+        try:
+            with BANK_LOCK:
+                b = get_bank(f.parent.name)
+            sm = B.summary(b)
+            out.append({"id": b["id"], "name": b["name"], "created": b.get("created"), "empty": sm["empty"],
+                        "all_new": sm["all_new"]})
+        except (OSError, ValueError, KeyError):
+            continue
+    return sorted(out, key=lambda d: d.get("created") or "", reverse=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -228,6 +462,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (HERE / "lab.html").read_bytes(), "text/html; charset=utf-8")
         if path == "/api/runs":
             return self.send(200, past_runs())
+        if path in ("/bank", "/bank.html"):
+            return self.send(200, (HERE / "bank.html").read_bytes(), "text/html; charset=utf-8")
+        if path == "/api/banks":
+            return self.send(200, bank_list())
+        m = re.fullmatch(r"/api/bank/([\w-]+)", path)
+        if m:
+            with BANK_LOCK:
+                b = get_bank(m.group(1))
+                sm = B.summary(b) if b else None
+            return self.send(200, sm | {"jobs": bank_jobs(m.group(1)), "vary": "vary" in MODES}) if sm else \
+                self.send(404, {"error": "no such bank"})
+        m = re.fullmatch(r"/banks/([\w-]+)/((?:audio|export)/[\w-]+\.(?:mp3|syx|mid))", path)    # (no "..")
+        if m and (BANKS / m.group(1) / m.group(2)).is_file():
+            f = BANKS / m.group(1) / m.group(2)
+            extra = {} if f.suffix == ".mp3" else \
+                {"Content-Disposition": f'attachment; filename="{m.group(1)}-{f.name}"'}
+            return self.send(200, f.read_bytes(), CTYPES[f.suffix], extra)
+        if path == "/api/favourites":
+            return self.send(200, {"banks": FV.summary(FV.load(FAVS))})
         if path == "/api/taste":
             return self.send(200, PREF.status())
         if path == "/api/words":
@@ -261,16 +514,25 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlparse(self.path).path
-        if path not in ("/api/run", "/api/parse", "/api/rate", "/api/words", "/api/words/delete"):
+        mb = re.fullmatch(r"/api/bank/(?:(new)|([\w-]+)/(edit|redo|source|vary|fill|swap|export))", path)
+        if path not in ("/api/run", "/api/parse", "/api/rate", "/api/words", "/api/words/delete",
+                        "/api/favourites/add", "/api/favourites/delete") and not mb:
             return self.send(404, {"error": "not found"})
+        limit = 3_000_000 if path == "/api/favourites/add" else 16384      # (a bank file, base64)
         try:
-            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 16384)) or b"{}")
+            body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), limit)) or b"{}")
         except ValueError:
             return self.send(400, {"error": "send JSON"})
         if path == "/api/parse":                         # the words read into controls (no database needed)
             return self.send(200, C.from_text(str(body.get("text", ""))[:MAX_TEXT], V.load_user(WORDS)).to_json())
+        if mb:
+            if HEALTH["state"] == "error":
+                return self.send(503, {"error": f"the server could not load: {HEALTH['error']}"})
+            return _bank_post(self, mb.group(2), mb.group(1) or mb.group(3), body)
         if path == "/api/rate":
             return _rate(self, body)
+        if path.startswith("/api/favourites/"):
+            return _favourites(self, path, body)
         if path == "/api/words":                         # V2: save the controls as one of Kris's words
             word = " ".join(V._TOKEN.findall(str(body.get("word", "")).lower()))[:40]
             if not word:
@@ -294,17 +556,41 @@ class Handler(BaseHTTPRequestHandler):
         n = body.get("n", S.N_DEFAULT)
         if mode not in MODES:
             return self.send(400, {"error": f"mode must be one of {', '.join(MODES)}"})
+        ref, amount = body.get("ref"), None
+        if mode == "vary":                               # F2: a favourite, or a result, to vary
+            try:
+                amount = next(a for a in g3gen.VARY_AMOUNTS if abs(a - float(body.get("amount", 0.25))) < 1e-6)
+                if isinstance(ref, dict) and "fav" in ref:
+                    x = FV.find(FV.load(FAVS), str(ref["fav"]))
+                    name = x["name"] if x else None
+                else:
+                    ok = isinstance(ref, dict) and re.fullmatch(r"[\w-]+", str(ref.get("run", ""))) \
+                        and isinstance(ref.get("index"), int)
+                    rows = (run_result(str(ref["run"])).get("results") or []) if ok else []
+                    name = rows[ref["index"]].get("name") if ok and 0 <= ref["index"] < len(rows) \
+                        and rows[ref["index"]].get("patch") else None
+            except (StopIteration, ValueError, TypeError):
+                return self.send(400, {"error": f"amount must be one of {g3gen.VARY_AMOUNTS}"})
+            if not name:
+                return self.send(400, {"error": "Variations needs a favourite, or a result, to start from"})
+            text = text or f"variations of {name}"
         if not text or len(text) > MAX_TEXT:
             return self.send(400, {"error": f"type a description (up to {MAX_TEXT} characters)"})
         if n not in MODES[mode]:
             return self.send(400, {"error": f"n must be one of {MODES[mode]} for {mode}"})
+        if mode == "similar":
+            ok = isinstance(ref, dict) and re.fullmatch(r"[\w-]+", str(ref.get("run", ""))) \
+                and isinstance(ref.get("index"), int)
+            rows = run_result(str(ref.get("run"))).get("results") or [] if ok else []
+            if not ok or not 0 <= ref["index"] < len(rows) or not rows[ref["index"]].get("patch"):
+                return self.send(400, {"error": "similar needs a Search or Create result to start from"})
         if HEALTH["state"] == "error":
             return self.send(503, {"error": f"the server could not load: {HEALTH['error']}"})
         rid = run_id(text)
         with LOCK:
             JOBS[rid] = {"id": rid, "mode": mode, "text": text, "n": n, "state": "queued", "progress": 0.0, "log": [],
                          "result": None, "controls": body.get("controls") if isinstance(body.get("controls"), dict)
-                         else None}
+                         else None, "ref": ref if mode in ("similar", "vary") else None, "amount": amount}
             WORK.put(rid)
         self.send(200, {"id": rid})
 
@@ -318,6 +604,49 @@ def run_result(run: str) -> dict:
     if f.exists():
         return json.loads(f.read_text(encoding="utf-8")).get("result") or {}
     return {}
+
+
+def fav_only(ctl: "C.Controls"):
+    """F1: the favourite sounds when the controls ask for them (None: the whole library)."""
+    if not ctl.favourites:
+        return None
+    only = FV.shas(FV.load(FAVS))
+    if not only:
+        raise ValueError("favourites only is ticked, but no favourite banks are added yet")
+    return only
+
+
+def vary_source(ref: dict):
+    """F2: the patch to vary -> (248 playable bytes, name, library sha or None). ref: {"fav": sha} (a favourite) or
+    {"run", "index"} (a result: its patch is already playable)."""
+    import jp_corpus as J
+    from engine_mvance import load_init_patch
+    if "fav" in ref:
+        x = FV.find(FV.load(FAVS), str(ref["fav"]))
+        if x is None:
+            raise ValueError("that favourite is no longer in the favourites")
+        return J.playable(bytes.fromhex(x["patch"]), bytes(load_init_patch())), x["name"], x["sha"]
+    row = run_result(str(ref["run"])).get("results", [])[ref["index"]]
+    return bytes.fromhex(row["patch"]), row.get("name") or "VARIATION", row.get("sha")
+
+
+def _favourites(self, path: str, body: dict) -> None:
+    """POST /api/favourites/add and /delete (F1)."""
+    with FAV_LOCK:
+        fav = FV.load(FAVS)
+        if path.endswith("/delete"):
+            gone = FV.remove_bank(fav, str(body.get("name", "")))
+            FV.save(FAVS, fav)
+            return self.send(200, {"deleted": gone, "banks": FV.summary(fav)})
+        filename = Path(str(body.get("filename", "bank.syx"))).name[:120]
+        try:
+            data = base64.b64decode(str(body.get("data", "")), validate=True)
+            r = FV.add_bank(fav, str(body.get("name") or FV.bank_name(filename))[:80], data, filename,
+                            FV.library_init(LAB / "lab.db"))
+        except (ValueError, TypeError) as e:
+            return self.send(400, {"error": str(e)})
+        FV.save(FAVS, fav)
+        return self.send(200, r | {"banks": FV.summary(fav)})
 
 
 def _rate(self, body: dict) -> None:
@@ -359,7 +688,7 @@ def open_browser(url: str) -> None:
 
 
 def main() -> int:
-    global RUNS, FEEDBACK, WORDS
+    global RUNS, FEEDBACK, WORDS, FAVS, BANKS
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8766)
     ap.add_argument("--host", default="127.0.0.1", help="address to listen on (default: this computer only)")
@@ -367,10 +696,11 @@ def main() -> int:
     ap.add_argument("--no-open", action="store_true", help="do not open the browser")
     ap.add_argument("--runs", type=Path, default=RUNS, help="where runs are kept (default: %(default)s)")
     ap.add_argument("--state", type=Path, default=LAB, help="where the ratings (feedback.db) and your words "
-                    "(words.json) live (default: %(default)s; tests point it elsewhere)")
+                    "(words.json), favourites (favourites.json) and banks (banks/) live (default: %(default)s; tests point it elsewhere)")
     a = ap.parse_args()
     RUNS = a.runs
-    FEEDBACK, WORDS = a.state / "feedback.db", a.state / "words.json"
+    FEEDBACK, WORDS, FAVS = a.state / "feedback.db", a.state / "words.json", a.state / "favourites.json"
+    BANKS = a.state / "banks"
     RUNS.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=worker, args=(a.backend,), daemon=True).start()
     srv = ThreadingHTTPServer((a.host, a.port), Handler)

@@ -77,6 +77,16 @@ void kit_full(void)
     for (k = 0; k < 4u; k++) KK.cell[k] = 0;
     for (k = 0; k < 5u; k++) KK.row[k] = 0;
 }
+void kit_bands(void)
+{
+    uint32_t k;
+    lcd_fill(0, KIT_Y_HEAD + KIT_H_HEAD, 240, KIT_Y_PANEL - (KIT_Y_HEAD + KIT_H_HEAD), KT.bg);   /* the 2-row gaps */
+    lcd_fill(0, KIT_Y_PANEL + KIT_H_PANEL, 240, KIT_Y_CELL - (KIT_Y_PANEL + KIT_H_PANEL), KT.bg);
+    lcd_fill(0, KIT_Y_CELL + KIT_H_CELL, 240, KIT_Y_FOOT - (KIT_Y_CELL + KIT_H_CELL), KT.bg);
+    KK.head = KK.panel = KK.foot = 0;
+    for (k = 0; k < 4u; k++) KK.cell[k] = 0;
+    for (k = 0; k < 5u; k++) KK.row[k] = 0;
+}
 
 /* ---- drawing on the canvas (gfx.c: cv_px, cv_w, cv_h, cv_oy; screen y = canvas y - cv_oy) */
 static uint32_t isqrt32(uint32_t v)

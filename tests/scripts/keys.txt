@@ -4,6 +4,7 @@
 # HOME KNOB1 (CUTOFF) down with LOWER: CC 74 on channel 2 (B1). The log's "MIDI out" lines show it.
 100 btn 7
 200 btn 7
+250 btn 7
 300 btn 7
 400 enc 2 1
 500 btn 7

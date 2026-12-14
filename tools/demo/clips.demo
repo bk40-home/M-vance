@@ -14,8 +14,9 @@ footer Rendered by the JT-80x0 firmware itself (tests/host.c): screen and sound 
 # ---- Robert Miles: Children ----
 4     caption Robert Miles: Children | Piano and bass: factory clips F32 (UPPER) and F35 (LOWER)
 +0    pc 2
-+0.2  press GLO                             # PLAY MODE 1/2, 2/2, then PERFORM 1/2
++0.2  press GLO                             # PLAY MODE 1/3, 2/3, 3/3, then PERFORM 1/2
 +0.1  press GLO
++0.1  press GLO                             # (PLAY MODE 3/3, Kris 14 Dec)
 +0.1  press GLO
 +0.1  turn KNOB1 2 0                        # MODE SINGLE -> SPLIT
 +0.1  press HOME
@@ -42,8 +43,9 @@ footer Rendered by the JT-80x0 firmware itself (tests/host.c): screen and sound 
 # ---- Tiësto: Adagio for Strings ----
 +0.6  caption Tiësto: Adagio for Strings | Lead and bass: factory clips F26 (UPPER) and F25 (LOWER)
 +0    pc 17
-+0.2  press GLO                             # PLAY MODE 1/2, 2/2, then PERFORM 1/2
++0.2  press GLO                             # PLAY MODE 1/3, 2/3, 3/3, then PERFORM 1/2
 +0.1  press GLO
++0.1  press GLO                             # (PLAY MODE 3/3, Kris 14 Dec)
 +0.1  press GLO
 +0.1  turn KNOB1 2 0                        # MODE SINGLE -> SPLIT
 +0.1  press HOME
@@ -70,8 +72,9 @@ footer Rendered by the JT-80x0 firmware itself (tests/host.c): screen and sound 
 # ---- Paul van Dyk: For an Angel ----
 +0.6  caption Paul van Dyk: For an Angel | Pluck and bass: factory clips F38 (UPPER) and F36 (LOWER)
 +0    pc 1
-+0.2  press GLO                             # PLAY MODE 1/2, 2/2, then PERFORM 1/2
++0.2  press GLO                             # PLAY MODE 1/3, 2/3, 3/3, then PERFORM 1/2
 +0.1  press GLO
++0.1  press GLO                             # (PLAY MODE 3/3, Kris 14 Dec)
 +0.1  press GLO
 +0.1  turn KNOB1 2 0                        # MODE SINGLE -> SPLIT
 +0.1  press HOME
@@ -97,8 +100,9 @@ footer Rendered by the JT-80x0 firmware itself (tests/host.c): screen and sound 
 # ---- Above & Beyond: Sirens of the Sea ----
 +0.6  caption Above & Beyond: Sirens of the Sea | Pluck and bass: factory clips F56 (UPPER) and F55 (LOWER)
 +0    pc 5
-+0.2  press GLO                             # PLAY MODE 1/2, 2/2, then PERFORM 1/2
++0.2  press GLO                             # PLAY MODE 1/3, 2/3, 3/3, then PERFORM 1/2
 +0.1  press GLO
++0.1  press GLO                             # (PLAY MODE 3/3, Kris 14 Dec)
 +0.1  press GLO
 +0.1  turn KNOB1 2 0                        # MODE SINGLE -> SPLIT
 +0.1  press HOME

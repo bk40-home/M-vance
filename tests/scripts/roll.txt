@@ -6,6 +6,7 @@
 # tests/run_host.sh tests/scripts/roll.txt -> build/host/mvance.wav and the screens
 100 btn 7
 200 btn 7
+250 btn 7
 300 btn 7
 400 enc 2 2
 500 btn 8

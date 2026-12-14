@@ -76,3 +76,9 @@ cc $CF -D_DEFAULT_SOURCE -Wdouble-promotion -o "$OUT/uac_out_test" tests/uac_out
 "$OUT/uac_out_test"
 cc -std=c99 -O1 -Wall -Wextra -Werror -Wno-unused-function -Wno-int-to-pointer-cast -o "$OUT/uac_desc_test" tests/uac_desc_test.c
 "$OUT/uac_desc_test"
+# the received-SysEx ring (usb.c FELUCCA_SX_FRAMES, Kris 13 Dec): the app's 4 frames, and the update loader's 1
+for F in 4u 1u; do
+    cc -std=c99 -O1 -Wall -Wextra -Werror -Wno-unused-function -Wno-int-to-pointer-cast -DFELUCCA_SX_FRAMES=$F \
+        -o "$OUT/usb_sx_test$F" tests/usb_sx_test.c
+    "$OUT/usb_sx_test$F"
+done

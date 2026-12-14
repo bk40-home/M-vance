@@ -25,6 +25,32 @@ static int fails, checks;
 static mv_engine_t e;
 static int32_t buf[2 * 256];
 
+/* GLIDE CHORD's tests: the held voice on note (0: none) */
+static mv_voice_t *held(uint32_t note)
+{
+    uint32_t v;
+    for (v = 0; v < MV_NV; v++) if (e.v[v].gate && e.v[v].note == note) return &e.v[v];
+    return 0;
+}
+static uint32_t nheld(void)
+{
+    uint32_t v, n = 0;
+    for (v = 0; v < MV_NV; v++) n += e.v[v].gate;
+    return n;
+}
+static void chord(const uint8_t *n, uint32_t k, uint32_t on)
+{
+    uint32_t i;
+    for (i = 0; i < k; i++) { if (on) mv_engine_note_on(&e, n[i], 100); else mv_engine_note_off(&e, n[i]); }
+}
+static void block16(void) { memset(buf, 0, sizeof buf); mv_engine_render(&e, buf, 16); }
+/* the voice is at the start of a slide from note a to note b: its target b, and still within 1 % of a's step */
+static int sliding(const mv_voice_t *p, uint32_t a, uint32_t b)
+{
+    double fa = mv_pitch_inc((int32_t)a * 256), fb = mv_pitch_inc((int32_t)b * 256);
+    return p && p->g_tgt == (uint32_t)fb && p->g_on && fabs(p->g_cur / fa - 1.0) < 0.01;
+}
+
 /* render ms milliseconds; the peak |sample| and the zero crossings (rising) of L */
 static int32_t run(uint32_t ms, uint32_t *rises)
 {
@@ -315,6 +341,78 @@ int main(void)
         e.patch.b[243] = 0;                                     /* a mode change while sounding */
         mv_engine_note_on(&e, 62, 100); run(50, 0);
         CHECK(mv_engine_active(&e) == 1 && e.v[0].det_q8 == 0, "mode change: the unison voices out, poly from clean");
+    }
+    {   /* GLIDE MODE CHORD (Kris 14 Dec 2026, poly glide 3a): POLY, PORTAMENTO on */
+        static const uint8_t CEG[3] = {60, 64, 67}, DFA[3] = {62, 65, 69}, CEGC[4] = {60, 64, 67, 72},
+                             CEGB[4] = {60, 64, 67, 71}, CFA[3] = {60, 65, 69};
+        mv_voice_t *p;
+        int32_t lv;
+        mv_engine_init(&e);
+        e.patch.b[30] = 5; e.patch.b[41] = 127;
+        e.patch.b[54] = 40; e.patch.b[55] = 0; e.patch.b[56] = 127; e.patch.b[57] = 20;   /* a slow-ish attack */
+        e.patch.b[69] = 1; e.patch.b[70] = 64;  /* PORTAMENTO on, ~100 ms */
+        e.perf[MV_PF_GLIDEUP] = MV_GLIDE_CHORD;
+        chord(CEG, 3, 1); run(400, 0);          /* the first chord: nothing before it */
+        CHECK(nheld() == 3, "chord: C E G held (%u)", nheld());
+        /* overlapped: D F A down, then C E G up: three voices move, none struck */
+        p = held(60); lv = p ? p->aenv.level : 0;
+        chord(DFA, 3, 1); block16();
+        CHECK(nheld() == 3 + 0, "overlap: the old voices move, no new ones (%u held)", nheld());
+        CHECK(sliding(held(62), 60, 62) && sliding(held(65), 64, 65) && sliding(held(69), 67, 69),
+              "overlap: C>D E>F G>A, each from its own note");
+        CHECK(held(62) && held(62)->aenv.level >= lv && held(62)->aenv.stage != MV_ENV_ATTACK,
+              "overlap: no new attack");
+        chord(CEG, 3, 0); block16();
+        CHECK(nheld() == 3 && held(62) && held(65) && held(69), "overlap: the old keys' note-offs end nothing");
+        run(400, 0);
+        /* not overlapped: D F A up, then C E G: struck (new attack), each gliding from its nearest */
+        chord(DFA, 3, 0); run(30, 0);
+        chord(CEG, 3, 1); block16();
+        CHECK(sliding(held(60), 62, 60) && sliding(held(64), 65, 64) && sliding(held(67), 69, 67),
+              "gap: D>C F>E A>G, from the chord before");
+        CHECK(held(60) && held(60)->aenv.stage == MV_ENV_ATTACK, "gap: a new attack");
+        chord(CEG, 3, 0); run(400, 0);
+        /* 4 notes to 3 (overlapped): three move, the fourth ends with its own key */
+        chord(CEGC, 4, 1); run(400, 0);
+        chord(DFA, 3, 1); block16();
+        CHECK(nheld() == 4 && held(72) && sliding(held(62), 60, 62) && sliding(held(65), 64, 65) &&
+              sliding(held(69), 67, 69), "4 > 3: C E G move, the top C stays until its key is up");
+        chord(CEGC, 4, 0); block16();
+        CHECK(nheld() == 3 && !held(72), "4 > 3: then only D F A (%u held)", nheld());
+        run(400, 0);                            /* (the next chord well past MV_CHORD_MS: within it, one chord) */
+        /* 3 notes to 4 (overlapped): three move, the extra one strikes from its nearest (A, taken) */
+        chord(CEGB, 4, 1); block16();
+        CHECK(nheld() == 4 && sliding(held(60), 62, 60) && sliding(held(64), 65, 64) && sliding(held(67), 69, 67)
+              && sliding(held(71), 69, 71), "3 > 4: three move, B strikes from A");
+        chord(DFA, 3, 0); chord(CEGB, 4, 0); run(400, 0);
+        /* a shared note (C E G > C F A, overlapped): C stays, and the old C's note-off doesn't end it */
+        chord(CEG, 3, 1); run(400, 0);
+        chord(CFA, 3, 1); block16();
+        chord(CEG, 3, 0); block16();
+        CHECK(nheld() == 3 && held(60) && held(65) && held(69), "shared C: kept through the old C's note-off");
+        mv_engine_note_off(&e, 60); block16();
+        CHECK(!held(60), "shared C: the new C's note-off ends it");
+        chord(CFA, 3, 0); run(400, 0);
+        /* within MV_CHORD_MS of a chord's first note: the same chord (a strummed or late note joins it) */
+        chord(CEG, 3, 1); run(400, 0);
+        mv_engine_note_on(&e, 62, 100); run(20, 0);   /* D: takes C (moves it) */
+        mv_engine_note_on(&e, 63, 100); block16();     /* 20 ms on, same chord: C is taken, so E (moves it) */
+        CHECK(nheld() == 3 && held(62) && held(63) && held(67) && sliding(held(63), 64, 63),
+              "a note 20 ms later joins the chord: E>Eb (C already taken)");
+        chord(CEG, 3, 0); mv_engine_note_off(&e, 62); mv_engine_note_off(&e, 63); run(400, 0);
+        /* LAST (as before): every voice of the new chord from the part's last note */
+        e.perf[MV_PF_GLIDEUP] = MV_GLIDE_LAST;
+        chord(CEG, 3, 1); run(400, 0);
+        chord(DFA, 3, 1); block16();
+        CHECK(nheld() == 6 && held(62) && held(62)->g_on && held(65) && held(65)->g_on && held(69) && held(69)->g_on,
+              "LAST: the new chord struck beside the old, gliding (byte-for-byte as before: checked against the old engine at delivery)");
+        chord(CEG, 3, 0); chord(DFA, 3, 0); run(400, 0);
+        /* PORTAMENTO off: CHORD does nothing */
+        e.perf[MV_PF_GLIDEUP] = MV_GLIDE_CHORD; e.patch.b[69] = 0;
+        chord(CEG, 3, 1); run(100, 0);
+        chord(DFA, 3, 1); block16();
+        CHECK(nheld() == 6 && held(62) && !held(62)->g_on, "PORTA off: CHORD plays as POLY");
+        chord(CEG, 3, 0); chord(DFA, 3, 0); run(400, 0);
     }
     {   /* EFFECTS (mv_fx.c; the DSP itself is graded against the JT by tools/compare/cmp_fx.cpp) */
         uint32_t i, diff = 0;

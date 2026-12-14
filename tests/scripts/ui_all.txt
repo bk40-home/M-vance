@@ -7,7 +7,7 @@
 200 keys 0x91
 600 shot
 700 keys 0
-# ALGORITHM through every page (35 in the full build: HOME, then the panel's order), a shot after each
+# ALGORITHM through every page (36 in the full build: HOME, then the panel's order), a shot after each
 1000 enc 1 1
 1100 shot
 1200 enc 1 1
@@ -78,6 +78,8 @@
 7700 shot
 7800 enc 1 1
 7900 shot
+7930 enc 1 1
+7960 shot
 # a knob in hand of each kind: FILTER 1/2 (SEL): TYPE (a choice), CUTOFF (a value, ENV DEPTH's arc); AMP: PAN
 8000 btn 8
 8100 btn 3
@@ -87,6 +89,7 @@
 8500 shot
 8600 btn 7
 8700 btn 7
+8750 btn 7
 8800 btn 7
 8900 btn 7
 9000 btn 7

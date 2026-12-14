@@ -59,6 +59,9 @@ const char *kit_theme_name(uint32_t i);         /* "AMBER", "SEA" .. (i past the
  * the caller redraws everything (kit_full) */
 int kit_theme(uint32_t theme, uint16_t colour);
 void kit_full(void);                            /* the screen cleared to the theme's ground; every band drawn again */
+/* (Kris 13 Dec) every band drawn again without the full clear (~77 ms at 12 MHz): only the rows between the bands are
+ * cleared, the bands themselves cover the rest when they are next drawn (the USB transfer screen: messages wait) */
+void kit_bands(void);
 /* the header: chip in colour chc, title, n pips (i lit; n < 2: none), tag (the part edited, 0 none) in white, and
  * a cell a voice: vs holds 2 bits a voice, voice 0 highest (2 held, 1 releasing, 0 idle), nv of them */
 void kit_head(const char *chip, uint16_t chc, const char *title, uint32_t n, uint32_t i, const char *tag,

@@ -18,6 +18,7 @@
 4400 btn 10
 4500 btn 7
 4600 btn 7
+4650 btn 7
 4700 btn 7
 4800 shot
 6500 end

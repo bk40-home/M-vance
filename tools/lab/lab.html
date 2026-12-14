@@ -89,6 +89,13 @@
   .rate .nudges button { color: var(--dim) } .rate .nudges button.on { background: var(--fill); color: var(--text);
     border-color: var(--theme) }
   #taste { margin-top: 8px } .attrs b { color: var(--text); font-weight: 600 }
+  /* F1 favourites, F2 variations */
+  #varysrc[hidden], #favbox[hidden] { display: none }
+  #varysrc select { max-width: 260px }
+  #favlist { list-style: none; margin: 0 0 8px; padding: 0; font-size: 12.5px }
+  #favlist li { display: flex; gap: 6px; align-items: center; padding: 3px 0 } #favlist li span.c { color: var(--dim); margin-left: auto }
+  #favlist button { padding: 0 6px; font-size: 11px }
+  .res.src { background: var(--fill); border-radius: 6px }
   #runs { list-style: none; margin: 0; padding: 0; max-height: 70vh; overflow: auto }
   #runs li { padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px }
   #runs li:hover { background: var(--raised) } #runs li.sel { background: var(--fill) }
@@ -99,6 +106,7 @@
   <span class="name">Patch Lab</span><span class="sub">JP-80x0 sounds from a description</span>
   <span class="chip" id="health">starting</span>
   <span class="spacer"></span>
+  <a href="/bank" style="color:var(--dim);font-size:13px;text-decoration:none" title="a 64-slot user bank from your favourite banks">Bank Builder &rarr;</a>
   <label>Theme <select data-theme-picker aria-label="Theme"></select></label>
 </div>
 <main>
@@ -111,9 +119,20 @@
         <option value="search">Search the library (G1)</option>
         <option value="generate">Generate new versions (G2)</option>
         <option value="create" disabled>Create new patches (G3)</option>
+        <option value="vary" disabled>Variations of a patch (F2)</option>
       </select></label>
       <label class="lab"><span id="nlabel">Results</span><select id="n"></select></label>
       <button class="primary" id="go">Search</button>
+      <label class="note" id="favbox" title="Search and Similar: only the sounds in your favourite banks">
+        <span><input type="checkbox" id="favonly"> Favourites only</span></label>
+    </div>
+    <div class="row" id="varysrc" hidden>
+      <label class="lab">Bank<select id="vbank"></select></label>
+      <label class="lab">Patch<select id="vsound"></select></label>
+      <label class="lab">Amount<select id="vamount">
+        <option value="0.15">15% (close)</option><option value="0.25" selected>25%</option>
+        <option value="0.4">40%</option><option value="0.6">60% (far)</option></select></label>
+      <span class="note" id="vfrom"></span>
     </div>
     <p class="note" id="modenote"></p>
     <div id="controls">
@@ -122,6 +141,7 @@
         <span class="note">Read from your words; change any of them. A slider counts only when ticked.</span></div>
       <div class="sliders" id="sliders"></div>
       <div class="switches" id="switches"></div>
+      <div class="ctl-head" id="picks" style="margin-top:8px"><span class="lab">Structure</span></div>
       <div class="teach"><span class="lab">Teach</span>
         <span class="note">Save these controls as a word:</span>
         <input id="newword" maxlength="40" placeholder="e.g. lush" aria-label="word to save">
@@ -152,6 +172,10 @@
   </div>
 </section>
 <aside>
+  <div class="panel"><h2>Favourite banks</h2><ul id="favlist"></ul>
+    <label class="btn" title="a .syx or .mid bank file (several at once is fine)">Add bank&hellip;
+      <input type="file" id="favfile" accept=".syx,.mid,.smf" multiple hidden></label>
+    <p class="note" id="favmsg">Kept on this computer only (.lab/favourites.json).</p></div>
   <div class="panel"><h2>Earlier runs</h2><ul id="runs"></ul></div>
 </aside>
 </main>
@@ -175,6 +199,11 @@ const api = {
   async run(body) { return this._json(await fetch("/api/run", { method: "POST", body: JSON.stringify(body) })); },
   async status(id) { return this._json(await fetch("/api/status/" + encodeURIComponent(id))); },
   async runs() { return this._json(await fetch("/api/runs")); },
+  async favourites() { return this._json(await fetch("/api/favourites")); },
+  async addFavourite(name, filename, data) { return this._json(await fetch("/api/favourites/add", { method: "POST",
+    body: JSON.stringify({ name, filename, data }) })); },
+  async deleteFavourite(name) { return this._json(await fetch("/api/favourites/delete", { method: "POST",
+    body: JSON.stringify({ name }) })); },
   file(id, path) { return "/files/" + encodeURIComponent(id) + "/" + path; },
   editor(bankUrl) { return "/sim/bank/editor.html?load=" + encodeURIComponent(bankUrl); },
   async _json(r) { const d = await r.json(); if (!r.ok) throw new Error(d.error || "HTTP " + r.status); return d; },
@@ -190,18 +219,39 @@ const MODE = {
   create: { button: "Create", nlabel: "New patches", n: [4, 8, 16], def: 8,
             note: "The learned generator writes 64 new patches for the controls; the best by ear are kept, " +
                   "each shown with the library patch it is closest to. Every run is a fresh batch. About 20 s." },
+  vary: { button: "Vary", nlabel: "Variations", n: [4, 8, 16], def: 8,
+          note: "New patches made from one patch: the model rewrites the chosen share of its settings, keeping its " +
+                "waves, filter, sync / ring / x-mod and voice mode. Each is at least 6 settings from the source and " +
+                "from every library patch. Ranked by how like the source it sounds; ticked sliders move the target " +
+                "(e.g. brightness up for a brighter version). The description is optional. About 15 s." },
 };
 let modes = null;                                  // the server's n choices, once /api/health answers
 // ---- controls: the description read into a category, sliders and switches (server's /api/parse), then editable
 const ATTRS = ["brightness", "attack", "decay", "sustain", "release", "movement", "wobble", "width"];
-const SWITCHES = ["mono", "glide", "supersaw", "unison", "chorus", "flanger", "phaser", "delay"];
+const SWITCHES = ["mono", "glide", "supersaw", "unison", "chorus", "flanger", "phaser", "delay", "sync", "ring",
+                  "xmod", "noise"];
+// the structure pickers (controls.PICKS): a parameter's named values, any = not set
+const PICKS = {
+  osc1: ["SUPER SAW", "TRIANGLE MOD", "NOISE", "FEEDBACK OSC", "SQR (PWM)", "SAW", "TRIANGLE", "SINE", "WT", "AJ SAW", "HYPERSAW"],
+  osc2: ["SQR (PWM)", "SAW", "TRIANGLE", "NOISE", "SINE", "WT"],
+  filter: ["HPF", "BPF", "LPF", "SH-101", "MOOG", "DIODE", "MS-20"],
+  slope: ["-12dB/oct", "-24dB/oct"],
+};
 const CATS = ["bass", "lead", "pad", "pluck", "stab", "strings", "brass", "keys", "bell", "arp", "fx", "perc", "vox"];
 let ctl = { text: "", category: null, sliders: {}, switches: {}, read_as: [] };
 $("cat").innerHTML = '<option value="">any</option>' + CATS.map((c) => `<option>${c}</option>`).join("");
 $("sliders").innerHTML = ATTRS.map((a) => `<div class="sl off" data-a="${a}">
   <input type="checkbox" aria-label="use ${a}"><label>${a}</label>
   <input type="range" min="0" max="100" value="50" aria-label="${a}"><span class="v">-</span></div>`).join("");
-$("switches").innerHTML = SWITCHES.map((s) => `<button data-s="${s}" title="click: either / on / off">${s}</button>`).join("");
+$("switches").innerHTML = SWITCHES.map((s) => `<button data-s="${s}" title="click: either / on / off">${s === "xmod" ? "x-mod" : s}</button>`).join("");
+$("picks").insertAdjacentHTML("beforeend", Object.entries(PICKS).map(([k, names]) =>
+  `<label class="note">${k.toUpperCase()} <select data-p="${k}"><option value="">any</option>${names.map((n) => `<option>${n}</option>`).join("")}</select></label>`).join(""));
+$("picks").addEventListener("change", (ev) => {
+  const sel = ev.target.closest("select[data-p]");
+  if (!sel) return;
+  ctl.picks = ctl.picks || {};
+  ctl.picks[sel.dataset.p] = sel.value || null;
+});
 
 // the words as read (V1 built-in, V2 Kris's own: outlined) and the ones not understood (dashed: click to teach)
 function drawHeard() {
@@ -242,6 +292,7 @@ $("mywords").addEventListener("click", async (ev) => {
 
 function drawControls() {
   $("cat").value = ctl.category || "";
+  document.querySelectorAll("select[data-p]").forEach((sel) => { sel.value = (ctl.picks || {})[sel.dataset.p] || ""; });
   document.querySelectorAll(".sl").forEach((el) => {
     const v = ctl.sliders[el.dataset.a];
     el.classList.toggle("off", v == null);
@@ -284,6 +335,8 @@ function setMode() {
   $("n").innerHTML = choices.map((v) => `<option${v === m.def ? " selected" : ""}>${v}</option>`).join("");
   $("modenote").textContent = m.note;
   $("controls").hidden = $("mode").value === "generate";            // (G2 still reads the text alone)
+  $("varysrc").hidden = $("mode").value !== "vary";
+  $("favbox").hidden = !["search"].includes($("mode").value);
 }
 $("mode").addEventListener("change", setMode);
 
@@ -296,6 +349,10 @@ async function watchHealth() {
   opt.disabled = !(modes && modes.create);
   opt.textContent = opt.disabled ? "Create new patches (G3, " + (h.state === "loading" ? "loading" : "no model yet") + ")"
                                  : "Create new patches (G3)";
+  const vo = $("mode").querySelector('option[value="vary"]');
+  vo.disabled = !(modes && modes.vary);
+  vo.textContent = vo.disabled ? "Variations of a patch (F2, " + (h.state === "loading" ? "loading" : "no model yet") + ")"
+                               : "Variations of a patch (F2)";
   setMode();
   const el = $("health");
   el.className = "chip " + (h.state === "ready" ? "ready" : h.state === "error" ? "error" : "");
@@ -319,12 +376,18 @@ function busy(on, msg, err, progress) {
 }
 
 async function go() {
-  const text = $("text").value.trim();
-  if (!text) { $("text").focus(); return; }
+  const mode = $("mode").value;
+  let text = $("text").value.trim();
+  if (mode === "vary" && /^variations of /i.test(text)) { text = ""; $("text").value = ""; }   // (the last run's title)
+  if (!text && mode !== "vary") { $("text").focus(); return; }
+  const ref = mode === "vary" ? varyRef() : undefined;
+  if (mode === "vary" && !ref) { busy(false, "pick a favourite (or press vary on a result) to make variations of", true); return; }
   busy(true, "queued ...");
   try {
     if (text !== ctl.text) { clearTimeout(parseTimer); await readWords(); }
-    const { id } = await api.run({ mode: $("mode").value, text, n: Number($("n").value), controls: ctl });
+    ctl.favourites = $("favonly").checked;
+    const { id } = await api.run({ mode, text, n: Number($("n").value), controls: ctl, ref,
+                                   amount: Number($("vamount").value) });
     current = id;
     poll();
   } catch (e) { busy(false, e.message, true); }
@@ -340,7 +403,7 @@ async function poll() {
   if (d.state === "error") { busy(false, d.error, true); refreshRuns(); return; }
   const last = (d.log || []).slice(-1)[0];
   busy(true, d.state === "queued" ? "waiting (start-up, or the run before it) ..." : last || "running ...", false,
-       d.mode === "generate" || d.mode === "create" ? d.progress || 0 : null);
+       ["generate", "create", "vary"].includes(d.mode) ? d.progress || 0 : null);
   timer = setTimeout(poll, 800);
 }
 
@@ -363,6 +426,8 @@ let rated = {};
 function rateRow(k) {
   return `<div class="rate" data-i="${k}"><button class="up" title="I like this">&#128077;</button>
     <button class="down" title="Not this">&#128078;</button><button class="nudge" title="what it needed">nudge &#9662;</button>
+    <button class="sim" title="library sounds built like this one (waves, filter, sync, ring, x-mod) that also sound like it">similar</button>
+    <button class="vary" title="new patches made from this one (Variations: uses the Amount set there)">vary</button>
     <span class="nudges">${NUDGES.map((n) => `<button data-n="${n}">${n}</button>`).join("")}</span></div>`;
 }
 function drawRatings() {
@@ -387,6 +452,8 @@ $("list").addEventListener("click", (ev) => {
   const row = ev.target.closest(".rate");
   if (!row) return;
   const i = row.dataset.i, r = rated[i] || { rating: 0, nudges: [] };
+  if (ev.target.closest(".sim")) { similar(Number(i)); return; }
+  if (ev.target.closest(".vary")) { varyResult(Number(i)); return; }
   if (ev.target.closest(".up")) sendRating(i, r.rating === 1 ? 0 : 1, r.nudges);
   else if (ev.target.closest(".down")) sendRating(i, r.rating === -1 ? 0 : -1, r.nudges);
   else if (ev.target.closest(".nudge")) row.classList.toggle("open");
@@ -396,13 +463,29 @@ $("list").addEventListener("click", (ev) => {
   }
 });
 
+let shown = null;                                  // the run on screen (its results: for "similar")
+async function similar(i) {
+  const x = (shown && shown.result.results || [])[i];
+  if (!x) return;
+  busy(true, "queued ...");
+  try {
+    ctl.favourites = $("favonly").checked;
+    const { id } = await api.run({ mode: "similar", text: "like " + x.name, n: Number($("n").value) || 8,
+                                   ref: { run: shown.id, index: i }, controls: ctl });
+    current = id; poll();
+  } catch (e) { busy(false, e.message, true); }
+}
+
 function show(d) {
-  const r = d.result, gen = r.mode === "generate", made = r.mode === "create";
+  shown = d;
+  const r = d.result, gen = r.mode === "generate", varied = r.mode === "vary", made = r.mode === "create" || varied;
   if (r.controls) { ctl = r.controls; $("text").value = ctl.text || d.text; drawControls(); }
   $("results").style.display = "block";
   const n = gen ? r.pairs.length : r.results.length;
   $("rtitle").textContent = gen ? `${n} new versions for "${d.text}"`
-    : made ? `${n} new patches for "${d.text}"` : `${n} sounds for "${d.text}"`;
+    : varied ? `${n} variations of ${r.source.name} (${Math.round(r.settings.amount * 100)}% rewritten)`
+    : made ? `${n} new patches for "${d.text}"`
+    : r.similar_to ? `${n} sounds like ${r.similar_to.name} (same ${r.similar_to.level})` : `${n} sounds for "${d.text}"`;
   const avoid = Object.values(r.avoid || {}).flat().map((t) => `<span class="chip no">no ${esc(t)}</span>`);
   $("readas").innerHTML = '<span class="lab">Read as</span> ' + ((r.read_as || []).filter((x) => !x.startsWith("no "))
     .map((t) => `<span class="chip on">${esc(t)}</span>`).concat(avoid).join(" ") || "<i class='note'>no tag words: CLAP only</i>");
@@ -417,15 +500,19 @@ function show(d) {
         <span class="score ${p.improved ? "up" : ""}">${p.result.score.toFixed(3)}</span></div>
       ${p.changes.length ? `<div class="changes">${p.changes.map((c) => `${esc(c.key)} ${c.from}&rarr;${c.to}`).join(", ")}</div>` : ""}
     </div>`).join("")
-  : r.results.map((x, k) => `
+  : (varied ? `<div class="res src"><span class="k">src</span>${playBtn(d.id, r.source.audio)}
+      <div><div class="name">${esc(r.source.name)} <span class="note">the source (not in the bank)</span></div></div>
+      <span></span></div>` : "") + r.results.map((x, k) => `
     <div class="res"><span class="k">${k + 1}</span>${playBtn(d.id, x.audio)}
       <div><div class="name">${esc(x.name)} ${tagChips(x.matched)}</div>
-        ${made ? `<div class="file">nearest in the library: ${esc(x.nearest.name)} (${x.nearest.differ} settings differ)</div>`
+        ${varied ? `<div class="file">${x.source_differ} settings changed from the source &middot; nearest in the library: ${esc(x.nearest.name)} (${x.nearest.differ} differ)</div>`
+        : made ? `<div class="file">nearest in the library: ${esc(x.nearest.name)} (${x.nearest.differ} settings differ)</div>`
                : `<div class="file" title="${esc(x.file)}">${esc(x.file)}</div>`}</div>
-      <span class="score" title="CLAP ${x.cosine.toFixed(3)}${x.match != null ? " + sliders " + x.match.toFixed(2) : ""}">${x.score.toFixed(3)}</span>
+      <span class="score" title="${varied ? "like the source: CLAP " + x.cosine.toFixed(3) + ", measurements " + x.match.toFixed(2) : "CLAP " + x.cosine.toFixed(3) + (x.match != null ? " + sliders " + x.match.toFixed(2) : "")}">${x.score.toFixed(3)}</span>
       ${attrLine(x, r.controls)}${rateRow(k)}</div>`).join("");
   const bank = api.file(d.id, r.bank);
   $("more").hidden = !made;
+  moreMode = varied ? "vary" : "create";                            // (More: a vary run's own source again)
   $("dl").href = bank;
   $("dl").setAttribute("download", d.id + ".syx");
   $("ed").href = api.editor(bank);
@@ -466,7 +553,7 @@ async function refreshRuns() {
   let runs;
   try { runs = await api.runs(); } catch (e) { return; }
   $("runs").innerHTML = runs.map((r) => `<li data-id="${esc(r.id)}" class="${r.id === current ? "sel" : ""}">
-    ${esc(r.text)}<small>${when(r.id)} &middot; ${({ generate: "G2", create: "G3" })[r.mode] || "G1"} &middot;
+    ${esc(r.text)}<small>${when(r.id)} &middot; ${({ generate: "G2", create: "G3", similar: "similar", vary: "variations" })[r.mode] || "G1"} &middot;
     ${r.state === "done" ? r.count + (r.mode === "generate" ? " pairs" : " results") : esc(r.state)}</small></li>`).join("")
     || "<li><small>none yet</small></li>";
 }
@@ -477,14 +564,83 @@ $("runs").addEventListener("click", (ev) => {
   poll();
 });
 
+// ---- F1 favourite banks (side panel) and F2's source pickers
+let favs = [], lastVaryRef = null;          // lastVaryRef: a result chosen with its "vary" button (until a pick)
+async function drawFavourites() {
+  try { favs = (await api.favourites()).banks; } catch (e) { return; }
+  $("favlist").innerHTML = favs.map((b) => `<li><span>${esc(b.name)}</span><span class="c">${b.sounds.length}</span>
+    <button data-del="${esc(b.name)}" title="remove this bank from the favourites">&times;</button></li>`).join("")
+    || '<li class="note">none yet: add the banks you like best</li>';
+  const keep = $("vbank").value;
+  $("vbank").innerHTML = favs.map((b, i) => `<option value="${i}">${esc(b.name)}</option>`).join("");
+  if (keep && keep < favs.length) $("vbank").value = keep;
+  drawSounds();
+}
+function drawSounds() {
+  const b = favs[Number($("vbank").value)];
+  $("vsound").innerHTML = b ? b.sounds.map((x) => `<option value="${esc(x.sha)}">${esc(x.name)}</option>`).join("") : "";
+}
+$("vbank").addEventListener("change", () => { lastVaryRef = null; drawSounds(); $("vfrom").textContent = ""; });
+$("vsound").addEventListener("change", () => { lastVaryRef = null; $("vfrom").textContent = ""; });
+function varyRef() {
+  if (lastVaryRef) return lastVaryRef;
+  return $("vsound").value ? { fav: $("vsound").value } : null;
+}
+function varyResult(i) {                    // "vary" on a result: that result becomes the source, then run
+  const x = (shown && shown.result.results || [])[i];
+  if (!x) return;
+  lastVaryRef = { run: shown.id, index: i };
+  $("mode").value = "vary"; setMode();
+  $("vfrom").textContent = "from result: " + x.name;
+  $("text").value = ""; ctl.text = "";
+  go();
+}
+$("favlist").addEventListener("click", async (ev) => {
+  const b = ev.target.closest("button[data-del]");
+  if (!b || !confirm(`Remove "${b.dataset.del}" from the favourites? (the bank file itself is not touched)`)) return;
+  await api.deleteFavourite(b.dataset.del); drawFavourites();
+});
+$("favfile").addEventListener("change", async () => {
+  const msgs = [];
+  for (const f of $("favfile").files) {
+    const buf = new Uint8Array(await f.arrayBuffer());
+    let bin = "";
+    for (let i = 0; i < buf.length; i += 8192) bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+    try {
+      const r = await api.addFavourite("", f.name, btoa(bin));
+      const left = Object.entries(r.left).filter(([, v]) => v).map(([k, v]) => `${v} ${k}`).join(", ");
+      msgs.push(`${r.name}: ${r.kept} kept` + (r.already ? `, ${r.already} already in another bank` : "") + (left ? ` (left out: ${left})` : ""));
+    } catch (e) { msgs.push(`${f.name}: ${e.message}`); }
+  }
+  $("favfile").value = "";
+  $("favmsg").textContent = msgs.join(" | ");
+  drawFavourites();
+});
+
 $("go").addEventListener("click", go);
-$("more").addEventListener("click", () => { $("mode").value = "create"; setMode(); go(); });   // a new seed each run
+let moreMode = "create";
+$("more").addEventListener("click", async () => {                 // the same controls (and source), a fresh seed
+  if (moreMode === "vary") {
+    const ref = (shown && shown.result.ref) || null;
+    $("mode").value = "vary"; setMode();
+    if (!ref) { go(); return; }
+    busy(true, "queued ...");
+    try {
+      const { id } = await api.run({ mode: "vary", text: shown.text, n: Number($("n").value) || 8, controls: ctl, ref,
+                                     amount: shown.result.settings.amount });
+      current = id; poll();
+    } catch (e) { busy(false, e.message, true); }
+    return;
+  }
+  $("mode").value = "create"; setMode(); go();
+});
 $("text").addEventListener("keydown", (ev) => { if (ev.key === "Enter") go(); });
 document.querySelectorAll(".examples button").forEach((b) => b.addEventListener("click", () => { $("text").value = b.textContent; go(); }));
 setMode();
 watchHealth();
 refreshRuns();
 drawWords();
+drawFavourites();
 $("text").focus();
 </script>
 </body></html>

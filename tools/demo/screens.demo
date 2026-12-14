@@ -7,6 +7,7 @@ name   JT-80x0
 theme  amber
 0.2    press GLO
 +0.05  press GLO
++0.05  press GLO                             # (PLAY MODE 3/3, Kris 14 Dec)
 +0.05  press GLO
 +0.05  press GLO
 +0.05  press GLO
@@ -42,6 +43,7 @@ theme  amber
 44.0   press FX
 47.0   press GLO
 +0.05  press GLO
++0.05  press GLO                             # (PLAY MODE 3/3, Kris 14 Dec)
 +0.05  press GLO
 51.0   press HOME
 56.0   end

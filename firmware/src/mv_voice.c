@@ -210,6 +210,7 @@ void mv_engine_init(mv_engine_t *e)
         mv_lfo_init(&P->pwm, 0x2F1C3A5u); P->pwm_u = 0;
         P->nstack = 0; P->uni_note = -1; P->mode = MODE_POLY; P->last_inc = 0; P->bal_g = 32768;
         P->gate_t = 127u; P->gate_g = 32768;   /* SEQ GATE: open */
+        P->pc_n = P->cc_n = 0; P->pc_used = 0; P->ch_id = 0; P->ch_t = 0; P->g_from = 0;   /* GLIDE CHORD: none yet */
         P->v0 = 0; P->nvp = v ? 0u : MV_NV;
     }
     e->slice_key = MV_KEY_SINGLE | (uint32_t)MV_NV << 8 | (uint32_t)MV_NV << 16;   /* SINGLE on all MV_NV: matches the
@@ -217,7 +218,7 @@ void mv_engine_init(mv_engine_t *e)
     e->au_in_w = e->au_in_r = e->au_out_w = e->au_out_r = 0;
     for (v = 0; v < 16u; v++) e->au_take[0][v] = e->au_take[1][v] = 0;
     e->au_take_w[0] = e->au_take_w[1] = 0;
-    e->bend14 = 0; e->wheel = 0; e->ev_w = e->ev_r = 0; e->ages = 0; e->tone_b = e->tone_t = 0; e->ctl_s = 0; e->tone_ready = 0;
+    e->bend14 = 0; e->wheel = 0; e->ev_w = e->ev_r = 0; e->ages = 0; e->smp = 0; e->tone_b = e->tone_t = 0; e->ctl_s = 0; e->tone_ready = 0;
     e->nv = MV_NV;                              /* all of them (one core: 8 at use, mv_nv_avail). 8 Super Saw voices
                                                    peaked at 76 % on one core; the FM-1 has 12 on two (Kris 2 Dec) */
 }
@@ -252,11 +253,16 @@ void mv_engine_note_direct(mv_engine_t *e, uint32_t note, uint32_t vel, uint32_t
 static uint32_t note_inc(uint32_t note) { return mv_pitch_inc((int32_t)note * 256); }   /* the note alone */
 
 /* the glide's start for a voice moving to note (JT Voice: seeded from the part's last note, so a stolen or idle
- * voice slides from what was last played; an in-flight glide carries on from where it is) */
+ * voice slides from what was last played; an in-flight glide carries on from where it is). GLIDE CHORD sets
+ * P->g_from first: the slide starts there instead */
 static void glide_to(mv_part_t *P, const uint8_t *b, mv_voice_t *p, uint32_t note)
 {
     uint32_t tgt = note_inc(note);
-    if (b[B_PORTA_SW] && P->last_inc) {
+    if (b[B_PORTA_SW] && P->g_from) {
+        p->g_cur = P->g_from;
+        p->g_tgt = tgt;
+        p->g_on = 1;
+    } else if (b[B_PORTA_SW] && P->last_inc) {
         if (!p->g_on) p->g_cur = P->last_inc;
         p->g_tgt = tgt;
         p->g_on = 1;
@@ -278,6 +284,7 @@ static void strike(mv_engine_t *e, mv_part_t *P, const uint8_t *b, mv_voice_t *p
     glide_to(P, b, p, note);
     p->note = (uint8_t)note; p->gate = 1; p->age = ++e->ages;
     p->vel = (uint8_t)vel;
+    p->eat_off = 0; p->chord = P->ch_id;
     /* the envelopes start from their current level (a steal or retrigger never jumps) */
     mv_env_set(&p->aenv, b[B_AENV_A], b[B_AENV_D], b[B_AENV_S], b[B_AENV_R]);
     mv_env_set(&p->fenv, b[B_FENV_A], b[B_FENV_D], b[B_FENV_S], b[B_FENV_R]);
@@ -379,6 +386,48 @@ static void slice(mv_engine_t *e)
     for (i = 0; i < 2u; i++) { e->part[i].nstack = 0; e->part[i].uni_note = -1; }
 }
 
+/* ---- GLIDE MODE CHORD (Kris 14 Dec 2026: jt80x0-poly-glide-seq-edit-proposal-2026-12-14.md, 3a; POLY with
+ * PORTAMENTO on) ----
+ * Note-ons within MV_CHORD_MS of a chord's first make one chord. Each takes the nearest note of the chord before
+ * that no note of this chord has taken yet (a tie: the lower), so the voices lead to the nearest notes without
+ * waiting for the whole chord (nothing is delayed). If a voice still holds that note (the chords overlap, as on a
+ * TB-303) it moves there without a new attack, gliding from where it is; otherwise the note strikes a voice as
+ * POLY does, gliding from that note. A chord with more notes than the last: the extra ones glide from its nearest
+ * note, taken or not. No chord before: from the part's last note, as LAST */
+#define MV_CHORD_MS 50u                         /* (decision 3a) */
+
+static int chord_on(const mv_engine_t *e, const uint8_t *b, uint32_t pi)
+{
+    return e->perf[MV_PF_GLIDE(pi)] == MV_GLIDE_CHORD && b[B_PORTA_SW];
+}
+
+/* a note-on: a new chord when the last one began MV_CHORD_MS ago or more (the old one is then the one to lead from) */
+static void chord_mark(const mv_engine_t *e, mv_part_t *P)
+{
+    if (P->cc_n && e->smp - P->ch_t < (uint32_t)MV_FS / (1000u / MV_CHORD_MS)) return;
+    if (P->cc_n) {                              /* (an empty chord: the previous one stays the one to lead from) */
+        uint32_t i;
+        for (i = 0; i < P->cc_n; i++) P->pc[i] = P->cc[i];
+        P->pc_n = P->cc_n;
+    }
+    P->cc_n = 0; P->pc_used = 0; P->ch_id++; P->ch_t = e->smp;
+}
+
+/* the previous chord's note nearest note: its index, taken first when free (free: 1 if it was), -1 none */
+static int32_t chord_near(const mv_part_t *P, uint32_t note, int *free_)
+{
+    int32_t best = -1, bestf = -1;
+    uint32_t d, db = 0xFFFFu, dbf = 0xFFFFu, i;
+    for (i = 0; i < P->pc_n; i++) {
+        d = note > P->pc[i] ? note - P->pc[i] : P->pc[i] - note;
+        d = d * 2u + (P->pc[i] > note);         /* (a tie: the lower) */
+        if (d < db) { db = d; best = (int32_t)i; }
+        if (!(P->pc_used >> i & 1u) && d < dbf) { dbf = d; bestf = (int32_t)i; }
+    }
+    *free_ = bestf >= 0;
+    return bestf >= 0 ? bestf : best;
+}
+
 /* a note event into one part's voices, by its play mode: vel 1..127 on, 0 off. From the key queue, the arp, the
  * sequencer */
 static void ev_play(mv_engine_t *e, uint32_t pi, uint32_t note, uint32_t vel)
@@ -440,9 +489,38 @@ static void ev_play(mv_engine_t *e, uint32_t pi, uint32_t note, uint32_t vel)
         return;
     }
     if (!on) {                                  /* POLY key up: every voice of the part on this note */
-        for (v = 0; v < n; v++)
-            if (e->v[v0 + v].gate && e->v[v0 + v].note == note) release(&e->v[v0 + v]);
+        for (v = 0; v < n; v++) {
+            mv_voice_t *p = &e->v[v0 + v];
+            if (!p->gate || p->note != note) continue;
+            if (p->eat_off) { p->eat_off = 0; continue; }   /* (GLIDE CHORD: the old key of a note slid onto itself) */
+            release(p);
+        }
         return;
+    }
+    if (chord_on(e, b, pi)) {                   /* GLIDE CHORD (above) */
+        int free_;
+        int32_t k;
+        chord_mark(e, P);
+        k = chord_near(P, note, &free_);
+        if (P->cc_n < MV_NV) P->cc[P->cc_n++] = (uint8_t)note;
+        if (k >= 0) {
+            const uint32_t pn = P->pc[k];
+            if (free_) {
+                P->pc_used |= 1u << k;
+                for (v = 0; v < n; v++) {       /* overlapped: the voice still holding it moves (no new attack) */
+                    mv_voice_t *p = &e->v[v0 + v];
+                    if (p->gate && p->note == pn && p->chord != P->ch_id && mv_env_active(&p->aenv)) {
+                        P->g_from = p->g_cur;   /* (from where it is: a slide in flight carries on) */
+                        glide_to(P, b, p, note);
+                        P->g_from = 0;
+                        p->eat_off = pn == note;
+                        p->note = (uint8_t)note; p->age = ++e->ages; p->chord = P->ch_id;
+                        return;
+                    }
+                }
+            }
+            P->g_from = note_inc(pn);           /* else a strike below, gliding from that note */
+        }
     }
     {   /* POLY: the same note, else a free voice, else the quietest release, else the oldest held: within the
          * part's voices (SINGLE: the first nv, the main loop's voice limit) */
@@ -455,6 +533,7 @@ static void ev_play(mv_engine_t *e, uint32_t pi, uint32_t note, uint32_t vel)
             if (score < best) { best = score; pick = v; }
         }
         strike(e, P, b, &e->v[v0 + pick], note, vel);
+        P->g_from = 0;
     }
 }
 
@@ -1032,6 +1111,7 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
     uint32_t vsw[2], ctl[2];
     uint32_t k, v, i, wheel = e->wheel > 127u ? 127u : e->wheel;
     slice(e);                                   /* the parts' voices (only when the cut moved) */
+    e->smp += n;                                /* (GLIDE CHORD's clock) */
     mv_ev_drain(e);
     MV_PAR_CHECK();                             /* a CPU1 that faulted or misread since: one core from now */
     for (k = 0; k + MV_CTL <= n; k += MV_CTL) {

@@ -1005,7 +1005,13 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
  *              layer gives its UPPER (Alt: its LOWER), with that part's sync bytes (LFO1 / DELAY / CHORUS SYNC go
  *              with the part); the program's name stays (it is the UPPER patch's bytes 0..15)
  *   the wire   firmware/src/mv_xfer.h: no acknowledgement, so every message is followed by GAP_MS (the FM-1 holds
- *              one received message at a time) and the page reads each slot back (core.js) and compares
+ *              one received message at a time; from 13 Dec firmware, four) and the page reads each slot back (core.js)
+ *              and compares. (Kris 13 Dec, claude/jt80x0-bank-send-drops-proposal-2026-12-13.md, option 1) a message
+ *              that comes while the FM-1's main loop is still drawing is lost: the first of a transfer draws its
+ *              transfer screen (~80-150 ms on firmware before 13 Dec), so after a write's first message the page waits
+ *              WAKE_MS when nothing was sent for XFER_IDLE_MS; and each slot written is read back at once and written
+ *              again if it differs, up to TRIES times (core.js still checks every slot at the end, and reports one
+ *              that never took)
  *                identify   MIDI Universal Device Inquiry F0 7E 7F 06 01 F7; M-vance answers 7D (non-commercial),
  *                           family "MV", member "AN" (mv_xfer_ident, 2a). An M-Vsynth2 does not answer it: asked
  *                           its own way, so the page can name it
@@ -1025,6 +1031,9 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
   const GAP_MS = 35;                       /* between two messages sent (sim/bank/fm1-midi.js GAP_MS) */
   const QUIET_MS = 3000;                   /* a read has stopped when nothing came for this long */
   const FIRST_MS = 5000;                   /* (the first answer of a read may take longer: the FM-1 may be busy) */
+  const TRIES = 3;                         /* a slot written: written again while it reads back different */
+  const WAKE_MS = 250;                     /* after a transfer's first message: the FM-1 draws its transfer screen */
+  const XFER_IDLE_MS = 1200;               /* (its screen goes after 1500 ms without a message: mvance.c XFER_HOLD) */
   /* mv_prog_perf_ok's ranges, byte by byte (mv_perf.h): MODE, SPLIT, BALANCE, VOICES, CH LO, CH UP, ARP PART,
    * LFO1 SYNC up / lo (< MV_LFO1_SYNC_N), DELAY SYNC (< MV_DSYNC_N), CHORUS SYNC (< MV_CSYNC_N), the spares 7-bit */
   const PF_MAX = [2, 127, 127, 6, 16, 16, 3, 22, 22, 10, 10, 23, 23, 127, 127, 127];
@@ -1067,11 +1076,21 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
   }
   const nameOf = p => B.nameOf(p.up);
   const itemOf = p => B.itemFromSound(p);  /* bank-model's item: what perfMsgs and makeBankSyx take */
+  const fingerprint = p => toHex(p.up) + toHex(p.lo) + toHex(p.pf);
 
   /* ---- the wire (mv_xfer.h). One job at a time: a second waits for the first */
   let chain = Promise.resolve();
   const serial = fn => { const r = chain.then(fn, fn); chain = r.catch(() => {}); return r; };
-  async function sendPaced(io, msgs) { for (const m of msgs) { io.send(m); await sleep(GAP_MS); } }
+  let lastSent = 0;                        /* Date.now() of the last message sent (0 none yet) */
+  let pace = GAP_MS;                       /* a write's pacing: raised when a slower retry was what worked */
+  async function sendPaced(io, msgs, gap) {
+    for (let i = 0; i < msgs.length; i++) {
+      const idle = !lastSent || Date.now() - lastSent > XFER_IDLE_MS;
+      io.send(msgs[i]);
+      lastSent = Date.now();
+      await sleep(i === 0 && idle ? WAKE_MS : gap || GAP_MS);   /* (a new transfer: its screen before the rest) */
+    }
+  }
   const rsum = a => { let s = 0; for (const b of a) s += b; return (128 - (s % 128)) % 128; };
   /* Roland RQ1 (device 10h, model 00 06): ask for nn performances from slot pp */
   const rq1 = (pp, nn) => { const b = [0x03, pp, 0, 0, 0, nn, 0, 0]; return Uint8Array.from([0xF0, 0x41, 0x10, 0x00, 0x06, 0x11, ...b, rsum(b), 0xF7]); };
@@ -1081,9 +1100,10 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
     const k = {0x00: 0, 0x40: 1, 0x42: 2, 0x70: 3}[m[8]];
     return k === undefined || m[7] >= NPROG ? null : {pp: m[7], k};
   }
-  /* read n programs from slot `from`: [patch] (null where one did not come whole) */
-  function readRange(io, from, n, onProgress) {
-    return serial(() => new Promise((ok, no) => {
+  /* read n programs from slot `from`: [patch] (null where one did not come whole). readRaw: inside a job already */
+  const readRange = (io, from, n, onProgress) => serial(() => readRaw(io, from, n, onProgress));
+  function readRaw(io, from, n, onProgress) {
+    return new Promise((ok, no) => {
       const got = new Map();                 /* pp -> its 4 messages */
       let whole = 0, t = 0, off = null;
       const finish = err => { clearTimeout(t); off(); if (err) { no(err); return; }
@@ -1110,7 +1130,22 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
       });
       arm(FIRST_MS);
       io.send(rq1(from, n >= NPROG ? NPROG : n));
-    }));
+      lastSent = Date.now();
+    });
+  }
+  /* (option 1b) program p into slot: its 4 messages, then read back; again while different, TRIES in all. What it
+   * reads last is left for core.js's own check (a slot that never took is reported there, and stays marked) */
+  async function writeChecked(io, slot, p) {
+    const want = fingerprint(norm(p));
+    for (let t = 0; t < TRIES; t++) {
+      const gap = Math.max(pace, GAP_MS * (t + 1));   /* (again: slower, for an FM-1 whose every pass outlasts
+                                                   GAP_MS, as firmware before 13 Dec while its transfer screen shows) */
+      await sendPaced(io, B.perfMsgs(itemOf(p), 0x03, slot), gap);
+      let back = null;
+      try { back = (await readRaw(io, slot, 1))[0]; } catch (e) { back = null; }   /* (no answer: write it again) */
+      if (back && fingerprint(back) === want) { pace = gap; return t + 1; }   /* (what worked: the pace from now on) */
+    }
+    return 0;
   }
   /* who is there: M-vance answers the Universal Device Inquiry; an M-Vsynth2 its own IDENT (vs_xfer.h) */
   function ask(io, msg, match, ms) {
@@ -1201,7 +1236,7 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
     return norm(q);
   }
 
-  FK.mvance = {sanitize, norm, nameOf, itemOf, fromHex, toHex, rq1, identityReply, PF_MAX, GAP_MS, take, swap, solo};   /* (the mock, the tests) */
+  FK.mvance = {sanitize, norm, nameOf, itemOf, fromHex, toHex, rq1, identityReply, PF_MAX, GAP_MS, WAKE_MS, TRIES, take, swap, solo};   /* (the mock, the tests) */
   FK.adapter = {
     id: "mvance",
     name: "JT-80x0",
@@ -1218,7 +1253,7 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
     colourOf: () => "default",
     withName: (p, n) => { const up = Uint8Array.from(p.up); for (let i = 0; i < NAME; i++) { const c = (n.charCodeAt(i) || 32); up[i] = c >= 32 && c <= 125 ? c : 32; } return {up, lo: Uint8Array.from(p.lo), pf: Uint8Array.from(p.pf)}; },
     withColour: p => p,
-    fingerprint: p => toHex(p.up) + toHex(p.lo) + toHex(p.pf),
+    fingerprint,
     soundKey: p => toHex(p.up.subarray(NAME)) + toHex(p.lo.subarray(NAME)) + toHex(p.pf),   /* (names aside) */
     parseFile(name, bytes) {
       if (!/\.(syx|mid)$/i.test(name)) return null;
@@ -1271,6 +1306,7 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
     actions: [{label: "Edit ▸", title: "Open this sound in the editor (sim/editor.html); Keep there puts it back here", run: edit}],
     device: {
       async identify(io) {
+        pace = GAP_MS;                         /* (a new connection: the pace learned again) */
         const id = await serial(() => ask(io, UNIVERSAL, identityReply, 1500));
         if (id) return id;
         const vs = await serial(() => ask(io, VS_IDENT, vsReply, 800));
@@ -1279,7 +1315,7 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
       },
       read: (io, bank, size, onProgress) => readRange(io, 0, size, onProgress),
       readSlot: async (io, bank, slot) => (await readRange(io, slot, 1))[0],
-      write: (io, bank, slot, p) => serial(() => sendPaced(io, B.perfMsgs(itemOf(p), 0x03, slot))),
+      write: (io, bank, slot, p) => serial(() => writeChecked(io, slot, p)),   /* (resolves: the tries it took, 0 never) */
       audition: (io, p) => serial(() => sendPaced(io, B.perfMsgs(itemOf(p), 0x01, 0x00))),
     },
     mock: () => FK.mockDevice(),
@@ -1298,7 +1334,13 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
  *                            SINGLE + PANEL SELECT LOWER: that performance's patches swapped, as xf_panel;
  *                            a patch through the parser's clamps; the own bytes refused whole when out of range)
  * A bad checksum or another maker's message: ignored. Holds the factory bank to start; nothing is kept after the page
- * closes. */
+ * closes.
+ * opts.fw (Kris 13 Dec, jt80x0-bank-send-drops-proposal-2026-12-13.md; the tests): the FM-1's USB and main loop as
+ * they lose messages. {hold, pass, first, lose}: received messages held for the main loop (usb.c FELUCCA_SX_FRAMES;
+ * a message arriving with `hold` already waiting is dropped), the main loop takes one a pass, a pass `pass` ms, but
+ * `first` ms for the first message of a transfer (the transfer screen drawn: none came for 1500 ms, mvance.c
+ * XFER_HOLD); lose(m): true drops message m on arrival (a test's own loss). dev.lost counts what was dropped.
+ * Firmware before 13 Dec: {hold: 1, pass: 40, first: 150}; after: {hold: 4, pass: 10, first: 35}. */
 (function (G) {
   "use strict";
   const FK = G.FK;
@@ -1348,41 +1390,65 @@ G.FK.mvb = {PATCH, NPERF, PERF_DEF, nameOf, parseBankFile, makeBankSyx, perfMsgs
     const dev = {
       slots, temp: copy(slots[0]), played: [], log: [],
       version: [0, 0, 0, 0],                    /* (the identity reply's version bytes) */
+      lost: 0,
       send(bytes) {
         const m = Array.from(bytes);
-        if (m[0] === 0xF0 && m[1] === 0x7E && m[3] === 0x06 && m[4] === 0x01 && m.length === 6) {   /* who are you */
-          dev.log.push("ident");
-          emit([0xF0, 0x7E, 0x10, 0x06, 0x02, 0x7D, 0x4D, 0x56, 0x41, 0x4E, ...dev.version, 0xF7]);
-          return;
-        }
-        if (m.length < 12 || m[0] !== 0xF0 || m[1] !== 0x41 || m[3] !== 0x00 || m[4] !== 0x06) return;
-        if (rsum(m.slice(6, m.length - 2)) !== m[m.length - 2]) return;   /* a bad sum: refused */
-        const [a3, a2, a1, a0] = m.slice(6, 10);
-        if (m[5] === 0x11 && m.length === 16) {                          /* RQ1 */
-          if (a3 === 0x03 && a2 < 64) {
-            const nn = Math.min(m[11] || 1, 64 - a2);
-            dev.log.push("read " + a2 + " " + nn);
-            let k = 0;
-            for (let pp = a2; pp < a2 + nn; pp++) for (const x of dump(slots[pp], 0x03, pp)) emit(x, 1 + k++);
-          } else if (a3 === 0x01 && a2 === 0x00) {
-            let k = 0;
-            for (const x of dump(dev.temp, 0x01, 0x00)) emit(x, 1 + k++);
-          }
-          return;
-        }
-        if (m[5] !== 0x12) return;
-        const d = m.slice(10, m.length - 2);
-        if (a3 === 0x01 && a2 === 0x00) {                                /* what plays */
-          const t = copy(dev.temp);
-          if (apply(t, route(0x41, a1), a0, d)) { panel(0x41, t, a1, a0, d); dev.temp = t; if (a1 === 0x70) dev.played.push(copy(t)); }
-        } else if (a3 === 0x03 && a2 < 64) {                             /* a slot */
-          const t = copy(slots[a2]);
-          if (apply(t, route(a2 + 1, a1), a0, d)) { panel(a2 + 1, t, a1, a0, d); slots[a2] = t; dev.log.push("write " + a2 + " " + a1.toString(16)); }
-        }
+        if (!o.fw) { take(m); return; }
+        fwIn(m);
       },
       listen(f) { listeners.add(f); return () => listeners.delete(f); },
       close() { listeners.clear(); },
     };
+    /* opts.fw: what USB holds, and the main loop's passes (one message each) */
+    const q = [];
+    let busyUntil = 0, lastIn = -1e9, timer = 0;
+    function fwRun() {
+      const now = Date.now();
+      while (q.length && busyUntil <= now) {
+        const m = q.shift(), first = now - lastIn > 1500;
+        lastIn = now;
+        busyUntil = now + (first ? o.fw.first : o.fw.pass);
+        take(m);
+      }
+      if (q.length && !timer) timer = setTimeout(() => { timer = 0; fwRun(); }, Math.max(1, busyUntil - Date.now()));
+    }
+    function fwIn(m) {
+      fwRun();
+      if ((o.fw.lose && o.fw.lose(m)) || q.length >= o.fw.hold) { dev.lost++; return; }
+      q.push(m);
+      fwRun();
+    }
+    function take(m) {
+      if (m[0] === 0xF0 && m[1] === 0x7E && m[3] === 0x06 && m[4] === 0x01 && m.length === 6) {   /* who are you */
+        dev.log.push("ident");
+        emit([0xF0, 0x7E, 0x10, 0x06, 0x02, 0x7D, 0x4D, 0x56, 0x41, 0x4E, ...dev.version, 0xF7]);
+        return;
+      }
+      if (m.length < 12 || m[0] !== 0xF0 || m[1] !== 0x41 || m[3] !== 0x00 || m[4] !== 0x06) return;
+      if (rsum(m.slice(6, m.length - 2)) !== m[m.length - 2]) return;   /* a bad sum: refused */
+      const [a3, a2, a1, a0] = m.slice(6, 10);
+      if (m[5] === 0x11 && m.length === 16) {                          /* RQ1 */
+        if (a3 === 0x03 && a2 < 64) {
+          const nn = Math.min(m[11] || 1, 64 - a2);
+          dev.log.push("read " + a2 + " " + nn);
+          let k = 0;
+          for (let pp = a2; pp < a2 + nn; pp++) for (const x of dump(slots[pp], 0x03, pp)) emit(x, 1 + k++);
+        } else if (a3 === 0x01 && a2 === 0x00) {
+          let k = 0;
+          for (const x of dump(dev.temp, 0x01, 0x00)) emit(x, 1 + k++);
+        }
+        return;
+      }
+      if (m[5] !== 0x12) return;
+      const d = m.slice(10, m.length - 2);
+      if (a3 === 0x01 && a2 === 0x00) {                                /* what plays */
+        const t = copy(dev.temp);
+        if (apply(t, route(0x41, a1), a0, d)) { panel(0x41, t, a1, a0, d); dev.temp = t; if (a1 === 0x70) dev.played.push(copy(t)); }
+      } else if (a3 === 0x03 && a2 < 64) {                             /* a slot */
+        const t = copy(slots[a2]);
+        if (apply(t, route(a2 + 1, a1), a0, d)) { panel(a2 + 1, t, a1, a0, d); slots[a2] = t; dev.log.push("write " + a2 + " " + a1.toString(16)); }
+      }
+    }
     return dev;
   };
 })(typeof window !== "undefined" ? window : globalThis);

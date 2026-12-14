@@ -23,6 +23,9 @@ enum {
                                                    The FX are UPPER's, so the engine plays UPPER's two; LOWER's are kept
                                                    for the JP round trip (Kris 7 Nov: fm1-port/mvance-fx-sync-proposal-
                                                    2026-11-07.md, 1a) */
+    MV_PF_GLIDEUP, MV_PF_GLIDELO,               /* a part's GLIDE MODE (Kris 14 Dec 2026: jt80x0-poly-glide-seq-edit-
+                                                   proposal-2026-12-14.md, 3a): MV_GLIDE_*, played in POLY with
+                                                   PORTAMENTO on. Spares before, so a program from before reads LAST */
     MV_PF_N = 16
 };
 enum { MV_KEY_SINGLE, MV_KEY_DUAL, MV_KEY_SPLIT };
@@ -39,5 +42,8 @@ enum { MV_ARPP_AUTO, MV_ARPP_UPPER, MV_ARPP_LOWER, MV_ARPP_BOTH };   /* AUTO: SI
 #define MV_DSYNC_N 11u                          /* DELAY SYNC values: OFF, 1/16 .. 1/2 */
 #define MV_CSYNC_N 24u                          /* CHORUS SYNC RATE values: OFF, 1/16 .. 8 MEASURES, LFO1 */
 #define MV_CSYNC_LFO1 23u                       /* CHORUS SYNC RATE: follow UPPER's LFO1 */
+#define MV_PF_GLIDE(part) (MV_PF_GLIDEUP + (part)) /* the GLIDE MODE byte of a part */
+enum { MV_GLIDE_LAST, MV_GLIDE_CHORD, MV_GLIDE_N };   /* LAST: every voice from the part's last note (as before);
+                                                   CHORD: each note from the previous chord's nearest (mv_voice.c) */
 /* a single's: SINGLE, split 60 (C4), balance 64, 4+4, the global channel for both, ARP AUTO */
 static const uint8_t MV_PERF_DEF[MV_PF_N] = {MV_KEY_SINGLE, 60, 64, 3, 0, 0, MV_ARPP_AUTO};

@@ -1,5 +1,5 @@
-# the MIDI page (Kris 7 Nov, DAW use: fm1-port/mvance-midi-daw-proposal-2026-11-07.md). FM-1 ids: GLO 7 (x6: PLAY MODE
-# 1/2 2/2, PERFORM 1/2 2/2, GLOBAL, MIDI), KNOB1 enc 2 LOCAL (left OFF: Kris 3 Dec, C1), KNOB2 enc 3 CLOCK, KNOB3 enc 4 CLK OUT, PLAY 12.
+# the MIDI page (Kris 7 Nov, DAW use: fm1-port/mvance-midi-daw-proposal-2026-11-07.md). FM-1 ids: GLO 7 (x7: PLAY MODE
+# 1/3 2/3 3/3, PERFORM 1/2 2/2, GLOBAL, MIDI), KNOB1 enc 2 LOCAL (left OFF: Kris 3 Dec, C1), KNOB2 enc 3 CLOCK, KNOB3 enc 4 CLK OUT, PLAY 12.
 # tests/run_host.sh tests/scripts/midi_daw.txt: check the log (MIDI out / MIDI clock lines) and the WAV
 #   0.5-0.9 s  LOCAL ON: a key sounds and is sent
 #   1.1-1.5 s  LOCAL OFF: a key is sent, silent here
@@ -10,6 +10,7 @@
 #   6.0 s      CLOCK INT: an incoming START is ignored, F8 out goes on
 100 btn 7
 150 btn 7
+175 btn 7
 200 btn 7
 250 btn 7
 300 btn 7

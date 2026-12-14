@@ -30,6 +30,8 @@
                                                    MV_PF_SYNCUP / LO: Kris 5 Nov, on the LFO page) */
 #define P_CSYNC 0x171u                          /* MULTI-FX: CHORUS SYNC RATE, UPPER's (MV_PF_CSYNUP: the FX are UPPER's,
                                                    like the FX bytes beside it; Kris 7 Nov, 6a) */
+#define P_GLIDE 0x173u                          /* PLAY MODE 3/3: GLIDE MODE of the part PANEL edits (a performance
+                                                   byte, MV_PF_GLIDE: Kris 14 Dec 2026, poly glide 3a) */
 #define P_DSYNC 0x172u                          /* DELAY 2/2: DELAY SYNC, UPPER's (MV_PF_DSYNUP); TIME shows it while on */
 #define P_SQ 0x180u                             /* SEQ: P_SQ + MV_SQ_* (global settings, mv_seq.h) */
 #define P_SQLEN 0x190u                          /* SEQ: LENGTH of the selected track (PANEL's part; BOTH both) */
@@ -84,8 +86,9 @@ static const ui_page_t PAGES[] = {
     {"DELAY", BTN_FX, 1, 2, {P_DSYNC, P_NONE, P_NONE, P_NONE}}, /* DELAY SYNC (Kris 7 Nov) */
     {"REVERB", BTN_FX, 0, 2, {P_RV + MV_RV_LEVEL, P_RV + MV_RV_SIZE, P_RV + MV_RV_HIDAMP, P_RV + MV_RV_LODAMP}},
     {"REVERB", BTN_FX, 1, 2, {P_RV + MV_RV_LOWPASS, P_RV + MV_RV_HIPASS, P_RV + MV_RV_FREEZE, P_NONE}},
-    {"PLAY MODE", BTN_GLO, 0, 2, {71, 72, 69, 70}},            /* MONO LEGATO PORTA, PORTA TIME */
-    {"PLAY MODE", BTN_GLO, 1, 2, {243, 244, 67, 68}},          /* UNISON, DETUNE, BEND UP / DOWN */
+    {"PLAY MODE", BTN_GLO, 0, 3, {71, 72, 69, 70}},            /* MONO LEGATO PORTA, PORTA TIME */
+    {"PLAY MODE", BTN_GLO, 1, 3, {243, 244, 67, 68}},          /* UNISON, DETUNE, BEND UP / DOWN */
+    {"PLAY MODE", BTN_GLO, 2, 3, {P_GLIDE, P_NONE, P_NONE, P_NONE}},   /* GLIDE MODE (the part's: a performance byte) */
 #if MV_PARTS == 2                               /* (one part: no performance to set; mv_build.h) */
     {"PERFORM", BTN_GLO, 0, 2, {P_PF + MV_PF_MODE, P_PF + MV_PF_SPLIT, P_PF + MV_PF_BAL, P_PANEL}},   /* (Kris 3 Nov) */
     {"PERFORM", BTN_GLO, 1, 2, {P_PF + MV_PF_VSPLIT, P_PF + MV_PF_ARP, P_PF + MV_PF_CHLO, P_PF + MV_PF_CHUP}},
@@ -236,6 +239,7 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_PF + MV_PF_CHUP: return "CH UP";
     case P_PANEL: return "PANEL";
     case P_LSYNC: return "SYNC 1";
+    case P_GLIDE: return "GLIDE";
     case P_CSYNC: case P_DSYNC: return "SYNC";
     case P_MIDICH: return "MIDI CH";
     case P_VOICES: return "VOICES";
@@ -363,6 +367,7 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const CKM[MV_CKM_N] = {"OFF", "REC", "ON"};   /* CLICK: never, recording, running */
     static const char *const CKC[2] = {"OFF", "1 BAR"};             /* COUNT-IN */
     static const char *const CSRC[2] = {"AUTO", "INT"};
+    static const char *const GLIDE[MV_GLIDE_N] = {"LAST", "CHORD"};   /* GLIDE MODE */
     static const char *const SYNC[MV_CSYNC_N] = {"OFF", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4",
                                                  "1/2T", "1/4.", "1/2", "1/1T", "1/2.", "1/1", "2/1T", "1/1.",
                                                  "2/1", "3 MEAS", "4 MEAS", "5 MEAS", "6 MEAS", "7 MEAS",
@@ -417,6 +422,7 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_PF + MV_PF_ARP: return ARPP[v & 3u];
     case P_PANEL: return PANEL[v < 3u ? v : 0u];
     case P_LSYNC: return SYNC[v < MV_LFO1_SYNC_N ? v : 0u];
+    case P_GLIDE: return GLIDE[v == MV_GLIDE_CHORD];
     case P_DSYNC: return SYNC[v < MV_DSYNC_N ? v : 0u];
     case P_CSYNC: return SYNC[v < MV_CSYNC_N ? v : 0u];
 #if MV_UI_KIT
@@ -509,6 +515,11 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         int both;
         uint32_t sy = e->perf[MV_PF_SYNC(ui_part(e, p, &both))];
         if (p == P_LSYNC || sy) { copy7(s, choice_name(P_LSYNC, sy)); return; }
+    }
+    if (p == P_GLIDE) {                         /* GLIDE MODE of the part edited */
+        int both;
+        copy7(s, choice_name(P_GLIDE, e->perf[MV_PF_GLIDE(ui_part(e, p, &both))]));
+        return;
     }
     if (p == P_CSYNC) { copy7(s, choice_name(p, e->perf[MV_PF_CSYNUP])); return; }
     if (p == P_DSYNC || p == 64u) {             /* DELAY SYNC; TIME shows it in place of its number while synced */
@@ -733,6 +744,14 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
             e->perf[MV_PF_SYNCLO] = (uint8_t)mv_clamp((int32_t)e->perf[MV_PF_SYNCLO] + step, 0, (int32_t)MV_LFO1_SYNC_N - 1);
         return 0;
     }
+    if (p == P_GLIDE) {                         /* into the program, the part PANEL says (BOTH: each by the step) */
+        int both;
+        uint32_t k = MV_PF_GLIDE(ui_part(e, p, &both));
+        e->perf[k] = (uint8_t)mv_clamp((int32_t)e->perf[k] + step, 0, (int32_t)MV_GLIDE_N - 1);
+        if (both)
+            e->perf[MV_PF_GLIDELO] = (uint8_t)mv_clamp((int32_t)e->perf[MV_PF_GLIDELO] + step, 0, (int32_t)MV_GLIDE_N - 1);
+        return 0;
+    }
     if (p == P_CSYNC || p == P_DSYNC) {         /* into the program, UPPER's (the FX are UPPER's) */
         uint32_t k = p == P_CSYNC ? MV_PF_CSYNUP : MV_PF_DSYNUP;
         int32_t top = (int32_t)(p == P_CSYNC ? MV_CSYNC_N : MV_DSYNC_N) - 1;
@@ -741,7 +760,8 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
     }
     if (p >= P_PF && p < P_PF + MV_PF_N) {      /* PERFORM: into the program (SAVE keeps it; not sent: no JP CC) */
         static const uint8_t TOP[MV_PF_N] = {2, 127, 127, 6, 16, 16, 3, MV_LFO1_SYNC_N - 1u, MV_LFO1_SYNC_N - 1u,
-                                             MV_DSYNC_N - 1u, MV_DSYNC_N - 1u, MV_CSYNC_N - 1u, MV_CSYNC_N - 1u};
+                                             MV_DSYNC_N - 1u, MV_DSYNC_N - 1u, MV_CSYNC_N - 1u, MV_CSYNC_N - 1u,
+                                             MV_GLIDE_N - 1u, MV_GLIDE_N - 1u};
         uint32_t k = p - P_PF;
         e->perf[k] = (uint8_t)mv_clamp((int32_t)e->perf[k] + step, 0, TOP[k]);
         return 0;
@@ -1097,7 +1117,8 @@ static const char *page_tag(const mv_ui_t *u, const mv_engine_t *e, const ui_pag
 {
     static const char *const TAG[3] = {"U", "L", "L+U"};
     int patch_page = pg->btn != BTN_FX && pg->btn != BTN_ARP && pg->btn != BTN_SAVE &&
-                     !(pg->btn == BTN_GLO && !IS_PATCH(pg->p[0]));   /* (PLAY MODE is the part's; PERFORM, GLOBAL not) */
+                     !(pg->btn == BTN_GLO && !IS_PATCH(pg->p[0]) && pg->p[0] != P_GLIDE);   /* (PLAY MODE is the part's,
+                                                   3/3 too; PERFORM, GLOBAL not) */
     return patch_page && e->perf[MV_PF_MODE] != MV_KEY_SINGLE ? TAG[u->panel % 3u] : 0;
 }
 static uint32_t tag_key(const mv_ui_t *u, const mv_engine_t *e, const ui_page_t *pg)
@@ -1416,7 +1437,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                     e->patch.b[wb] = keep;
                 }
             } else {
-                fprintf(f, ", \"global\": %s", (p >= P_PF && p < P_PF + MV_PF_N) || p == P_LSYNC || p == P_CSYNC ||
+                fprintf(f, ", \"global\": %s", (p >= P_PF && p < P_PF + MV_PF_N) || p == P_LSYNC || p == P_GLIDE || p == P_CSYNC ||
                         p == P_DSYNC ||
                         (p >= P_SQBAR && p <= P_SQROOT) || (p >= P_CL && p < P_CL + 4u) ? "false" : "true");   /* (PERFORM, SYNC: the program's; ROLL's
                                                    view and ROOT: neither the program's nor kept) */
@@ -1434,6 +1455,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_SV + 3u) { lo = 0; hi = 3; }
                 else if (p == P_PANEL) { lo = 0; hi = 2; }
                 else if (p == P_LSYNC) { lo = 0; hi = (int32_t)MV_LFO1_SYNC_N - 1; }
+                else if (p == P_GLIDE) { lo = 0; hi = (int32_t)MV_GLIDE_N - 1; }
                 else if (p == P_CSYNC) { lo = 0; hi = (int32_t)MV_CSYNC_N - 1; }
                 else if (p == P_DSYNC) { lo = 0; hi = (int32_t)MV_DSYNC_N - 1; }
                 else if (p == P_SQLEN) { lo = 1; hi = (int32_t)MV_SEQ_MAXBAR; }
@@ -1450,7 +1472,8 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p >= P_PF && p < P_PF + MV_PF_N) {
                     static const uint8_t TOP[MV_PF_N] = {2, 127, 127, 6, 16, 16, 3, MV_LFO1_SYNC_N - 1u,
                                                          MV_LFO1_SYNC_N - 1u, MV_DSYNC_N - 1u, MV_DSYNC_N - 1u,
-                                                         MV_CSYNC_N - 1u, MV_CSYNC_N - 1u};
+                                                         MV_CSYNC_N - 1u, MV_CSYNC_N - 1u, MV_GLIDE_N - 1u,
+                                                         MV_GLIDE_N - 1u};
                     lo = 0; hi = TOP[p - P_PF];
                 }
             }

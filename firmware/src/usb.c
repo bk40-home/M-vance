@@ -165,13 +165,25 @@ static struct {
 } usb;
 
 #if FELUCCA_OTA
-/* M-UPGRADE SysEx (ota.c): one received frame at a time (7-bit bytes between
- * F0 and F7; frames arriving while one is pending are dropped, the host
- * retries), and a TX ring of SysEx event packets sent before any MIDI. */
-static uint8_t sx_frame[640];
+/* M-UPGRADE SysEx (ota.c): received frames (7-bit bytes between F0 and F7)
+ * held for the main loop in a ring of FELUCCA_SX_FRAMES; a frame arriving
+ * while the ring is full is dropped (the updater's host retries), and a TX
+ * ring of SysEx event packets sent before any MIDI.
+ * FELUCCA_SX_FRAMES (Kris 13 Dec 2026, jt80x0-bank-send-drops-proposal-2026-12-13.md, option 2): 1 as before (the
+ * update loader); the app holds 4, so a main-loop pass that redraws the screen (~80 ms) while a sender paces its
+ * messages 35 ms apart (the library page's bank Send) loses none. A power of two (the counters wrap). */
+#ifndef FELUCCA_SX_FRAMES
+#define FELUCCA_SX_FRAMES 1u
+#endif
+#if FELUCCA_SX_FRAMES < 1u || (FELUCCA_SX_FRAMES & (FELUCCA_SX_FRAMES - 1u))
+#error "usb.c: FELUCCA_SX_FRAMES is a power of two"
+#endif
+#define SX_FRAME_MAX 640u
+static uint8_t sx_frame[FELUCCA_SX_FRAMES][SX_FRAME_MAX];
 static uint32_t sx_pos;
-static volatile uint32_t sx_frame_len;
-static volatile uint8_t sx_ready, sx_collect, sx_busy;
+static volatile uint32_t sx_frame_len[FELUCCA_SX_FRAMES];
+static volatile uint32_t sx_w, sx_r;                /* frames completed (the ISR) / taken (the main loop) */
+static volatile uint8_t sx_collect, sx_busy;
 #define SXQ 64u
 static uint32_t sx_out_q[SXQ];
 static volatile uint32_t so_w, so_r;
@@ -772,7 +784,7 @@ static void sysex_byte(uint8_t b)
         usb.sx_on = 1;
         usb.sx_len = 0;
 #if FELUCCA_OTA
-        sx_collect = !sx_ready;
+        sx_collect = sx_w - sx_r < FELUCCA_SX_FRAMES;   /* (room for one more: else this one is dropped) */
         sx_pos = 0;
 #endif
     }
@@ -780,8 +792,8 @@ static void sysex_byte(uint8_t b)
         return;
 #if FELUCCA_OTA
     if (sx_collect && b != 0xF0 && b != 0xF7) {
-        if (sx_pos < sizeof sx_frame)
-            sx_frame[sx_pos++] = b;
+        if (sx_pos < SX_FRAME_MAX)
+            sx_frame[sx_w % FELUCCA_SX_FRAMES][sx_pos++] = b;
         else
             sx_collect = 0;                             /* too long: not ours */
     }
@@ -799,9 +811,9 @@ static void sysex_byte(uint8_t b)
                  usb.sysex[4] == 0x7F)
             usb.ota_req = 1;
         else if (sx_collect && sx_pos) {
-            sx_frame_len = sx_pos;
+            sx_frame_len[sx_w % FELUCCA_SX_FRAMES] = sx_pos;
             RING_PUBLISH();
-            sx_ready = 1;                               /* main loop: ota_take() / ed_service() */
+            sx_w = sx_w + 1u;                           /* main loop: ota_take() / ed_service() */
         }
         sx_collect = 0;
 #endif
@@ -937,19 +949,20 @@ static int ota_wire_send(const uint8_t *p, uint32_t n)   /* F0..F7 -> USB-MIDI S
     sx_busy = 0;
     return 0;
 }
-static int ota_frame_get(const uint8_t **p, uint32_t *n)
+static int ota_frame_get(const uint8_t **p, uint32_t *n)   /* the oldest frame held */
 {
-    if (!sx_ready)
+    const uint32_t r = sx_r;
+    if (sx_w == r)
         return 0;
-    RING_PUBLISH();                                     /* read the frame only after the flag */
-    *p = sx_frame;
-    *n = sx_frame_len;
+    RING_PUBLISH();                                     /* read the frame only after the count */
+    *p = sx_frame[r % FELUCCA_SX_FRAMES];
+    *n = sx_frame_len[r % FELUCCA_SX_FRAMES];
     return 1;
 }
 static void ota_frame_done(void)
 {
     RING_PUBLISH();                                     /* done with the frame before the ISR may refill it */
-    sx_ready = 0;
+    sx_r = sx_r + 1u;
 }
 #endif
 

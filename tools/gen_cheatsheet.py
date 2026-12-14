@@ -103,6 +103,7 @@ WHAT = {
     "PLAY MODE|DETUNE": "",
     "PLAY MODE|BEND +": "bend up range, semitones",
     "PLAY MODE|BEND -": "bend down range, semitones",
+    "PLAY MODE|GLIDE": "POLY + PORTA: CHORD slides each note from the last chord's nearest; overlap = no new attack",
     "PERFORM|MODE": "SINGLE, DUAL (both parts), SPLIT",
     "PERFORM|SPLIT": "LOWER below it; touch, then press a key",
     "PERFORM|BALANCE": "LOWER .. UPPER, 64 both full",

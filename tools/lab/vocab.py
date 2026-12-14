@@ -23,8 +23,10 @@ from typing import Dict, List, Optional, Tuple
 # switches: mono glide supersaw unison chorus flanger phaser delay (controls.SWITCHES)
 
 
-def W(cat: Optional[str] = None, sw: Optional[Dict[str, bool]] = None, **sliders: float) -> dict:
-    return {"category": cat, "sliders": sliders, "switches": sw or {}}
+def W(cat: Optional[str] = None, sw: Optional[Dict[str, bool]] = None, pk: Optional[Dict[str, str]] = None,
+      **sliders: float) -> dict:
+    """A word's setting: category, slider targets, switches, pickers (controls.PICKS: osc1 / osc2 / filter / slope)."""
+    return {"category": cat, "sliders": sliders, "switches": sw or {}, "picks": pk or {}}
 
 
 BUILT_IN: Dict[str, dict] = {
@@ -110,6 +112,25 @@ BUILT_IN: Dict[str, dict] = {
     "flanger": W(sw={"flanger": True}), "flanged": W(sw={"flanger": True}), "phaser": W(sw={"phaser": True}),
     "phased": W(sw={"phaser": True}), "delay": W(sw={"delay": True}), "echo": W(sw={"delay": True}),
     "echoes": W(sw={"delay": True}),
+    # ---- structure (13 Dec: the bytes say exactly; controls.SWITCHES / PICKS)
+    "sync": W(sw={"sync": True}), "synced": W(sw={"sync": True}), "hard sync": W(sw={"sync": True}),
+    "sync lead": W("lead", sw={"sync": True}), "osc sync": W(sw={"sync": True}),
+    "x-mod": W(sw={"xmod": True}), "xmod": W(sw={"xmod": True}), "cross mod": W(sw={"xmod": True}),
+    "cross modulation": W(sw={"xmod": True}), "fm": W(sw={"xmod": True}), "metallic": W(brightness=0.75,
+                                                                                    sw={"ring": True}),
+    "ring": W(sw={"ring": True}), "ring mod": W(sw={"ring": True}), "ring modulation": W(sw={"ring": True}),
+    "ring modulated": W(sw={"ring": True}), "clangy": W(sw={"ring": True}), "noisy": W(sw={"noise": True}),
+    "breathy": W(sw={"noise": True}, attack=0.5), "pwm": W(pk={"osc1": "SQR (PWM)"}), "square": W(
+        pk={"osc1": "SQR (PWM)"}), "pulse": W(pk={"osc1": "SQR (PWM)"}), "saw": W(pk={"osc1": "SAW"}),
+    "sawtooth": W(pk={"osc1": "SAW"}), "triangle": W(pk={"osc1": "TRIANGLE"}), "sine": W(pk={"osc1": "SINE"}),
+    "pure": W(pk={"osc1": "SINE"}, brightness=0.3), "feedback": W(pk={"osc1": "FEEDBACK OSC"}),
+    "hypersaw": W(width=0.85, pk={"osc1": "HYPERSAW"}), "wavetable": W(pk={"osc1": "WT"}),
+    "highpass": W(pk={"filter": "HPF"}), "high pass": W(pk={"filter": "HPF"}), "hpf": W(pk={"filter": "HPF"}),
+    "bandpass": W(pk={"filter": "BPF"}), "band pass": W(pk={"filter": "BPF"}), "bpf": W(pk={"filter": "BPF"}),
+    "lowpass": W(pk={"filter": "LPF"}), "low pass": W(pk={"filter": "LPF"}), "moog": W(pk={"filter": "MOOG"}),
+    "ladder": W(pk={"filter": "MOOG"}), "diode": W(pk={"filter": "DIODE"}), "ms-20": W(pk={"filter": "MS-20"}),
+    "ms20": W(pk={"filter": "MS-20"}), "sh-101": W(pk={"filter": "SH-101"}), "101": W(pk={"filter": "SH-101"}),
+    "24db": W(pk={"slope": "-24dB/oct"}), "12db": W(pk={"slope": "-12dB/oct"}),
     # ---- era and style (rough, as a starting point: tune them with nudges or your own words)
     "vintage": W(brightness=0.4, movement=0.55, sw={"chorus": True}), "retro": W(brightness=0.45,
                                                                                  sw={"chorus": True}),
@@ -199,3 +220,11 @@ def combine(found: List[Tuple[str, dict, str]]) -> Tuple[Optional[str], Dict[str
     sliders = {a: sum(v) / len(v) for a, v in built.items()}
     sliders.update({a: sum(v) / len(v) for a, v in mine.items()})
     return cat, sliders, sw
+
+
+def combine_picks(found: List[Tuple[str, dict, str]]) -> Dict[str, str]:
+    """The pickers the words set (the last word wins)."""
+    out: Dict[str, str] = {}
+    for _, st, _ in found:
+        out.update({k: v for k, v in (st.get("picks") or {}).items() if v})
+    return out

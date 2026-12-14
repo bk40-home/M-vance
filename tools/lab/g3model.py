@@ -85,23 +85,32 @@ def mask_ratio(u: torch.Tensor) -> torch.Tensor:
 @torch.no_grad()
 def sample(model: PatchModel, cond: Optional[torch.Tensor], n: int, steps: int = 8, guidance: float = 2.0,
            temperature: float = 1.0, fixed: Optional[torch.Tensor] = None, generator: Optional[torch.Generator] = None,
-           allow: Optional[torch.Tensor] = None) -> torch.Tensor:
+           allow: Optional[torch.Tensor] = None, avoid: Optional[torch.Tensor] = None) -> torch.Tensor:
     """n patches as token rows (n, P), by iterative unmasking: at each of `steps` steps, sample every hidden token,
     keep the most confident share (cosine schedule), hide the rest again.
     cond (cond_dim,) or None; guidance: classifier-free guidance weight (0 = unconditional only, 1 = conditional
-    only, above 1 = pushed further toward the condition); fixed (P,) long with -1 where free: pinned tokens (lock /
-    vary); allow (P, MAX_V) bool: the values each position may take (switches: "mono on", "no delay"), on top of
-    each position's own range. A position with nothing allowed keeps its own range."""
+    only, above 1 = pushed further toward the condition); fixed (P,) or (n, P) long with -1 where free: pinned
+    tokens (lock / vary; (n, P): each row its own pins - F2 Variations hides a different share of the source in each
+    candidate); allow (P, MAX_V) bool: the values each position may take (switches: "mono on", "no delay"), on top of
+    each position's own range. A position with nothing allowed keeps its own range.
+    avoid (n, P) long, -1 where none: a value each row's position must not take (F2 Variations: a hidden setting
+    must come back different from the source's, or the model, sure of the original, mostly puts it back). Ignored
+    where it would leave nothing legal."""
     model.eval()
     P = model.P
     legal = model.valid if allow is None else model.valid & allow
     legal = torch.where(legal.any(dim=1, keepdim=True), legal, model.valid)
+    if avoid is not None:                                   # (n, P, MAX_V): per row from here on
+        ban = F.one_hot(avoid.clamp(min=0), MAX_V).bool() & (avoid >= 0)[..., None]
+        per_row = legal[None] & ~ban
+        legal = torch.where(per_row.any(dim=-1, keepdim=True), per_row, legal[None].expand_as(per_row))
     tok = torch.zeros(n, P, dtype=torch.long)
     hidden = torch.ones(n, P, dtype=torch.bool)
     if fixed is not None:
-        pin = fixed >= 0
-        tok[:, pin] = fixed[pin]
-        hidden[:, pin] = False
+        fx = fixed if fixed.dim() == 2 else fixed[None, :].expand(n, -1)
+        pin = fx >= 0
+        tok = torch.where(pin, fx, tok)
+        hidden = ~pin
     c = None if cond is None else cond[None, :].expand(n, -1)
     free0 = hidden.sum(dim=1).clamp(min=1)
     for k in range(steps):

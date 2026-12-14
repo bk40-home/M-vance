@@ -134,6 +134,8 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 #define HALF_FRAMES 256u                        /* I2S half buffer: 5.8 ms (as sloopDX: the USB audio band is set for it) */
 #define HALF_WORDS (HALF_FRAMES * 2u)
 #define FELUCCA_OTA 1
+#define FELUCCA_SX_FRAMES 4u                    /* received SysEx held for the main loop (usb.c; Kris 13 Dec: a bank Send
+                                                   35 ms apart outlasts a screen redraw). +1.9 KB RAM */
 #define FELUCCA_CDC 0
 #ifndef FELUCCA_UAC
 #define FELUCCA_UAC 1                           /* USB audio to the computer (0: MIDI only, as zp12) */

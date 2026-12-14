@@ -16,7 +16,13 @@
  *              layer gives its UPPER (Alt: its LOWER), with that part's sync bytes (LFO1 / DELAY / CHORUS SYNC go
  *              with the part); the program's name stays (it is the UPPER patch's bytes 0..15)
  *   the wire   firmware/src/mv_xfer.h: no acknowledgement, so every message is followed by GAP_MS (the FM-1 holds
- *              one received message at a time) and the page reads each slot back (core.js) and compares
+ *              one received message at a time; from 13 Dec firmware, four) and the page reads each slot back (core.js)
+ *              and compares. (Kris 13 Dec, claude/jt80x0-bank-send-drops-proposal-2026-12-13.md, option 1) a message
+ *              that comes while the FM-1's main loop is still drawing is lost: the first of a transfer draws its
+ *              transfer screen (~80-150 ms on firmware before 13 Dec), so after a write's first message the page waits
+ *              WAKE_MS when nothing was sent for XFER_IDLE_MS; and each slot written is read back at once and written
+ *              again if it differs, up to TRIES times (core.js still checks every slot at the end, and reports one
+ *              that never took)
  *                identify   MIDI Universal Device Inquiry F0 7E 7F 06 01 F7; M-vance answers 7D (non-commercial),
  *                           family "MV", member "AN" (mv_xfer_ident, 2a). An M-Vsynth2 does not answer it: asked
  *                           its own way, so the page can name it
@@ -36,6 +42,9 @@
   const GAP_MS = 35;                       /* between two messages sent (sim/bank/fm1-midi.js GAP_MS) */
   const QUIET_MS = 3000;                   /* a read has stopped when nothing came for this long */
   const FIRST_MS = 5000;                   /* (the first answer of a read may take longer: the FM-1 may be busy) */
+  const TRIES = 3;                         /* a slot written: written again while it reads back different */
+  const WAKE_MS = 250;                     /* after a transfer's first message: the FM-1 draws its transfer screen */
+  const XFER_IDLE_MS = 1200;               /* (its screen goes after 1500 ms without a message: mvance.c XFER_HOLD) */
   /* mv_prog_perf_ok's ranges, byte by byte (mv_perf.h): MODE, SPLIT, BALANCE, VOICES, CH LO, CH UP, ARP PART,
    * LFO1 SYNC up / lo (< MV_LFO1_SYNC_N), DELAY SYNC (< MV_DSYNC_N), CHORUS SYNC (< MV_CSYNC_N), the spares 7-bit */
   const PF_MAX = [2, 127, 127, 6, 16, 16, 3, 22, 22, 10, 10, 23, 23, 127, 127, 127];
@@ -78,11 +87,21 @@
   }
   const nameOf = p => B.nameOf(p.up);
   const itemOf = p => B.itemFromSound(p);  /* bank-model's item: what perfMsgs and makeBankSyx take */
+  const fingerprint = p => toHex(p.up) + toHex(p.lo) + toHex(p.pf);
 
   /* ---- the wire (mv_xfer.h). One job at a time: a second waits for the first */
   let chain = Promise.resolve();
   const serial = fn => { const r = chain.then(fn, fn); chain = r.catch(() => {}); return r; };
-  async function sendPaced(io, msgs) { for (const m of msgs) { io.send(m); await sleep(GAP_MS); } }
+  let lastSent = 0;                        /* Date.now() of the last message sent (0 none yet) */
+  let pace = GAP_MS;                       /* a write's pacing: raised when a slower retry was what worked */
+  async function sendPaced(io, msgs, gap) {
+    for (let i = 0; i < msgs.length; i++) {
+      const idle = !lastSent || Date.now() - lastSent > XFER_IDLE_MS;
+      io.send(msgs[i]);
+      lastSent = Date.now();
+      await sleep(i === 0 && idle ? WAKE_MS : gap || GAP_MS);   /* (a new transfer: its screen before the rest) */
+    }
+  }
   const rsum = a => { let s = 0; for (const b of a) s += b; return (128 - (s % 128)) % 128; };
   /* Roland RQ1 (device 10h, model 00 06): ask for nn performances from slot pp */
   const rq1 = (pp, nn) => { const b = [0x03, pp, 0, 0, 0, nn, 0, 0]; return Uint8Array.from([0xF0, 0x41, 0x10, 0x00, 0x06, 0x11, ...b, rsum(b), 0xF7]); };
@@ -92,9 +111,10 @@
     const k = {0x00: 0, 0x40: 1, 0x42: 2, 0x70: 3}[m[8]];
     return k === undefined || m[7] >= NPROG ? null : {pp: m[7], k};
   }
-  /* read n programs from slot `from`: [patch] (null where one did not come whole) */
-  function readRange(io, from, n, onProgress) {
-    return serial(() => new Promise((ok, no) => {
+  /* read n programs from slot `from`: [patch] (null where one did not come whole). readRaw: inside a job already */
+  const readRange = (io, from, n, onProgress) => serial(() => readRaw(io, from, n, onProgress));
+  function readRaw(io, from, n, onProgress) {
+    return new Promise((ok, no) => {
       const got = new Map();                 /* pp -> its 4 messages */
       let whole = 0, t = 0, off = null;
       const finish = err => { clearTimeout(t); off(); if (err) { no(err); return; }
@@ -121,7 +141,22 @@
       });
       arm(FIRST_MS);
       io.send(rq1(from, n >= NPROG ? NPROG : n));
-    }));
+      lastSent = Date.now();
+    });
+  }
+  /* (option 1b) program p into slot: its 4 messages, then read back; again while different, TRIES in all. What it
+   * reads last is left for core.js's own check (a slot that never took is reported there, and stays marked) */
+  async function writeChecked(io, slot, p) {
+    const want = fingerprint(norm(p));
+    for (let t = 0; t < TRIES; t++) {
+      const gap = Math.max(pace, GAP_MS * (t + 1));   /* (again: slower, for an FM-1 whose every pass outlasts
+                                                   GAP_MS, as firmware before 13 Dec while its transfer screen shows) */
+      await sendPaced(io, B.perfMsgs(itemOf(p), 0x03, slot), gap);
+      let back = null;
+      try { back = (await readRaw(io, slot, 1))[0]; } catch (e) { back = null; }   /* (no answer: write it again) */
+      if (back && fingerprint(back) === want) { pace = gap; return t + 1; }   /* (what worked: the pace from now on) */
+    }
+    return 0;
   }
   /* who is there: M-vance answers the Universal Device Inquiry; an M-Vsynth2 its own IDENT (vs_xfer.h) */
   function ask(io, msg, match, ms) {
@@ -212,7 +247,7 @@
     return norm(q);
   }
 
-  FK.mvance = {sanitize, norm, nameOf, itemOf, fromHex, toHex, rq1, identityReply, PF_MAX, GAP_MS, take, swap, solo};   /* (the mock, the tests) */
+  FK.mvance = {sanitize, norm, nameOf, itemOf, fromHex, toHex, rq1, identityReply, PF_MAX, GAP_MS, WAKE_MS, TRIES, take, swap, solo};   /* (the mock, the tests) */
   FK.adapter = {
     id: "mvance",
     name: "JT-80x0",
@@ -229,7 +264,7 @@
     colourOf: () => "default",
     withName: (p, n) => { const up = Uint8Array.from(p.up); for (let i = 0; i < NAME; i++) { const c = (n.charCodeAt(i) || 32); up[i] = c >= 32 && c <= 125 ? c : 32; } return {up, lo: Uint8Array.from(p.lo), pf: Uint8Array.from(p.pf)}; },
     withColour: p => p,
-    fingerprint: p => toHex(p.up) + toHex(p.lo) + toHex(p.pf),
+    fingerprint,
     soundKey: p => toHex(p.up.subarray(NAME)) + toHex(p.lo.subarray(NAME)) + toHex(p.pf),   /* (names aside) */
     parseFile(name, bytes) {
       if (!/\.(syx|mid)$/i.test(name)) return null;
@@ -282,6 +317,7 @@
     actions: [{label: "Edit ▸", title: "Open this sound in the editor (sim/editor.html); Keep there puts it back here", run: edit}],
     device: {
       async identify(io) {
+        pace = GAP_MS;                         /* (a new connection: the pace learned again) */
         const id = await serial(() => ask(io, UNIVERSAL, identityReply, 1500));
         if (id) return id;
         const vs = await serial(() => ask(io, VS_IDENT, vsReply, 800));
@@ -290,7 +326,7 @@
       },
       read: (io, bank, size, onProgress) => readRange(io, 0, size, onProgress),
       readSlot: async (io, bank, slot) => (await readRange(io, slot, 1))[0],
-      write: (io, bank, slot, p) => serial(() => sendPaced(io, B.perfMsgs(itemOf(p), 0x03, slot))),
+      write: (io, bank, slot, p) => serial(() => writeChecked(io, slot, p)),   /* (resolves: the tries it took, 0 never) */
       audition: (io, p) => serial(() => sendPaced(io, B.perfMsgs(itemOf(p), 0x01, 0x00))),
     },
     mock: () => FK.mockDevice(),

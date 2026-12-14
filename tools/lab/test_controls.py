@@ -18,6 +18,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import numpy as np
+
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import controls as C  # noqa: E402
@@ -82,6 +84,59 @@ j = C.Controls.from_json({"text": "x", "category": "nonsense", "sliders": {"brig
                           "switches": {"mono": True, "delay": False}})
 check(j.category is None and j.sliders["brightness"] == 1.0 and j.switches["mono"] is True
       and C.Controls.from_json(j.to_json()).to_json() == j.to_json(), "Controls JSON: clamped, cleaned, round trip")
+
+# 7 structure (13 Dec): switches and pickers read from the bytes; words set them; similar_library
+c7 = C.from_text("sync lead with x-mod, moog 24db, no ring")
+check(c7.switches["sync"] is True and c7.switches["xmod"] is True and c7.switches["ring"] is False
+      and c7.picks == {"osc1": None, "osc2": None, "filter": "MOOG", "slope": "-24dB/oct"},
+      f"words: sync, x-mod, moog, 24db, no ring ({ {k: v for k, v in c7.switches.items() if v is not None} }, {c7.picks})")
+params7 = [{"offset": o, "min": 0, "max": mx} for o, mx in ((21, 1), (22, 127), (30, 10), (33, 5), (34, 1), (39, 6),
+                                                              (40, 1))]
+lim7 = C.allowed(c7, params7)
+check(lim7[34] == {1} and lim7[22] == set(range(1, 128)) and lim7[21] == {0} and lim7[39] == {4} and lim7[40] == {1},
+      f"allowed: sync on, x-mod > 0, ring off, MOOG, -24 dB ({ {k: (sorted(v)[:3], len(v)) for k, v in lim7.items()} })")
+p7 = bytearray(248)
+p7[34], p7[22], p7[39], p7[40] = 1, 30, 4, 1
+check(C.satisfies(bytes(p7), c7) and C.structure_ok(bytes(p7), c7), "satisfies / structure_ok: a matching patch")
+p7[22] = 0
+check(not C.satisfies(bytes(p7), c7) and not C.structure_ok(bytes(p7), c7), "satisfies: x-mod 0 fails 'x-mod'")
+check(C.structure(bytes(239))["noise"] is False and C.byte_at(bytes(239), 243) == 0, "structure: a JP-8000 patch")
+q7 = c7.query()
+check("voice" not in q7.want and "voice" not in q7.avoid, "query: structure switches stay out of the tag filter")
+
+
+class _X:                                             # a library sound, as search.Sound has it (the fields used)
+    def __init__(self, data, family):
+        self.data, self.family = data, family
+
+
+class _S:
+    pass
+
+
+lib = _S()
+rng7 = np.random.default_rng(7)
+lib.sounds, claps = {}, {}
+for i in range(40):
+    d = bytearray(248)
+    d[30], d[34], d[39] = (5 if i < 20 else 0), (1 if i % 2 else 0), 2
+    lib.sounds[f"s{i}"] = _X(bytes(d), i)
+    v = rng7.standard_normal(8)
+    claps[f"s{i}"] = v / np.linalg.norm(v)
+db7 = sqlite3.connect(":memory:")
+db7.execute("CREATE TABLE take (sha_sound TEXT, note INT, silent INT, desc TEXT)")
+for i in range(40):
+    db7.execute("INSERT INTO take VALUES (?, 60, 0, ?)", (f"s{i}", json.dumps({"brightness_st": float(i)})))
+A7 = C.Attributes(db7)
+ref = bytearray(248)
+ref[30], ref[34], ref[39] = 5, 1, 2                     # SAW, sync on, LPF: s1, s3, ... s19 are built the same
+level, res7 = C.similar_library(lib, A7, bytes(ref), claps["s3"], {"brightness": 0.1}, 5, exclude=["s3"],
+                                clap_of=claps.get)
+same = all(r["sha"] in {f"s{i}" for i in range(1, 20, 2)} for r in res7)
+check(same and len(res7) == 5 and "s3" not in [r["sha"] for r in res7],
+      f"similar_library: 5 built the same (level: {level}), the reference itself left out")
+level8, res8 = C.similar_library(lib, A7, bytes(ref), None, None, 30, clap_of=claps.get)
+check(level8 != level and len(res8) == 30, f"similar_library: relaxes when too few match ({level8})")
 
 # 6
 try:

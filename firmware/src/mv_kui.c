@@ -15,6 +15,7 @@ static struct {
     uint8_t full;                               /* the whole screen at the next draw */
     uint8_t roll_all;                           /* the roll's every part at its next draw */
     uint8_t xfer_was;                           /* the transfer's screen showed at the last draw */
+    uint8_t xfer_step;                          /* its bands drawn so far, one a pass (Kris 13 Dec: see mv_kui_draw) */
     uint8_t edited;                             /* the program differs from its slot (this draw) */
     uint32_t prog_t;                            /* PRESETS last turned (fm1_ms; 0 never) */
 #if BOARD_SMK37
@@ -101,6 +102,7 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_TOUCH: *idx = u->touch; return 2;
     case P_PVELO: *idx = u->pvelo; return 2;
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
+    case P_GLIDE: *idx = eng.perf[MV_PF_GLIDE(ui_part(&eng, p, &both))] == MV_GLIDE_CHORD; return MV_GLIDE_N;
     case P_CSYNC: *idx = eng.perf[MV_PF_CSYNUP]; return MV_CSYNC_N;
     case P_DSYNC: *idx = eng.perf[MV_PF_DSYNUP]; return MV_DSYNC_N;
     case P_SV + 3: *idx = u->sv_mode; return 4;
@@ -1338,7 +1340,7 @@ static uint32_t page_kind(const ui_page_t *pg)
     case 59: return G_TONE;
     case 61: return G_MFX;
     case 63: case P_DSYNC: return G_DELAY;
-    case 71: return G_VOICE;
+    case 71: case P_GLIDE: return G_VOICE;
     case 243: return G_UNISON;
     case P_PF + MV_PF_MODE: return G_PERF1;
     case P_PF + MV_PF_VSPLIT: return G_PERF2;
@@ -1539,13 +1541,17 @@ static void kui_home(void)
     kui_foot();
 }
 
-static void kui_blank_cells(void)
+static void kui_blank_cell(uint32_t k)
 {
     kit_knob_t kn;
-    uint32_t k;
     kn.w = KIT_W_NONE; kn.lab = ""; kn.val[0] = 0; kn.n = 0; kn.idx = 0; kn.hot = 0; kn.mod = 0;
     kn.v = 0; kn.c = 0; kn.m0 = 0; kn.m1 = 0;
-    for (k = 0; k < 4u; k++) kit_cell(k, &kn);
+    kit_cell(k, &kn);
+}
+static void kui_blank_cells(void)
+{
+    uint32_t k;
+    for (k = 0; k < 4u; k++) kui_blank_cell(k);
 }
 
 void mv_kui_draw(void)
@@ -1554,7 +1560,10 @@ void mv_kui_draw(void)
 #if MV_XFER
     {
         const uint8_t x = (uint8_t)(xfer_slots && xfer_busy());
-        if (x != KU.xfer_was) { KU.xfer_was = x; KU.full = 1; }   /* a transfer started or ended: all again */
+        if (x != KU.xfer_was) {                 /* a transfer started (its bands, one a pass) or ended (all again) */
+            KU.xfer_was = x;
+            if (x) { kit_bands(); KU.xfer_step = 0; } else KU.full = 1;
+        }
     }
 #endif
     if (KU.full) { kit_full(); KU.full = 0; KU.roll_all = 1; }
@@ -1570,15 +1579,19 @@ void mv_kui_draw(void)
     }
 #if MV_XFER
     if (KU.xfer_was) {                          /* the transfer: what it does, and how far */
+        /* (Kris 13 Dec, jt80x0-bank-send-drops-proposal-2026-12-13.md, option 3) a sender paces its messages ~35 ms
+         * apart and USB holds only a few: so no pass draws for long. No full clear at the start (kit_bands); the
+         * bands one a pass (head and footer, the panel, then a cell each: each under ~35 ms at 12 MHz); after that
+         * the panel's count at most every XFER_PANEL_MS, and the footer stays as it is */
+        enum { XFER_PANEL_MS = 250u };
         const uint32_t n = xfer.tx_n ? xfer.tx_n : xfer.rx_n, slot = xfer.tx_n ? (uint32_t)xfer.dump_pp : xfer.last_slot;
-        char r[16];
         kit_head("USB", KT.accent, xfer.tx_n ? "SENDING" : "RECEIVING", 0, 0, 0, kui_voices(), MV_NV);
+        if (KU.xfer_step == 0u) { kit_foot("XFER", "", KT.text, "USB", KT.accent); KU.xfer_step = 1; return; }
         if (slot < MV_NPROG) k2(ks(KU.la, "PROGRAM "), slot + 1u); else KU.la[0] = 0;
         ks(ku(KU.lb, n), " MESSAGES");
-        kit_panel(kui_render, G_XFER, hstr(hstr(2166136261u, KU.la), KU.lb), 0u);
-        kui_blank_cells();
-        ks(ku(r, n), " MSG");
-        kit_foot("XFER", "", KT.text, r, KT.accent);
+        if (KU.xfer_step == 1u) { kit_panel(kui_render, G_XFER, hstr(hstr(2166136261u, KU.la), KU.lb), 0u); KU.xfer_step = 2; return; }
+        if (KU.xfer_step < 6u) { kui_blank_cell(KU.xfer_step - 2u); KU.xfer_step++; return; }
+        kit_panel(kui_render, G_XFER, hstr(hstr(2166136261u, KU.la), KU.lb), XFER_PANEL_MS);
         return;
     }
 #endif

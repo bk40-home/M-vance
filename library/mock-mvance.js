@@ -9,7 +9,13 @@
  *                            SINGLE + PANEL SELECT LOWER: that performance's patches swapped, as xf_panel;
  *                            a patch through the parser's clamps; the own bytes refused whole when out of range)
  * A bad checksum or another maker's message: ignored. Holds the factory bank to start; nothing is kept after the page
- * closes. */
+ * closes.
+ * opts.fw (Kris 13 Dec, jt80x0-bank-send-drops-proposal-2026-12-13.md; the tests): the FM-1's USB and main loop as
+ * they lose messages. {hold, pass, first, lose}: received messages held for the main loop (usb.c FELUCCA_SX_FRAMES;
+ * a message arriving with `hold` already waiting is dropped), the main loop takes one a pass, a pass `pass` ms, but
+ * `first` ms for the first message of a transfer (the transfer screen drawn: none came for 1500 ms, mvance.c
+ * XFER_HOLD); lose(m): true drops message m on arrival (a test's own loss). dev.lost counts what was dropped.
+ * Firmware before 13 Dec: {hold: 1, pass: 40, first: 150}; after: {hold: 4, pass: 10, first: 35}. */
 (function (G) {
   "use strict";
   const FK = G.FK;
@@ -59,41 +65,65 @@
     const dev = {
       slots, temp: copy(slots[0]), played: [], log: [],
       version: [0, 0, 0, 0],                    /* (the identity reply's version bytes) */
+      lost: 0,
       send(bytes) {
         const m = Array.from(bytes);
-        if (m[0] === 0xF0 && m[1] === 0x7E && m[3] === 0x06 && m[4] === 0x01 && m.length === 6) {   /* who are you */
-          dev.log.push("ident");
-          emit([0xF0, 0x7E, 0x10, 0x06, 0x02, 0x7D, 0x4D, 0x56, 0x41, 0x4E, ...dev.version, 0xF7]);
-          return;
-        }
-        if (m.length < 12 || m[0] !== 0xF0 || m[1] !== 0x41 || m[3] !== 0x00 || m[4] !== 0x06) return;
-        if (rsum(m.slice(6, m.length - 2)) !== m[m.length - 2]) return;   /* a bad sum: refused */
-        const [a3, a2, a1, a0] = m.slice(6, 10);
-        if (m[5] === 0x11 && m.length === 16) {                          /* RQ1 */
-          if (a3 === 0x03 && a2 < 64) {
-            const nn = Math.min(m[11] || 1, 64 - a2);
-            dev.log.push("read " + a2 + " " + nn);
-            let k = 0;
-            for (let pp = a2; pp < a2 + nn; pp++) for (const x of dump(slots[pp], 0x03, pp)) emit(x, 1 + k++);
-          } else if (a3 === 0x01 && a2 === 0x00) {
-            let k = 0;
-            for (const x of dump(dev.temp, 0x01, 0x00)) emit(x, 1 + k++);
-          }
-          return;
-        }
-        if (m[5] !== 0x12) return;
-        const d = m.slice(10, m.length - 2);
-        if (a3 === 0x01 && a2 === 0x00) {                                /* what plays */
-          const t = copy(dev.temp);
-          if (apply(t, route(0x41, a1), a0, d)) { panel(0x41, t, a1, a0, d); dev.temp = t; if (a1 === 0x70) dev.played.push(copy(t)); }
-        } else if (a3 === 0x03 && a2 < 64) {                             /* a slot */
-          const t = copy(slots[a2]);
-          if (apply(t, route(a2 + 1, a1), a0, d)) { panel(a2 + 1, t, a1, a0, d); slots[a2] = t; dev.log.push("write " + a2 + " " + a1.toString(16)); }
-        }
+        if (!o.fw) { take(m); return; }
+        fwIn(m);
       },
       listen(f) { listeners.add(f); return () => listeners.delete(f); },
       close() { listeners.clear(); },
     };
+    /* opts.fw: what USB holds, and the main loop's passes (one message each) */
+    const q = [];
+    let busyUntil = 0, lastIn = -1e9, timer = 0;
+    function fwRun() {
+      const now = Date.now();
+      while (q.length && busyUntil <= now) {
+        const m = q.shift(), first = now - lastIn > 1500;
+        lastIn = now;
+        busyUntil = now + (first ? o.fw.first : o.fw.pass);
+        take(m);
+      }
+      if (q.length && !timer) timer = setTimeout(() => { timer = 0; fwRun(); }, Math.max(1, busyUntil - Date.now()));
+    }
+    function fwIn(m) {
+      fwRun();
+      if ((o.fw.lose && o.fw.lose(m)) || q.length >= o.fw.hold) { dev.lost++; return; }
+      q.push(m);
+      fwRun();
+    }
+    function take(m) {
+      if (m[0] === 0xF0 && m[1] === 0x7E && m[3] === 0x06 && m[4] === 0x01 && m.length === 6) {   /* who are you */
+        dev.log.push("ident");
+        emit([0xF0, 0x7E, 0x10, 0x06, 0x02, 0x7D, 0x4D, 0x56, 0x41, 0x4E, ...dev.version, 0xF7]);
+        return;
+      }
+      if (m.length < 12 || m[0] !== 0xF0 || m[1] !== 0x41 || m[3] !== 0x00 || m[4] !== 0x06) return;
+      if (rsum(m.slice(6, m.length - 2)) !== m[m.length - 2]) return;   /* a bad sum: refused */
+      const [a3, a2, a1, a0] = m.slice(6, 10);
+      if (m[5] === 0x11 && m.length === 16) {                          /* RQ1 */
+        if (a3 === 0x03 && a2 < 64) {
+          const nn = Math.min(m[11] || 1, 64 - a2);
+          dev.log.push("read " + a2 + " " + nn);
+          let k = 0;
+          for (let pp = a2; pp < a2 + nn; pp++) for (const x of dump(slots[pp], 0x03, pp)) emit(x, 1 + k++);
+        } else if (a3 === 0x01 && a2 === 0x00) {
+          let k = 0;
+          for (const x of dump(dev.temp, 0x01, 0x00)) emit(x, 1 + k++);
+        }
+        return;
+      }
+      if (m[5] !== 0x12) return;
+      const d = m.slice(10, m.length - 2);
+      if (a3 === 0x01 && a2 === 0x00) {                                /* what plays */
+        const t = copy(dev.temp);
+        if (apply(t, route(0x41, a1), a0, d)) { panel(0x41, t, a1, a0, d); dev.temp = t; if (a1 === 0x70) dev.played.push(copy(t)); }
+      } else if (a3 === 0x03 && a2 < 64) {                             /* a slot */
+        const t = copy(slots[a2]);
+        if (apply(t, route(a2 + 1, a1), a0, d)) { panel(a2 + 1, t, a1, a0, d); slots[a2] = t; dev.log.push("write " + a2 + " " + a1.toString(16)); }
+      }
+    }
     return dev;
   };
 })(typeof window !== "undefined" ? window : globalThis);

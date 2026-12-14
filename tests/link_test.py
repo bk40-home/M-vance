@@ -129,7 +129,7 @@ def main():
             check(s1.lo == s2.lo and s1.pf == s2.pf, "the lower patch and performance bytes untouched")
 
         # 4 a performance byte (PERFORM 1/2 MODE) goes out on 01 00 70 00
-        glo = [f"{1000 + 200 * k} btn {BTN_GLO}\n" for k in range(3)]   # PLAY MODE 1/2, 2/2, PERFORM 1/2
+        glo = [f"{1000 + 200 * k} btn {BTN_GLO}\n" for k in range(4)]   # PLAY MODE 1/3, 2/3, 3/3, PERFORM 1/2
         _, m = run(exe, tmp, "d", [sx_line(500, RQ_TEMP)] + glo + [f"2000 enc {ENC_KNOB1} 1\n"], 3000)
         rep = m[4:]
         check(len(rep) == 1 and addr(rep[0]) == (1, 0, 0x70, 0) and data(rep[0]) == b"\x01",

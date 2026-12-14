@@ -185,6 +185,88 @@ renders the same way. Each result shows its measured value against each ticked s
 python tools/lab/test_controls.py             # parsing, switch constraints, percentiles, the sampler's allow
 ```
 
+## Words, ratings and taste (step 2, V1 + V2)
+
+- **Vocabulary** (`vocab.py`): about 250 built-in words and phrases ("lush", "airy", "punchy", "hoover", "cinematic",
+  ...) each set part of the controls. The page shows the words it read (your own outlined) and the ones it did not
+  know (dashed): set the controls the way you mean it and **Save word**; your words live in `.lab/words.json` and
+  win over built-in ones.
+- **Ratings** (`feedback.py`): 👍 / 👎 under each Search or Create result, and **nudge** (brighter, darker, more or less
+  movement, longer, shorter, wider, narrower, softer or harder attack). Kept in `.lab/feedback.db`.
+- **Nudges teach words**: each nudge moves the description's words that set that attribute by 5 (saved as your
+  words), so "lush" comes to mean what you mean by it.
+- **Taste**: from 12 ratings (3 of each kind) a small model learns what you like (measured attributes, distance to
+  the sliders, the CLAP sound). It reports how many unseen ratings it predicts against plain guessing, and reranks
+  only when it beats guessing.
+
+```
+python tools/lab/test_feedback.py             # vocabulary, store, word tuning, taste model
+```
+
+## Structure and Similar (13 Dec)
+
+The structure of a patch is read straight from its bytes, so it is exact. Switches: sync, ring, x-mod and noise.
+Pickers: OSC1 wave, OSC2 wave, filter type and slope. Words such as "sync", "x-mod", "ring mod", "moog" and "24db" set
+them, and "no sync" turns sync off. Search keeps only patches built that way; Create pins them in every candidate.
+
+**similar** on any result finds library patches built the same way (OSC1 and OSC2 waves, filter, sync, ring,
+x-mod), ranked by how close they sound (0.6 x CLAP + 0.4 x the measured attributes), one per family. When fewer
+than asked match exactly, the match is loosened step by step, and the title says what was kept. An exact copy
+under another name is left out.
+
+## Favourites and Variations (F1, F2: 13 Dec)
+
+**Favourite banks (F1).** Add your best banks on the page (side panel, **Add bank...**: one or more .syx / .mid
+files) or from the command line:
+
+    python tools/lab/favourites.py add "path/Alan_Marcero_-_Trance_Soundset_A.mid" [more files]
+    python tools/lab/favourites.py list
+    python tools/lab/favourites.py remove "Alan Marcero - Trance Soundset A"
+
+The sounds are kept in `.lab/favourites.json`, which stays on this computer (git-ignored). Left out: incomplete
+patches, INIT copies, and a sound already held by another bank. A performance part still called INIT PATCH is
+shown as "<performance name> U" or "L". Tick **Favourites only** (Search) and Search and Similar take only these
+sounds. Create does not use it yet: training toward the favourites is step 3 (F3).
+
+**Variations (F2).** New patches made from one patch: pick a favourite (Bank, Patch) in Variations mode, or press
+**vary** on any result. The model hides the chosen **Amount** of the source's live settings (15, 25, 40 or 60 %,
+each candidate a little more or less) and fills them back in, conditioned on how the source sounds. A hidden setting
+always comes back different, so the Amount is what changes.
+
+- Kept as the source has it: OSC1 and OSC2 waves, filter type and slope, sync, ring, voice mode; x-mod stays off or
+  on. Set switches still pin.
+- Never a copy: each result is at least 6 live settings from the source, from every library patch and from the
+  other results.
+- Ranked by how like the source it sounds: 0.6 x CLAP cosine + 0.4 x closeness of the measured attributes. Ticked
+  sliders move that target, and the taste model's bonus applies once it is active.
+- Named after the source with a mark ("LD SUPERSAW ~1"). The source plays at the top of the list (not in the bank).
+  **More** gives a fresh batch of the same source.
+
+Before sharing a variation of a commercial patch, rename it, and prefer the higher Amounts: a close version is
+arguably still the original designer's work.
+
+## Bank Builder (13 Dec)
+
+A 64-slot user bank made from your favourite banks, picked by ear. Open **Bank Builder** at the top of the
+Patch Lab page (or http://localhost:8766/bank), type a name and press **Make a bank**. Filling all 64 slots takes
+about a minute.
+
+- **Layout:** 1-16 leads, 17-28 pads and strings, 29-40 basses, 41-48 plucks and arps, 49-56 sync and sequence,
+  57-64 FX and other. Each slot's kind can be changed, which gives it a new source.
+- **Each slot** offers its favourite, marked *original*, plus three new patches bred from it. A breed takes one to
+  three whole sections (oscillators, filter, amp, LFOs, effects) from a similar favourite and the rest from the
+  slot's favourite, then nudges 2-4 settings. It must be at least 6 live settings from every library patch and from
+  both parents, and must sound. Each favourite family supplies at most one slot, so a reused patch cannot fill
+  two slots. Sources are taken from your favourite banks in turn.
+- **On each slot:** click a candidate to keep it (the pick is used until you do). **new** makes three more breeds,
+  **source** gives the slot a different favourite, **vary** adds two Variations of the kept one (needs the G3 model),
+  the arrow moves the slot up, and the lock keeps the slot out of refills. The name box is the exported name.
+- **Export** writes `bank-perf.syx` and `bank.mid` (64 performances: JP-8080, JT-8000 and M-vance read these as a
+  bank) and `bank-user.syx` (64 user patches). The page says which slots are originals: a bank with any is for your
+  own use only.
+
+Banks are kept in `.lab/banks/<name>/` (local, git-ignored). Breeding needs no PyTorch; vary does.
+
 ## In the browser
 
 Double-click `tools/lab/start-lab.bat` (Windows; it starts the server in WSL with the venv), or in WSL:
@@ -232,5 +314,9 @@ so a browser-only version later swaps that interface and keeps the page.
 | `test_g3.py` | G3 checks |
 | `g3gen.py`, `test_g3gen.py` | G3-2: create patches from a description; its checks |
 | `controls.py`, `test_controls.py` | Category, slider and switch controls; their checks |
+| `vocab.py`, `feedback.py`, `test_feedback.py` | Words (built-in and yours), ratings, taste; their checks |
+| `preview.py` | The phrase each result plays on the page |
+| `bank.py`, `bank.html`, `test_bank.py` | The Bank Builder: breeding, slots and export; its page; its checks |
+| `favourites.py`, `test_favourites.py` | F1: favourite banks; checks for them, the favourites filter and the Variations sampler |
 | `serve.py`, `lab.html`, `start-lab.bat` | The Patch Lab page: a local server and the page it serves |
 | `test_tail.py` | The tail-address fix in the firmware, `make_bank.py` and the web library (needs `build/mid2bank`, Node) |

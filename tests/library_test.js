@@ -145,5 +145,41 @@ if (fs.existsSync(hostDump)) {
   /* a silent device: identify says so */
   const mute = {send() {}, listen() { return () => {}; }, close() {}};
   await assert.rejects(A.device.identify(mute), /no answer/); n++;
-  console.log("library_test: " + n + " ok (64 factory programs, the bank .syx, the mock FM-1)");
+
+  /* 5. a bank Send on an FM-1 that loses messages (Kris 13 Dec, claude/jt80x0-bank-send-drops-proposal-2026-12-13.md) */
+  const OLD = {hold: 1, pass: 40, first: 150}, NEW = {hold: 4, pass: 10, first: 35};
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const quiet = () => sleep(1600);              /* (the FM-1's transfer screen gone: the next message is a first) */
+  {   /* the fault as it was: firmware before 13 Dec, the page's old pacing (35 ms, no read back): LOWER lost */
+    const dev = FK.mockDevice({fw: OLD});
+    const p = fac[40];
+    for (const m of B.perfMsgs(M.itemOf(p), 0x03, 2)) { dev.send(m); await sleep(M.GAP_MS); }
+    await sleep(200);
+    assert.ok(dev.lost >= 1, "the old pacing loses a message on the old firmware");
+    assert.notEqual(fp(dev.slots[2]), fp(fac[40]), "so the slot is not what was sent");
+    assert.equal(M.toHex(dev.slots[2].up), M.toHex(fac[40].up), "(its UPPER, the part heard in SINGLE, came)");
+    n++;
+  }
+  const SEND = [3, 4, 5, 10, 11, 20, 30, 31, 47, 48, 62, 63];   /* 12 slots, each given another program */
+  const progFor = s => fac[(s + 17) % 64];
+  for (const [name, fw] of [["old", OLD], ["new", NEW]]) {
+    await quiet();
+    const dev = FK.mockDevice({fw});
+    const tries = [];
+    for (const s of SEND) tries.push(await A.device.write(dev, 0, s, progFor(s)));
+    assert.ok(tries.every(t => t >= 1), name + " firmware: every slot took (tries " + tries.join(" ") + ")");
+    const back = await A.device.read(dev, 0, 64, () => {});
+    back.forEach((p, s) => assert.equal(fp(p), fp(SEND.includes(s) ? progFor(s) : fac[s]), name + ": slot " + (s + 1)));
+    if (fw === NEW) { assert.equal(dev.lost, 0, "the new firmware loses none"); assert.ok(tries.every(t => t === 1)); }
+    n++;
+  }
+  {   /* a slot that never takes: reported (write resolves 0) after TRIES, and the Send goes on */
+    await quiet();
+    const dev = FK.mockDevice({fw: {...NEW, lose: m => m[5] === 0x12 && m[7] === 9 && m[8] === 0x42}});
+    assert.equal(await A.device.write(dev, 0, 9, fac[50]), 0, "never took");
+    assert.equal(dev.log.filter(x => x === "read 9 1").length, M.TRIES, "read back after each try");
+    assert.equal(await A.device.write(dev, 0, 12, fac[51]), 1, "the next slot: as ever");
+    n++;
+  }
+  console.log("library_test: " + n + " ok (64 factory programs, the bank .syx, the mock FM-1, a lossy FM-1)");
 })().catch(e => { console.error(e); process.exit(1); });
