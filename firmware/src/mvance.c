@@ -738,6 +738,7 @@ static void app_main(void)
     uint8_t pad_note[16] = {0}, ext_note[FM1_NKEY] = {0};
     uint32_t pad_ch[16] = {0}, ext_ch[FM1_NKEY] = {0};   /* (their channels out, as held_ch) */
     smk_pw_t wheel = {0};
+    smk_mw_t mwheel = {0};                      /* the mod wheel (smk_wheel.h) */
     smk_pad_events = 1;                         /* the pads as events (smk_pad_take): they play here, lit while they sound */
 #endif
 #ifdef DINGHY_DOCK
@@ -920,9 +921,35 @@ pass:
             if (vel) { pad_note[pad] = (uint8_t)(base + WHITE[w]); pad_ch[pad] = key_on(pad_note[pad], vel); }
             else if (pad_note[pad]) { key_off(pad_note[pad], pad_ch[pad]); pad_note[pad] = 0; }
         }
-        {
-            int32_t bd = smk_pw_bend(&wheel, fm1_in.wheel[0], fm1_ms);   /* 1/4096 semitone over +-2 st */
-            eng.bend14 = mv_clamp(bd, -8192, 8191); /* +-2 st = +-8192: the MIDI scale; the patch sets the range */
+        if (fm1_in.frames >= SMK_WHEEL_SETTLE) {   /* the wheels (M-Vsynth2 #15): the bend and the mod wheel (CC 1:
+               LFO2 in), played and sent out on the keys' channel(s). Each is written only when it moves, so a bend or
+               CC 1 from MIDI in stays until the wheel is touched. Bend out: when its top 7 bits change and at the centre,
+               not every count */
+            static int32_t pw_last, mw_last;    /* (0: as the engine starts) */
+            static uint32_t pw_sent = 8192u;
+            const int32_t bd = mv_clamp(smk_pw_bend(&wheel, fm1_in.wheel[0], fm1_ms), -8192, 8191);   /* +-2 st = +-8192,
+                                                   the MIDI scale; the patch sets the range */
+            const int32_t mw = smk_mw_value(&mwheel, fm1_in.wheel[1]);
+            if (bd != pw_last || mw != mw_last) {
+                const uint32_t cu = part_ch(MV_PART_UP), cl = part_ch(MV_PART_LO);
+                const int two = eng.perf[MV_PF_MODE] != MV_KEY_SINGLE && cl != cu;
+                if (bd != pw_last) {
+                    const uint32_t o = (uint32_t)(bd + 8192);
+                    pw_last = bd;
+                    eng.bend14 = bd;
+                    if ((o >> 7) != (pw_sent >> 7) || (o == 8192u && pw_sent != 8192u)) {
+                        pw_sent = o;
+                        midi_send(0xE0u | cu, o & 0x7Fu, o >> 7);
+                        if (two) midi_send(0xE0u | cl, o & 0x7Fu, o >> 7);
+                    }
+                }
+                if (mw != mw_last) {
+                    mw_last = mw;
+                    eng.wheel = (uint32_t)mw;
+                    midi_send(0xB0u | cu, 1u, (uint32_t)mw);
+                    if (two) midi_send(0xB0u | cl, 1u, (uint32_t)mw);
+                }
+            }
         }
 #endif
 
