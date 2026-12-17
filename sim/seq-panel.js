@@ -13,12 +13,12 @@
 //              folded in; transpose; quantize. Each change makes the lane's clip again from the file (an undo step)
 //   Send       the lane into its live track (heard at once, the playhead runs on; not kept in flash)
 //   Save       the lane into user clip 1..12 with a name (kept in flash once the sequencer is stopped and silent)
-//   the limit  a track holds 128 notes: a longer lane says so and is not sent. Factory clip downloads it as a .mid
+//   the limit  a track holds 256 notes: a longer lane says so and is not sent. Factory clip downloads it as a .mid
 //              with its tools/clips/clips.txt line, so mid2clip bakes it into the next build (no limit there) (3a)
 //   the shelf  clips kept in this browser (Shelve), to put back into a lane or download as .mid (7a)
 //   automation (Kris 20 Nov, 8a) under each roll, one CC at a time (seq-auto.js: draw, move, delete points); the list
 //              shows the CCs the lane has points for, then every CC of the sound (seq-ccs.js). A MIDI file's CCs come
-//              in with its notes (seq-midi.js). Points share the track's 256 events with the notes
+//              in with its notes (seq-midi.js). Points share the track's 512 events with the notes
 //   factory    Factory clips… (Kris 21 Nov: mvance-factory-clip-picker-proposal-2026-11-21.md): the dialog that picks
 //              which parts of which MIDI files mid2clip builds (seq-picker.js); its ▶U / ▶L put a part in a lane, the
 //              lane's unsent change shelved first, send it and Play
@@ -85,16 +85,26 @@ export function mountSeq(root, opts) {
       </div>
       <div class="lane-bar">
         <button data-a="send" class="primary" title="into the live track: heard at once, not kept in flash">Send to track</button>
-        <button data-a="save" title="into a user clip (1-12), kept in flash">Save to clip&hellip;</button>
+        <button data-a="save" title="into a user clip (1-16), kept in flash">Save to clip&hellip;</button>
         <button data-a="shelve" title="keep it in this browser's shelf">Shelve&hellip;</button>
         <button data-a="mid" title="download as a MIDI file">.mid</button>
-        <button data-a="factory" title="a .mid and its clips.txt line: mid2clip bakes it into the firmware (no 128-note limit)">Factory clip&hellip;</button>
+        <button data-a="factory" title="a .mid and its clips.txt line: mid2clip bakes it into the firmware (no 256-note limit)">Factory clip&hellip;</button>
         <button data-a="clear" title="no notes (Send to empty the track)">Clear</button>
         <button data-a="revert" title="back to the track as the device has it">Revert</button>
         <button data-a="undo" title="Ctrl+Z">Undo</button><button data-a="redo" title="Ctrl+Y">Redo</button>
         <button data-a="fit" title="the rows fitted to the notes again">Fit</button>
       </div>
-      <canvas class="roll" title="click: add a note · drag: move (alt: copy) · drag its end: resize · drag on nothing: select · wheel: velocity / scroll · Delete · arrows"></canvas>
+      <div class="lane-bar lane-edit" title="the selected notes (touch: no keyboard needed; Kris 16 Dec)">
+        <button data-r="all" title="Ctrl+A">All</button>
+        <button data-r="left" title="&larr;">&#9664; step</button><button data-r="right" title="&rarr;">step &#9654;</button>
+        <button data-r="down" title="&darr;">&minus;1</button><button data-r="up" title="&uarr;">+1</button>
+        <button data-r="oct-" title="Shift+&darr;">&minus;oct</button><button data-r="oct+" title="Shift+&uarr;">+oct</button>
+        <button data-r="shorter">shorter</button><button data-r="longer">longer</button>
+        <button data-r="vel-" title="wheel down">vel &minus;</button><button data-r="vel+" title="wheel up">vel +</button>
+        <button data-r="slide" title="S: each to the next start, so GLIDE MODE CHORD slides the chords">slide</button>
+        <button data-r="delete" title="Delete">delete</button>
+      </div>
+      <canvas class="roll" title="click: add a note · drag: move (alt: copy) · drag its end: resize · drag on nothing: select · wheel: velocity / scroll · Delete · arrows · S: slide"></canvas>
       <div class="lane-bar lane-autobar">
         <label>automation <select data-a="cc"></select></label>
         <span class="lane-autoinfo"></span>
@@ -257,10 +267,10 @@ export function mountSeq(root, opts) {
     if (!L.clip) return;
     const why = S.validate(L.clip);
     if (why) { status(`Not saved: ${why}.`, true); return; }
-    const a = prompt('Save into user clip (1-12):', '1');
+    const a = prompt(`Save into user clip (1-${S.NUSER}):`, '1');
     if (a == null) return;
     const k = parseInt(a, 10) - 1;
-    if (!(k >= 0 && k < S.NUSER)) { status(`"${a}" is not a user clip (1-12).`, true); return; }
+    if (!(k >= 0 && k < S.NUSER)) { status(`"${a}" is not a user clip (1-${S.NUSER}).`, true); return; }
     const name = prompt('Its name (6 characters):', (L.clip.name || L.from.replace(/^.*\s/, '')).slice(0, 6));
     if (name == null) return;
     if (dir.user[k] && !confirm(`User clip ${k + 1} holds "${dir.user[k].name}". Replace it?`)) return;
@@ -358,6 +368,12 @@ export function mountSeq(root, opts) {
 
   // ---- wiring ----
   root.addEventListener('click', (e) => {
+    const r = e.target.closest('button[data-r]');   // the roll's edit buttons (seq-roll.js cmd)
+    if (r) {
+      const lane = r.closest('.lane'), L = lane ? lanes[+lane.dataset.p] : null;
+      if (L && L.roll && !L.roll.cmd(r.dataset.r)) status('Select notes first (click one, or All).', true);
+      return;
+    }
     const b = e.target.closest('button[data-a]');
     if (!b) return;
     const lane = b.closest('.lane'), p = lane ? +lane.dataset.p : -1, a = b.dataset.a, L = lanes[p];

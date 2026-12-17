@@ -17,7 +17,7 @@ const A = { bars: 2, root: 48, quant: 1, name: '', events: S.eventsOf([{ t: 0, l
   { t: 96, len: 48, n: 51, v: 90 }, { t: 384, len: 96, n: 60, v: 127 }], 2) };
 const B = { bars: 8, root: 36, quant: 2, name: 'BASS1', events: S.eventsOf(Array.from({ length: 32 }, (_, i) => ({ t: i * 96, len: 40, n: 36 + (i % 4) * 3, v: 64 + i })), 8) };
 const W = { bars: 1, root: 50, quant: 0, name: '', events: S.eventsOf([{ t: 300, len: 134, n: 50, v: 100 }], 1) };
-const BIG = { bars: 8, root: 40, quant: 1, name: 'FULL', events: S.eventsOf(Array.from({ length: 128 }, (_, i) => ({ t: i * 24, len: 12, n: 40 + (i % 24), v: 100 })), 8) };
+const BIG = { bars: 8, root: 40, quant: 1, name: 'FULL', events: S.eventsOf(Array.from({ length: S.MAXEV / 2 }, (_, i) => ({ t: i * 12, len: 6, n: 40 + (i % 24), v: 100 })), 8) };   // (MAXEV / 2 notes on the 1/32 grid: 512 events since 16 Dec)
 
 // ---- the model on its own ----
 for (const [nm, c] of [['A', A], ['B', B], ['W', W], ['BIG', BIG]]) {
@@ -25,8 +25,8 @@ for (const [nm, c] of [['A', A], ['B', B], ['W', W], ['BIG', BIG]]) {
   check(same(S.eventsOf(S.notesOf(c), c.bars), c.events), `${nm}: notes -> events -> notes round trip`);
 }
 check(W.events[0].t === 50 && W.events[0].v === 0 && W.events[1].t === 300, 'W: the note over the loop end has its off first (tick 50)');
-check(BIG.events.length === 256, 'BIG: 256 events');
-check(S.validate({ ...BIG, events: [...BIG.events, { t: 3071, n: 1, v: 9 }, { t: 3071, n: 1, v: 0 }] }) !== null, 'more than 256 events: refused');
+check(BIG.events.length === S.MAXEV && S.MAXEV === 512, `BIG: ${S.MAXEV} events`);
+check(S.validate({ ...BIG, events: [...BIG.events, { t: 3071, n: 1, v: 9 }, { t: 3071, n: 1, v: 0 }] }) !== null, `more than ${S.MAXEV} events: refused`);
 check(S.validate({ ...A, bars: 1 }) !== null, 'a note past the loop: refused');
 check(S.validate({ ...A, events: [{ t: 0, n: 1, v: 9 }] }) !== null, 'an on without its off: refused');
 check(S.validate({ ...A, events: [{ t: 9, n: 1, v: 9 }, { t: 0, n: 1, v: 0 }] }) !== null, 'out of time order: refused');
@@ -41,7 +41,7 @@ for (const tt of [0, 0x13]) rd.expect(tt);
 // (a read comes head first: reorder the write's messages to read order)
 for (const [tt, c] of [[0, A], [0x13, B]]) { const ms = S.writeMsgs(tt, c); [ms.at(-1), ...ms.slice(0, -1)].forEach((m) => rd.feed(m)); }
 check(got.length === 2 && same(got[0][1].events, A.events) && same(got[1][1].events, B.events) && got[1][1].name === 'BASS1', 'SeqReader: two clips read back');
-check(S.writeMsgs(0x10, BIG).length === 9 && Math.max(...S.writeMsgs(0x10, BIG).map((m) => m.length)) === 140, 'BIG: 8 event messages + head, 140 bytes at most');
+check(S.writeMsgs(0x10, BIG).length === S.MAXEV / 32 + 1 && Math.max(...S.writeMsgs(0x10, BIG).map((m) => m.length)) === 140, `BIG: ${S.MAXEV / 32} event messages + head, 140 bytes at most`);
 const heads = [];
 new S.SeqReader({ onHead: (tt, h) => heads.push([tt, h]) }).feed(S.writeMsgs(1, W).at(-1));
 check(heads.length === 1 && heads[0][0] === 1 && heads[0][1].n === 2 && heads[0][1].bars === 1, 'an unasked head (a report) goes to onHead');

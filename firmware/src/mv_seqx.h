@@ -4,7 +4,7 @@
  *
  * The same JP-8080 framing as the program transfer (mv_xfer.h), in an area of M-vance's own (a JP ignores it):
  *   address 04 tt hh ll    tt  00 / 01        the live track UPPER / LOWER (what plays now: not kept in flash)
- *                              10 + k         user clip k + 1 (k 0..11: MV_CLIP_N)
+ *                              10 + k         user clip k + 1 (k 0..15: MV_CLIP_N)
  *                              20 + k         factory clip F(k + 1) (read only)
  *                          hh ll  the offset, 14 bits (hh x 128 + ll): the head at 0, event i at 32 + 4 i
  *   head (32 bytes)   0 'C'   1 format 2   2 LENGTH (bars, 1..32)   3 ROOT (7F: none)   4 QUANT (MV_SQQ_*)

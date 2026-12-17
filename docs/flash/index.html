@@ -9,10 +9,10 @@
      same update as tools/fm1_install.py). flash/build.sh copies this and the kit's files to docs/flash/; the Pages
      workflow puts the latest release's packages in docs/flash/firmware/ with latest.json (tools/flash_manifest.py)
      and fills __COUNT__ (the GoatCounter address, the repo variable GOATCOUNTER_URL; empty: nothing counted). -->
-<link rel="stylesheet" href="theme.css?v=1c29fe2">
-<link rel="stylesheet" href="flash.css?v=1c29fe2">
-<script src="theme.js?v=1c29fe2"></script>
-<script src="count.js?v=1c29fe2"></script>
+<link rel="stylesheet" href="theme.css?v=8a429f8">
+<link rel="stylesheet" href="flash.css?v=8a429f8">
+<script src="theme.js?v=8a429f8"></script>
+<script src="count.js?v=8a429f8"></script>
 
 <header class="kit-top">
   <span class="badge">FIRMWARE</span>
@@ -26,7 +26,7 @@
 </header>
 <main id="flash"></main>
 <script type="module">
-  import {mount} from "./flash.js?v=1c29fe2";
+  import {mount} from "./flash.js?v=8a429f8";
   mount(document.getElementById("flash"), {name: "JT-80x0", manifest: "firmware/latest.json",
     releases: "https://github.com/bk40-home/M-vance/releases"});
 </script>

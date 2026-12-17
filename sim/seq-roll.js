@@ -12,7 +12,9 @@
 //   drag a note's end     resize the selection                                alt + drag        copy the selection
 //   wheel over a note     velocity (the selection, if the note is in it)      wheel elsewhere   scroll the rows
 //   Delete / Backspace    delete the selection   Ctrl+A all   arrows: left / right a grid step, up / down a semitone
-//   (shift: an octave)    Ctrl+Z undo   Ctrl+Y / Ctrl+Shift+Z redo
+//   (shift: an octave)    Ctrl+Z undo   Ctrl+Y / Ctrl+Shift+Z redo   S slide (each selected note to the next start)
+// The panel's edit buttons (touch: no keyboard, no wheel) call cmd(name): delete, vel- / vel+, left / right, up / down,
+// oct- / oct+, shorter / longer, slide, all (Kris 16 Dec, SEQ EDIT step 2; the FM-1's own SEQ EDIT does the same).
 // Moves snap to the grid (opts.grid() ticks; 1 = free) and go round the loop. The roll never changes the clip itself:
 // each finished gesture calls opts.onEdit(notes, what) with the new notes (seq-model.js notesOf's form), and the panel
 // keeps the clip and the undo.
@@ -142,6 +144,35 @@ export class Roll {
     }
     return { notes: out, sel: nsel };
   }
+  // SLIDE (as mv_sedit.c mv_sed_slide): each selected note lasts to the next start of a note that starts elsewhere,
+  // + 1 tick, so chords overlap and GLIDE MODE CHORD slides them
+  slid() {
+    const len = this.clip.bars * BAR;
+    return this.notes.map((x, i) => {
+      if (!this.sel.has(i)) return x;
+      let best = Infinity;
+      for (const y of this.notes) { const dt = (((y.t - x.t) % len) + len) % len; if (dt && dt < best) best = dt; }
+      return best === Infinity ? x : { ...x, len: Math.min(best + 1, len - 1) };
+    });
+  }
+  // a command from the panel's buttons or the keys (see the top); false: nothing to do it to
+  cmd(name) {
+    if (!this.clip) return false;
+    if (name === 'all') { this.sel = new Set(this.notes.map((_, i) => i)); this.paint(); return true; }
+    if (!this.sel.size) return false;
+    const g = this.opts.grid() || PPQN / 4;
+    const mv = { left: [-g, 0], right: [g, 0], up: [0, 1], down: [0, -1], 'oct+': [0, 12], 'oct-': [0, -12] }[name];
+    if (mv) { const r = this.moved(mv[0], mv[1], false); this.sel = r.sel; this.commit(r.notes, 'move notes'); return true; }
+    if (name === 'delete') { const keep = this.notes.filter((_, i) => !this.sel.has(i)); this.sel = new Set(); this.commit(keep, 'delete notes'); return true; }
+    if (name === 'vel-' || name === 'vel+') {
+      const d = name === 'vel+' ? 8 : -8;
+      this.commit(this.notes.map((q, i) => (this.sel.has(i) ? { ...q, v: Math.max(1, Math.min(127, q.v + d)) } : q)), 'velocity');
+      return true;
+    }
+    if (name === 'shorter' || name === 'longer') { this.commit(this.resized(name === 'longer' ? g : -g), 'resize notes'); return true; }
+    if (name === 'slide') { this.commit(this.slid(), 'slide'); return true; }
+    return false;
+  }
   resized(dt) {
     const len = this.clip.bars * BAR;
     return this.notes.map((x, i) => (this.sel.has(i) ? { ...x, len: Math.max(1, Math.min(len - 1, x.len + dt)) } : x));
@@ -149,6 +180,7 @@ export class Roll {
   listen() {
     const cv = this.cv;
     cv.tabIndex = 0;
+    cv.style.touchAction = 'none';         // (a finger drags notes instead of scrolling the page)
     const pos = (e) => { const r = cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     cv.addEventListener('pointerdown', (e) => {
       if (!this.clip || e.button !== 0) return;
@@ -219,6 +251,7 @@ export class Roll {
       if (ctrl && (k === 'y' || k === 'Y')) { e.preventDefault(); this.opts.onKey('redo'); return; }
       if (ctrl && (k === 'a' || k === 'A')) { e.preventDefault(); this.sel = new Set(this.notes.map((_, i) => i)); this.paint(); return; }
       if (!this.sel.size) return;
+      if (!ctrl && (k === 's' || k === 'S')) { e.preventDefault(); this.cmd('slide'); return; }
       if (k === 'Delete' || k === 'Backspace') {
         e.preventDefault();
         const keep = this.notes.filter((_, i) => !this.sel.has(i));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // sim/seq-panel.js in jsdom against a pretend device that speaks area 04 as mv_seqx.c does: read, Open, Send, Save,
 // reports (Take / follow), Play / Stop, Clear; a MIDI file (the tool's loop, transpose, LENGTH, start, undo / redo,
-// Auto loop, over 128 notes); the roll's edits (add, delete, move, copy, velocity, Ctrl+Z); the shelf. Then the
+// Auto loop, over 256 notes); the roll's edits (add, delete, move, copy, velocity, Ctrl+Z); the shelf. Then the
 // Factory clips dialog (Kris 21 Nov): a folder, ticks, order, names, loops, Save / Open clips.txt, ▶ into a lane.
 //   npm i jsdom (anywhere on the module path), then: node sim/seq-panel-test.mjs
 let JSDOM;
@@ -125,10 +125,10 @@ click(lane(0).querySelector('[data-a="redo"]')); await settle();
 check(L0.clip.events.find((e) => e.v).n === 52 + 12, 'Redo');
 click(lane(0).querySelector('[data-a="auto"]')); await settle();
 check(L0.clip.bars === 2 && L0.clip.root === 48, 'Auto loop again: the tool loop, transpose reset');
-// a long part: over 128 notes, not sendable, factory clip offered
-const long = Array.from({ length: 200 }, (_, i) => ({ t: i * 48, len: 24, n: 40 + (i * 7) % 30, v: 100 }));
-await panel.openFile(1, asFile('long.mid', MI.writeMid({ bars: 25, events: S.eventsOf(long, 25) }, 'Long'))); await settle();
-check(lane(1).querySelector('[data-a="send"]').disabled && /factory clip/.test(lane(1).querySelector('.lane-info').textContent), 'over 128 notes: not sendable, factory clip offered');
+// a long part: over 256 notes (S.MAXEV / 2, 16 Dec), not sendable, factory clip offered
+const long = Array.from({ length: 300 }, (_, i) => ({ t: i * 40, len: 20, n: 40 + (i * 7) % 30, v: 100 }));
+await panel.openFile(1, asFile('long.mid', MI.writeMid({ bars: 32, events: S.eventsOf(long, 32) }, 'Long'))); await settle();
+check(lane(1).querySelector('[data-a="send"]').disabled && /factory clip/.test(lane(1).querySelector('.lane-info').textContent), 'over 256 notes: not sendable, factory clip offered');
 check(!lane(1).querySelector('[data-a="factory"]').disabled, 'Factory clip… enabled');
 
 // ---- P4: the roll edits ----
@@ -180,7 +180,7 @@ check(JSON.stringify(panel.lanes[1].clip.events) === JSON.stringify(L0.clip.even
     fileLike('Midi/song - one.mid', midFile([[null, []], ['Lead', qn(60, 4)], ['Bass', qn(36, 4)], ['Pad', qn(48, 4)]])),
     fileLike('Midi/two.mid', midFile([['MIDI Out', qn(62, 2)], ['MIDI Out', qn(64, 2)]])),
     fileLike('Midi/sub/arp.mid', midFile([['Arp', qn(70, 2, 24)]])),
-    fileLike('Midi/sub/long.mid', midFile([['Long', Array.from({ length: 256 }, (_, i) => [i * 12, 40 + (i * 7) % 41, 6])]])),   // (256 notes, no repeat: factory only)
+    fileLike('Midi/sub/long.mid', midFile([['Long', Array.from({ length: 300 }, (_, i) => [i * 12, 40 + (i * 7) % 41, 6])]])),   // (300 notes, no repeat: factory only)
     fileLike('Midi/readme.txt', new Uint8Array([1, 2, 3])),
   ];
   const pk = panel.picker, P = () => pk.state(), el = document.querySelector('.picker');
@@ -228,7 +228,7 @@ check(JSON.stringify(panel.lanes[1].clip.events) === JSON.stringify(L0.clip.even
   check(panel.shelf().length === before + 1, '▶U: the lane\'s unsent change kept on the shelf');
   statusLog.length = 0;
   click(el.querySelector('button[data-k="hear"][data-p="1"][data-r="sub/long.mid"]')); await settle();
-  check(statusLog.some(([m, bad]) => bad === true && /256 notes/.test(m)), '▶L on a 256-note part: refused (factory only), by name');
+  check(statusLog.some(([m, bad]) => bad === true && /300 notes/.test(m)), '▶L on a 300-note part: refused (factory only), by name');
   click(el.querySelector('button[data-k="close"]')); await settle();
   check(el.hidden, 'Close');
 }

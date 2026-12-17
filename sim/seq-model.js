@@ -12,7 +12,7 @@
 //              its note-off at the start (round the loop), as the FM-1 records it.
 //   a note     { t, len, n, v } the roll's view of an on / off pair (notesOf / eventsOf convert)
 //   a point    automation (Kris 20 Nov: mv_seq.h AUTOMATION): an event { t, n: its CC, v: 0x80 | value } (PT set).
-//              On the 4-tick grid (PT_GRID); never a note (notesOf, noteCount, ROOT leave it out); shares the 256.
+//              On the 4-tick grid (PT_GRID); never a note (notesOf, noteCount, ROOT leave it out); shares the 512.
 //              The roll edits notes, the automation lane points (pointsOf / withPoints convert); on the wire a point
 //              is 60 | t >> 9, (t >> 2) & 7F, CC, value
 //   tt         what an address names: 00 / 01 the live track UPPER / LOWER, 10 + k user clip k + 1, 20 + k factory
@@ -23,8 +23,8 @@
 export const PPQN = 96;                   // ticks a quarter (mv_seq.h MV_SEQ_PPQN)
 export const BAR = 4 * PPQN;              // ticks a bar (4/4)
 export const MAXBAR = 32;                 // LENGTH: 1..32 bars
-export const MAXEV = 256;                 // events a track or a user clip holds (128 notes)
-export const NUSER = 12;                  // user clips (mv_clip.h MV_CLIP_N)
+export const MAXEV = 512;                 // events a track or a user clip holds (256 notes; mv_seq.h MV_SEQ_NEV)
+export const NUSER = 16;                  // user clips (mv_clip.h MV_CLIP_N)
 export const HEAD = 32;                   // the head's bytes; events start at this offset
 export const CHUNK = 32;                  // events a message
 export const FL = { FLASH: 1, RO: 2, EMPTY: 4, PAT: 8 };   // head flags (PAT: a PATTERN clip, P1 ..: Kris 13 Dec)
@@ -37,7 +37,7 @@ export const isPoint = (e) => (e.v & PT) !== 0;
 
 export const TT = {
   track: (part) => part & 1,              // 0 UPPER, 1 LOWER
-  user: (k) => 0x10 + k,                  // k 0..11
+  user: (k) => 0x10 + k,                  // k 0..15
   fac: (k) => 0x20 + k,                   // k 0..95
 };
 export const ttName = (tt) => (tt < 2 ? ['UPPER', 'LOWER'][tt] : tt < 0x20 ? `user ${tt - 0x0f}` : `F${tt - 0x1f}`);
