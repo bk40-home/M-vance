@@ -92,6 +92,7 @@ void mv_seq_init(mv_seq_t *s)
         T->n = 0; T->next = 0; T->tick = 0; T->len = 0; T->nrec = 0; T->muted = 0;
         T->root = MV_SEQ_NOROOT; T->xpose = 0;
         T->rom = 0; T->rom_bytes = 0; T->rom_n = 0; T->rhave = 0; T->wraps = 0;
+        T->dirty = 0; T->src = MV_SEQ_NOSRC;
         for (k = 0; k < MV_SEQ_NTOUCH; k++) T->tch[k].used = 0;
         for (k = 0; k < 16u; k++) T->sound[k] = 0;
         for (k = 0; k < 128u; k++) T->played[k] = 0xFFu;
@@ -146,6 +147,7 @@ static void remove_ev(mv_seq_track_t *T, uint32_t i)
     uint32_t k;
     for (k = i; k + 1u < T->n; k++) T->ev[k] = T->ev[k + 1u];
     T->n--;
+    T->dirty = 1;
     if (i < T->next) T->next--;
 }
 
@@ -155,7 +157,7 @@ static int put_point(mv_seq_t *s, mv_seq_track_t *T, uint32_t tick, uint32_t cc,
 {
     uint32_t i = at_or_after(T, tick);
     for (; i < T->n && T->ev[i].tick == tick; i++)
-        if ((T->ev[i].vel & MV_SEQ_PT) && (T->ev[i].note & 127u) == cc) { T->ev[i].vel = (uint8_t)(MV_SEQ_PT | val); s->ver++; return 1; }
+        if ((T->ev[i].vel & MV_SEQ_PT) && (T->ev[i].note & 127u) == cc) { T->ev[i].vel = (uint8_t)(MV_SEQ_PT | val); T->dirty = 1; s->ver++; return 1; }
     if (T->n + 1u + T->nrec > MV_SEQ_NEV) return 0;   /* (full: the notes' note-offs come first) */
     insert(T, tick, cc, MV_SEQ_PT | val, 0);
     s->ver++;
@@ -262,6 +264,7 @@ static void insert(mv_seq_track_t *T, uint32_t tick, uint32_t note, uint32_t vel
     T->ev[lo].note = (uint8_t)(note | (skip ? MV_SEQ_SKIP : 0u));
     T->ev[lo].vel = (uint8_t)vel;
     T->n++;
+    T->dirty = 1;                               /* (a recording: the track no longer what its clip holds) */
     if (vel && !(vel & MV_SEQ_PT) && T->root == MV_SEQ_NOROOT) T->root = (uint8_t)note;   /* the first note-on:
                                                    TRANSPOSE's ROOT (a point is no note) */
     if (tick < T->tick) T->next++;              /* before the playhead: the next event to play moved up one */
@@ -350,11 +353,13 @@ void mv_seq_clear(mv_seq_t *s, uint32_t part, uint32_t what, mv_seq_emit_t emit,
             if (((T->ev[i].vel & MV_SEQ_PT) != 0u) == (what == MV_SQC_NOTES)) T->ev[k++] = T->ev[i];
         T->n = (uint16_t)k;
         T->next = (uint16_t)at_or_after(T, T->tick);
+        T->dirty = 1;
         s->ver++;
         return;
     }
     flush(T, part & 1u, emit, ctx);
     T->n = 0; T->next = 0; T->nrec = 0;         /* (the playhead runs on: an armed track records afresh) */
+    T->dirty = 1;
     T->rom = 0;                                 /* (a factory clip: left) */
     T->root = MV_SEQ_NOROOT; T->xpose = 0;      /* (TRANSPOSE: back to none) */
     s->ver++;
@@ -403,7 +408,18 @@ void mv_seq_load(mv_seq_t *s, uint32_t part, const mv_seq_ev_t *ev, uint32_t n, 
     T->n = (uint16_t)n; T->nrec = 0; T->rom = 0;
     T->next = (uint16_t)at_or_after(T, T->tick);   /* (the playhead runs on, from where it is) */
     T->root = (uint8_t)(root <= 127u ? root : MV_SEQ_NOROOT); T->xpose = 0;
+    T->dirty = 0;                               /* (the caller sets it for a page's write) */
     s->ver++;
+}
+
+void mv_seq_edit(mv_seq_t *s, uint32_t part, const mv_seq_ev_t *ev, uint32_t n, uint32_t root, mv_seq_emit_t emit,
+                 void *ctx)
+{
+    mv_seq_track_t *T = &s->t[part & 1u];
+    const int8_t x = T->xpose;
+    mv_seq_load(s, part, ev, n, root, emit, ctx);
+    T->xpose = x;                               /* (TRANSPOSE: as it was) */
+    T->dirty = 1;
 }
 
 void mv_seq_load_rom(mv_seq_t *s, uint32_t part, const uint8_t *rom, uint32_t bytes, uint32_t n, uint32_t root,
@@ -415,7 +431,13 @@ void mv_seq_load_rom(mv_seq_t *s, uint32_t part, const uint8_t *rom, uint32_t by
     T->rom = rom; T->rom_bytes = (uint16_t)bytes; T->rom_n = (uint16_t)n;
     rom_seek(T, T->tick);                       /* (the playhead runs on, from where it is) */
     T->root = (uint8_t)(root <= 127u ? root : MV_SEQ_NOROOT); T->xpose = 0;
+    T->dirty = 0;
     s->ver++;
+}
+
+void mv_seq_flush(mv_seq_t *s, uint32_t part, mv_seq_emit_t emit, void *ctx)
+{
+    flush(&s->t[part & 1u], part & 1u, emit, ctx);
 }
 
 void mv_seq_unrom(mv_seq_t *s, uint32_t part)

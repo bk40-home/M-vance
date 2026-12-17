@@ -10,6 +10,8 @@
 #define RL_KX 17                                /* the keys in the strip (x 0 .. 25): from x 17 */
 #define RL_FOOT_Y 220u
 #define RL_STEP_TK (MV_SEQ_PPQN / 4u)           /* a column: a 1/16, 24 ticks */
+#define RL_SEL 0x40u                            /* span trk: selected in SEQ EDIT */
+#define RL_T(s) ((uint32_t)(s)->trk & 1u)       /* a span's track */
 #define RL_BLUE RGB(90, 170, 255)               /* LOWER under UPPER (BOTH) */
 #define RL_LANE RGB(24, 24, 24)                 /* a white key's row */
 #define RL_GSTEP RGB(40, 40, 40)                /* a 1/16 line */
@@ -55,6 +57,7 @@ typedef struct {
     uint32_t len[2], bar, nbar;                 /* each track's loop (ticks); the bar shown (of trk's), its bars */
     int32_t col;                                /* the 1/16 column playing (-1: stopped, or another bar) */
     uint32_t lo;                                /* the lowest row's note */
+    const mv_sed_t *ed;                         /* SEQ EDIT shows (its cursor, its selection), else 0 */
 } rl_view_t;
 
 static void note_txt(char *s, uint32_t n)       /* "C#3" (C4 = 60) */
@@ -68,10 +71,53 @@ static void note_txt(char *s, uint32_t n)       /* "C#3" (C4 = 60) */
     s[i] = 0;
 }
 
+static char *rl_put(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
+static char *rl_num(char *p, uint32_t v)        /* v in decimal */
+{
+    char t[10];
+    uint32_t n = 0;
+    do { t[n++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    while (n) *p++ = t[--n];
+    *p = 0;
+    return p;
+}
+
+/* SEQ EDIT's foot line (Kris 16 Dec): STEP n/m, then the cursor's note (pitch, velocity, length in steps), or how
+ * many are selected, or EMPTY; TRACK FULL after a key that did not fit; a track that can't be edited says why */
+static void edit_foot(mv_roll_t *r, const mv_ui_t *u, const mv_engine_t *e, const rl_view_t *w)
+{
+    char s[40], nb[8], *p = s;
+    uint32_t key = 2166136261u;
+    const char *a;
+    const mv_sed_t *d = w->ed;
+    if (!d) {
+        const mv_seq_track_t *T = &e->seq.t[w->trk];
+        p = rl_put(p, T->rom && T->rom_n > MV_SEQ_NEV ? "OVER 256 NOTES: PLAY ONLY" : "SEQ EDIT");
+    } else {
+        const uint32_t nsel = mv_sed_nsel(d);
+        p = rl_put(p, "STEP "); p = rl_num(p, d->pos / d->grid + 1u); p = rl_put(p, "/"); p = rl_num(p, d->L / d->grid);
+        p = rl_put(p, "  ");
+        if (d->full) p = rl_put(p, "TRACK FULL");
+        else if (d->cur >= 0 && nsel == 1u) {
+            const mv_sed_note_t *n = &d->n[d->cur];
+            note_txt(nb, n->note); p = rl_put(p, nb);
+            p = rl_put(p, " V"); p = rl_num(p, n->vel);
+            p = rl_put(p, " L");
+            if (n->len < d->grid) p = rl_put(p, "<1");
+            else { if (n->len % d->grid) p = rl_put(p, "~"); p = rl_num(p, (n->len + d->grid / 2u) / d->grid); }
+        } else if (nsel) { p = rl_num(p, nsel); p = rl_put(p, " SELECTED"); }
+        else p = rl_put(p, "EMPTY");
+    }
+    (void)u;
+    for (a = s; *a; a++) key = (key ^ (uint8_t)*a) * 16777619u;
+    if (key != r->foot_key) { r->foot_key = key; RL_FOOT(s); }
+}
+
 void mv_roll_init(mv_roll_t *r)
 {
     r->ver = 0; r->len[0] = r->len[1] = 0; r->valid = 0; r->nsp = 0;
-    r->grid_key = r->keys_key = r->foot_key = ~0u; r->ph = -1; r->shown = 0xFF;
+    r->grid_key = r->keys_key = r->foot_key = ~0u; r->ph = -1; r->shown = 0xFF; r->sver = ~0u;
+    r->fver = ~0u; r->legend = 0;
 }
 
 /* one event into the spans (k: its track; pass 0 opens and closes, pass 1 only closes: a note-off before its note-on
@@ -81,7 +127,7 @@ static void snap_ev(mv_roll_t *r, uint16_t *open, uint32_t k, uint32_t pass, uin
                     uint32_t vel)
 {
     note &= 127u;
-    if (t >= len) return;
+    if (t >= len || (vel & MV_SEQ_PT)) return;  /* (an automation point is no note: Kris 16 Dec, it showed as one) */
     if (vel) {
         if (pass) return;                       /* (the second pass only closes) */
         if (open[note] != 0xFFFFu && r->nsp < MV_ROLL_NSP) {   /* the same note again: the last one ends */
@@ -105,15 +151,23 @@ static void snap_ev(mv_roll_t *r, uint16_t *open, uint32_t k, uint32_t pass, uin
  * a volatile pointer and kept only if seq.ver is the same after it as before: the ISR may write in between (a key
  * recorded), never half way under it (the ISR runs to the end before the main loop goes on). A factory clip (Kris
  * 7 Nov, 1a: played from flash) is read where it is: flash never changes, only which clip, and that moves ver */
-static int roll_snap(mv_roll_t *r, const mv_engine_t *e)
+static int roll_snap(mv_roll_t *r, const mv_engine_t *e, const mv_sed_t *ed)
 {
-    static mv_seq_ev_t ev[MV_SEQ_NEV] MV_POOL;  /* (1 KB: the copy, one track at a time; main loop: in the pool) */
+    static mv_seq_ev_t ev[MV_SEQ_NEV] MV_POOL;  /* (2 KB: the copy, one track at a time; main loop: in the pool) */
     static uint16_t open[128] MV_POOL;          /* a note-on not yet ended: its tick (0xFFFF none) */
     uint32_t v = e->seq.ver, k, i, pass;
     uint32_t L0 = mv_seq_len(e->seqb, 0), L1 = mv_seq_len(e->seqb, 1);
-    if (r->valid && v == r->ver && L0 == r->len[0] && L1 == r->len[1]) return 0;
+    if (r->valid && v == r->ver && L0 == r->len[0] && L1 == r->len[1] && (ed ? ed->ver : ~0u) == r->sver) return 0;
     r->nsp = 0;
     for (k = 0; k < 2u; k++) {
+        if (ed && ed->part == k) {              /* SEQ EDIT: this track as the edit has it (selected ones marked) */
+            for (i = 0; i < ed->nn && r->nsp < MV_ROLL_NSP; i++) {
+                mv_roll_span_t *s = &r->sp[r->nsp++];
+                s->a = ed->n[i].on; s->b = (uint16_t)(ed->n[i].on + ed->n[i].len); s->note = ed->n[i].note;
+                s->trk = (uint8_t)(k | (ed->n[i].fl & MV_SED_SEL ? RL_SEL : 0u));
+            }
+            continue;
+        }
         const volatile mv_seq_ev_t *src = e->seq.t[k].ev;
         const uint8_t *rom = e->seq.t[k].rom;
         uint32_t n = e->seq.t[k].n, len = k ? L1 : L0, now = e->seq.t[k].tick, bytes = e->seq.t[k].rom_bytes;
@@ -139,7 +193,7 @@ static int roll_snap(mv_roll_t *r, const mv_engine_t *e)
                 s->note = (uint8_t)i; s->trk = (uint8_t)k;
             }
     }
-    r->ver = v; r->len[0] = (uint16_t)L0; r->len[1] = (uint16_t)L1; r->valid = 1;
+    r->ver = v; r->len[0] = (uint16_t)L0; r->len[1] = (uint16_t)L1; r->valid = 1; r->sver = ed ? ed->ver : ~0u;
     return 1;
 }
 
@@ -151,7 +205,16 @@ static void roll_view(const mv_ui_t *u, const mv_engine_t *e, rl_view_t *w)
     w->len[0] = mv_seq_len(e->seqb, 0); w->len[1] = mv_seq_len(e->seqb, 1);
     w->nbar = w->len[w->trk] / MV_SEQ_BAR;
     T = &e->seq.t[w->trk];
-    if (e->seq_live && T->len) {                /* running: the bar the track plays, and its column */
+    w->ed = mv_ui_edit(u) && u->sed && u->sed->on && u->sed->part == w->trk ? u->sed : 0;
+    if (w->ed) {                                /* SEQ EDIT: the cursor's bar; the playhead only when it is in it */
+        w->bar = (uint32_t)w->ed->pos / MV_SEQ_BAR;
+        if (w->bar >= w->nbar) w->bar = 0;
+        w->col = -1;
+        if (e->seq_live && T->len) {
+            uint32_t len = T->len, cur = (T->tick + len - 1u) % len;
+            if (cur / MV_SEQ_BAR == w->bar) w->col = (int32_t)((cur % MV_SEQ_BAR) / RL_STEP_TK);
+        }
+    } else if (e->seq_live && T->len) {                /* running: the bar the track plays, and its column */
         uint32_t len = T->len, cur = (T->tick + len - 1u) % len;   /* (tick: the next to play) */
         w->bar = cur / MV_SEQ_BAR;
         w->col = (int32_t)((cur % MV_SEQ_BAR) / RL_STEP_TK);
@@ -169,7 +232,7 @@ static void roll_fit(mv_roll_t *r, mv_ui_t *u, const rl_view_t *w)
     uint32_t i, mn = 127, mx = 0, any = 0;
     int32_t lo;
     for (i = 0; i < r->nsp; i++)
-        if (r->sp[i].trk == w->trk || w->both) {
+        if (RL_T(&r->sp[i]) == w->trk || w->both) {
             if (r->sp[i].note < mn) mn = r->sp[i].note;
             if (r->sp[i].note > mx) mx = r->sp[i].note;
             any = 1;
@@ -187,7 +250,7 @@ static void roll_fit(mv_roll_t *r, mv_ui_t *u, const rl_view_t *w)
 static void span_piece(const rl_view_t *w, const mv_roll_span_t *s, uint32_t a, uint32_t b, int32_t xs, uint32_t row,
                        uint16_t c)
 {
-    uint32_t b0 = (w->bar % (w->len[s->trk] / MV_SEQ_BAR)) * MV_SEQ_BAR;   /* the bar's first tick in its loop */
+    uint32_t b0 = (w->bar % (w->len[RL_T(s)] / MV_SEQ_BAR)) * MV_SEQ_BAR;   /* the bar's first tick in its loop */
     int32_t x0, x1, y;
     if (b <= b0 || a >= b0 + MV_SEQ_BAR) return;   /* not in this bar */
     x0 = RL_X0 + (int32_t)(((int32_t)a - (int32_t)b0) * RL_CW / (int32_t)RL_STEP_TK);
@@ -220,8 +283,8 @@ static void roll_strip(const mv_roll_t *r, const rl_view_t *w, int32_t x, int32_
         for (i = 0; i < r->nsp; i++) {
             const mv_roll_span_t *s = &r->sp[i];
             uint32_t len = w->len[trk], row;
-            uint16_t c = k ? RL_C_UP : RL_C_LO;
-            if (s->trk != trk) continue;
+            uint16_t c = k ? (s->trk & RL_SEL ? RL_C_HEAD : RL_C_UP) : RL_C_LO;   /* (SEQ EDIT: selected ones white) */
+            if (RL_T(s) != trk) continue;
             if (s->note < w->lo) row = MV_ROLL_ROWS - 1u;   /* below the rows: a mark on the bottom edge */
             else if (s->note >= w->lo + MV_ROLL_ROWS) row = 0;   /* above: on the top edge */
             else row = w->lo + MV_ROLL_ROWS - 1u - s->note;
@@ -237,6 +300,19 @@ static void roll_strip(const mv_roll_t *r, const rl_view_t *w, int32_t x, int32_
             else {                              /* held over the loop's end: its two pieces */
                 span_piece(w, s, s->a, len, x, row, c);
                 span_piece(w, s, 0, s->b - len, x, row, c);
+            }
+        }
+    }
+    if (w->ed) {                                /* SEQ EDIT: the cursor's step, framed (top and bottom bars, its edges) */
+        const int32_t b0 = (int32_t)((w->bar % w->nbar) * MV_SEQ_BAR), p = (int32_t)w->ed->pos - b0;
+        if (p >= 0 && p < (int32_t)MV_SEQ_BAR) {
+            int32_t x0 = RL_X0 + p * RL_CW / (int32_t)RL_STEP_TK, x1 = RL_X0 + (p + (int32_t)w->ed->grid) * RL_CW / (int32_t)RL_STEP_TK;
+            if (x1 > RL_X0 + 16 * RL_CW) x1 = RL_X0 + 16 * RL_CW;
+            if (x1 > x && x0 < x + wd) {
+                int32_t a = x0 > x ? x0 : x, b = x1 < x + wd ? x1 : x + wd;
+                cv_rect(a - x, 0, b - a, 2, RL_C_KLIT); cv_rect(a - x, RL_H - 2, b - a, 2, RL_C_KLIT);
+                if (x0 >= x && x0 < x + wd) cv_rect(x0 - x, 0, 1, RL_H, RL_C_KLIT);
+                if (x1 - 1 >= x && x1 - 1 < x + wd) cv_rect(x1 - 1 - x, 0, 1, RL_H, RL_C_KLIT);
             }
         }
     }
@@ -268,19 +344,63 @@ static void roll_keys(const rl_view_t *w, uint32_t lit)
     cv_blit(0, (uint32_t)RL_Y0);
 }
 
+/* SEQ EDIT, SEL held: what the keys do (Kris 17 Dec; mvance.c sed_key_cmd), over the rows, in three bands (the
+ * canvas: 240 x 64). Keys by place: C .. B the first C's octave; HIGH C / D the top ones; LOW F .. B under it */
+static const char *const RL_LEG[18][2] = {
+    {"C", "MOVE <"}, {"C#", "VIEW DN"}, {"D", "MOVE >"}, {"D#", "VIEW UP"}, {"E", "SHORTER"}, {"F#", "SEL ALL"},
+    {"F", "LONGER"}, {"G#", "SLIDE"}, {"G", "PITCH -"}, {"A#", "UNDO"}, {"A", "PITCH +"}, {"B", "DELETE"},
+    {"HIGH C", "OCT -"}, {"HIGH D", "OCT +"}, {"LOW F", "< NOTE"}, {"LOW G", "NOTE >"}, {"LOW A", "VEL -"},
+    {"LOW B", "VEL +"}};
+static void roll_legend(void)
+{
+    uint32_t b, i;
+    for (b = 0; b < 3u; b++) {
+        const uint32_t y0 = b * 62u, h = b < 2u ? 62u : (uint32_t)RL_H - 124u;
+        cv_begin(240, h, RL_C_BG);
+        cv_oy = -(int32_t)y0;                   /* (drawn in the rows' own y: each band keeps its part) */
+        cv_text(4, 1, &FONT_S, "SEL + KEY (FROM THE FIRST C)", RL_C_CNAME);
+        for (i = 0; i < 18u; i++) {
+            const int32_t x = i & 1u ? 124 : 4, y = 20 + (int32_t)(i / 2u) * 18;
+            cv_text(x, y, &FONT_S, RL_LEG[i][0], RL_C_UP);
+            cv_text(x + 56, y, &FONT_S, RL_LEG[i][1], RL_C_HEAD);
+        }
+        cv_oy = 0;
+        cv_blit(0, (uint32_t)RL_Y0 + y0);
+    }
+}
+
 void mv_roll_draw(mv_roll_t *r, mv_ui_t *u, const mv_engine_t *e, int all)
 {
     rl_view_t w;
     uint32_t key, rw, lit = 0;
     int32_t c;
-    if (all) { r->grid_key = r->keys_key = r->foot_key = ~0u; r->ph = -1; }
-    (void)roll_snap(r, e);
+    const int leg = mv_ui_legend(u);
+    if (all) { r->grid_key = r->keys_key = r->foot_key = ~0u; r->ph = -1; r->legend = 0; }
+    if (leg != r->legend) {                     /* the legend on, or off: everything anew */
+        r->legend = (uint8_t)leg;
+        r->grid_key = r->keys_key = r->foot_key = ~0u; r->ph = -1;
+        if (leg) { roll_legend(); RL_FOOT("RELEASE SEL: THE ROLL"); }
+    }
+    if (leg) return;
     roll_view(u, e, &w);
+    (void)roll_snap(r, e, w.ed);
     if ((w.trk | w.both << 1) != r->shown) { r->shown = (uint8_t)(w.trk | w.both << 1); u->roll_fit = 1; }   /* another
                                                    track (PART SELECT): its rows fitted */
     if (u->roll_fit && r->valid) { roll_fit(r, u, &w); w.lo = u->roll_lo; }
+    if (w.ed && w.ed->cur >= 0 && w.ed->ver != r->fver) {   /* SEQ EDIT: the rows follow the cursor's note (Kris 17
+                                                   Dec), until VIEW moves them (they stay until the cursor moves) */
+        const int32_t nt = w.ed->n[w.ed->cur].note, rows = (int32_t)MV_ROLL_ROWS;
+        int32_t lo = (int32_t)u->roll_lo;
+        r->fver = w.ed->ver;
+        if (nt < lo + 2) lo = nt - 2;
+        else if (nt > lo + rows - 3) lo = nt - rows + 3;
+        if (lo < 0) lo = 0;
+        if (lo > 128 - rows) lo = 128 - rows;
+        u->roll_lo = (uint8_t)lo; w.lo = (uint32_t)lo;
+    }
     /* the grid: anew when the notes, the bar, the rows or the mode moved; else the playhead's two columns */
     key = ((r->ver * 31u + w.bar) * 31u + w.lo) * 31u + (w.trk | w.both << 1) + (w.len[0] << 4) + (w.len[1] << 9);
+    if (w.ed) key = (key * 31u + w.ed->ver) * 31u + w.ed->pos + 7u;   /* (SEQ EDIT: its notes, its cursor) */
     if (key != r->grid_key) {
         r->grid_key = key;
         for (c = 0; c < 16; c++) roll_col(r, &w, c);
@@ -294,6 +414,7 @@ void mv_roll_draw(mv_roll_t *r, mv_ui_t *u, const mv_engine_t *e, int all)
     for (rw = 0; rw < MV_ROLL_ROWS; rw++)       /* the keys sounding (either part) */
         if (mv_engine_sounding(e, w.lo + MV_ROLL_ROWS - 1u - rw)) lit |= 1u << rw;
     if ((key = lit * 131u + w.lo) != r->keys_key) { r->keys_key = key; roll_keys(&w, lit); }
+    if (mv_ui_edit(u)) { edit_foot(r, u, e, &w); return; }
     {   /* the foot line: BAR n/m  ROOT F3  +5  TR L (28 characters at most: 240 px of FONT_S) */
         static const char *const TR[MV_SQX_N] = {"OFF", "L", "U", "L+U"};
         const mv_seq_track_t *T = &e->seq.t[w.trk];

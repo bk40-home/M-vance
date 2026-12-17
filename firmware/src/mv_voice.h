@@ -163,6 +163,8 @@ typedef struct {
     uint32_t g_from;                            /* strike's glide start for the next voice (0: glide_to's own) */
 } mv_part_t;
 
+enum { MV_SEQL_CLIP, MV_SEQL_PAGE, MV_SEQL_EDIT };   /* a load: a clip (the track as its clip), a page's write
+                                                   (changed), SEQ EDIT's result (changed, TRANSPOSE kept) */
 typedef struct {
     mv_patch_t patch;                           /* UPPER's sound (a single's): main loop writes bytes, the ISR reads */
     mv_patch_t lower;                           /* LOWER's sound (played in DUAL / SPLIT) */
@@ -236,6 +238,18 @@ typedef struct {
     uint16_t seq_lbytes;
     volatile uint8_t seq_load;                  /* .. the track + 1 (0: none); the ISR loads it and clears this. The
                                                    main loop touches seq_lbuf only while this is 0 */
+    uint8_t seq_lkind;                          /* .. and what it is (set before seq_load): MV_SEQL_* (Kris 16 Dec) */
+    volatile uint8_t seq_both;                  /* a track (bit by part) that plays both parts: a program link's TARGET
+                                                   UP>BOTH / LO>BOTH (mv_link.h; main loop writes, Kris 16 Dec) */
+    volatile uint8_t seq_lwrap;                 /* a LOAD (set before it) taken at its track's loop start while the
+                                                   sequencer runs, not at once (a program's links, Kris 17 Dec); the
+                                                   ISR clears it as it takes the load */
+    volatile uint8_t seq_llen;                  /* .. then its LENGTH: set by the ISR as it takes it (0: set already) */
+    volatile uint8_t seq_ldrop;                 /* .. the ISR dropped such a load: the track was recorded into or
+                                                   edited meanwhile (its work kept; the main loop clears this) */
+    volatile uint8_t seq_lhold;                 /* parts (bits) with edits not yet handed back (SEQ EDIT: main loop) */
+    volatile uint8_t seq_bnext;                 /* seq_both to come: 0x80 | bits; the ISR applies it once no load
+                                                   waits, ending the notes of a track whose parts change (0 none) */
     /* the sequencer's automation (Kris 20 Nov, mv_seq.h AUTOMATION): two one-way rings of part << 14 | cc << 7 | value.
      * In: knob moves to record (main loop writes, the ISR takes them into an armed track); out: points played (the
      * ISR writes, the main loop applies them as CCs: mvance.c). A full ring drops the newest (a point's next one,

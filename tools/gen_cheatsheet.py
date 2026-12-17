@@ -153,10 +153,18 @@ WHAT = {
     "SEQ|PITCH": "scroll the roll",
     "SEQ|TRANSP": "keys transpose",
     "SEQ|ROOT": "transpose's 0",
-    "SEQ|CLIP": "1-12 yours, F1.. factory",
-    "SEQ|CURSOR": "in the name",
-    "SEQ|CHAR": "that character",
-    "SEQ|MODE": "what SAVE does",
+    "SEQ CLIPS|CLIP": "1-16 yours, P1.. patterns, F1.. factory",
+    "SEQ EDIT|CURSOR": "each note, then the next step; SEL: select more",
+    "SEQ EDIT|PITCH": "the selected notes; SEL: velocity",
+    "SEQ EDIT|MOVE": "a grid step a detent",
+    "SEQ EDIT|LENGTH": "a grid step a detent; PLAY + K1: SLIDE",
+    "SEQ CLIPS|CURSOR": "in the name",
+    "SEQ CLIPS|CHAR": "that character",
+    "SEQ CLIPS|MODE": "what SAVE does",
+    "SEQ LINK|UPPER": "the clip this program loads into UPPER",
+    "SEQ LINK|LOWER": "the clip this program loads into LOWER",
+    "SEQ LINK|TARGET": "OWN, or one track into BOTH parts",
+    "SEQ LINK|ACTION": "SAVE: STORE the tracks' clips here, or LOAD them now",
     "CLICK|CLICK": "metronome: REC while recording, ON while running",
     "CLICK|LEVEL": "its loudness",
     "CLICK|COUNT": "1 BAR: four clicks before REC starts",
@@ -171,11 +179,17 @@ CHOICE_RANGE = {"LFO|SYNC 1": "OFF, 1/16 .. 8 MEAS",
                 "DELAY|SYNC": "OFF, 1/16 .. 1/2",
                 "OSC 1|PHASE": "FREE, 0 .. 357 deg",   # (WT's PHASE, 3 degrees a step: Kris 11 Dec)
                 "OSC 2|PHASE": "FREE, 0 .. 357 deg"}
+# values better said than as the knob's raw range (a clip: yours, then the patterns, then the factory clips; Kris 17 Dec)
+VALUE = {"SEQ CLIPS|CLIP": "1-16, P1-22, F..",
+         "SEQ LINK|UPPER": "-, 1-16, P1-22, F..",
+         "SEQ LINK|LOWER": "-, 1-16, P1-22, F.."}
+# a row's name where the page's title is its button's (SEQ 4/6 is the clips: Kris 17 Dec)
+ROW_TITLE = {("SEQ", 4): "SEQ CLIPS"}
 # pages with no knobs: a line on what they show instead of four empty cells
 PAGE_NOTE = {
     "DEBUG": "CPU (avg, 3 s peak) · voices · octave · MIDI ch · notes in · clock · version",
 }
-PAGE2 = ["SAVE", "SEQ"]                                 # (page 1 is full since PERFORM: SAVE and SEQ go with their notes)
+PAGE2 = ["SAVE", "SEQ", "SEQ EDIT", "SEQ LINK"]                                 # (page 1 is full since PERFORM: SAVE and SEQ go with their notes)
 CTRL_KNOB = {31: "CTRL1", 32: "CTRL2", 37: "CTRL1", 38: "CTRL2"}   # the labels that follow the wave
 
 # The controls that are not pages (the firmware's mvance.c / mv_ui.c; checked against them by hand)
@@ -189,7 +203,9 @@ GETTING_AROUND = [
     ("ARP", "Tap: the arp on / off (lit when on). Hold 0.5 s: its pages"),
     ("SAVE", "Tap: the SAVE page. SAVE again: do it. Any other button: leave"),
     ("OCT - / +", "Octave -2 .. +2. Hold one, press the other: PART SELECT (- LOWER, + UPPER, both BOTH)"),
-    ("PLAY / REC", "PLAY: sequencer on / off (blinks on the beat). REC: arm the part's track; hold 1 s: clear it. The metronome: SEQ 4/4"),
+    ("PLAY / REC", "PLAY: sequencer on / off (blinks on the beat). REC: arm PART SELECT's track (BOTH, in DUAL / SPLIT: both tracks); hold 1 s: clear it (BOTH: both). The metronome: SEQ 6/6"),
+    ("Program change", "Loads the program's linked clips (SEQ LINK 5/6); no link clears the track; running: each at its track's loop end. A track with unsaved recording or edits is KEPT: on the message, REC discards it and loads, SAVE stores it. Program SAVE saves the sound, its tracks (into clips) and the links"),
+    ("SEQ EDIT", "SEQ 3/6: the keys enter notes at the cursor (a chord: hold them), then step on. REC deletes, SEL + REC undo, PLAY + K1 SLIDE; SEL and PLAY act on release there. Hold SEL: the keys are commands (their list shows): from the first C, MOVE < C# VIEW DN, MOVE > D# VIEW UP, SHORTER, LONGER F# ALL, PITCH - G# SLIDE, PITCH + A# UNDO, DELETE; high C/D OCT -/+; low F/G NOTE </>, low A/B VEL -/+. The rows follow the cursor. A program change leaves it for SEQ 2/6"),
     ("Key lights", "Lit while a note plays in this octave (keys, MIDI, arp, sequencer); glowing while it rings on in its release"),
     ("* by the name", "The sound is edited and not saved (SAVE lit)"),
 ]
@@ -205,6 +221,8 @@ def range_text(k):
         return None
     if k["kind"] == "char":
         return "A-Z a-z 0-9 ..."
+    if k["kind"] == "turn":
+        return "turn"
     lo, hi = k["min"], k["max"]
     if "centre" in k:
         c = k["centre"]
@@ -259,7 +277,7 @@ def main():
                     lists.append((ref, k["choices"]))
                 val = f'{len(k["choices"])} choices, p.2'
         else:
-            val = range_text(k)
+            val = VALUE.get(key) or range_text(k)
         extra = ""
         if "per_wave" in k:                         # the jobs by wave: a table on page 2
             pw[(g["title"], label)] = k["per_wave"]
@@ -280,6 +298,7 @@ def main():
         rows = []
         for g in sec[b]:
             sub = f' <span class="sub">{g["sub"]}/{g["nsub"]}</span>' if g["nsub"] > 1 else ""
+            g = dict(g, title=ROW_TITLE.get((g["title"], g["sub"]), g["title"]))
             if g["title"] in PAGE_NOTE:             # a page with no knobs (DEBUG): what it shows, across the row
                 rows.append(f'<tr><th>{esc(g["title"])}</th><td colspan="4" class="kw">{esc(PAGE_NOTE[g["title"]])}</td></tr>')
                 continue
@@ -419,7 +438,7 @@ footer {{ margin-top: 2.5mm; color: var(--mute); font-size: 6.4pt; }}
 <ul class="notes">
 <li><b>In the program</b> (64 slots): everything on LFO, EDIT, ENV, SEL, TONE, MULTI-FX, DELAY, PLAY MODE, and PERFORM (except PANEL): a program is a performance, two patches (UPPER, LOWER) and how they play.</li>
 <li><b>Layered</b> (DUAL / SPLIT): the voice pages edit the PANEL part (header U / L / L+U); TONE, MULTI-FX and DELAY are one chain, UPPER's.</li>
-<li><b>On the FM-1</b> (<span class="g">G</span>): REVERB, ARP, SEQ and its 12 clips (the notes playing: RAM only), MIDI CH, TEMPO, the octave, the program last played. VOICES starts at 8 at power-on.</li>
+<li><b>On the FM-1</b> (<span class="g">G</span>): REVERB, ARP, SEQ and its 16 clips (the notes playing: RAM only), MIDI CH, TEMPO, the octave, the program last played. VOICES starts at 8 at power-on.</li>
 </ul>
 </div>
 </div>

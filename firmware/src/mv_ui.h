@@ -55,6 +55,8 @@
 #include "mv_voice.h"
 #include "mv_prog.h"
 #include "mv_clip.h"
+#include "mv_sedit.h"
+#include "mv_link.h"                           /* the programs' sequence links (Kris 16 Dec): the LINK page */                          /* SEQ EDIT (Kris 16 Dec): the page reads its cursor */
 #include "mv_build.h"                           /* MV_UI_KIT: the screen kit's settings below */
 #include "mv_accel.h"                           /* the knobs' acceleration by turning speed (Kris 17 Dec) */
 #if BOARD_SMK37
@@ -98,6 +100,29 @@ typedef struct {
     uint8_t roll_lo;                            /* ROLL: the lowest note row shown */
     uint8_t roll_fit;                           /* ROLL: fit roll_lo to the notes at the next draw (the page opened) */
     const mv_clip_t *clips;                     /* CLIP: the clips' directory (mv_ui_set_clips; names, empty or not) */
+    /* SEQ EDIT (SEQ 3/5, Kris 16 Dec: step 2 of claude/jt80x0-seq-update-combined-plan-2026-12-16.md). The page's knobs
+     * and buttons are gathered here; the caller (mvance.c) applies them to its mv_sed_t and clears them */
+    const mv_sed_t *sed;                        /* the edit (mv_ui_set_sed): what the page shows */
+    int16_t se_d[4];                            /* K1 cursor, K2 pitch, K3 move, K4 length: detents to apply */
+    int16_t se_ds[2];                           /* with SEL held: K1 select more / less, K2 velocity */
+    uint8_t se_slide, se_del, se_undo;          /* PLAY held + K1 (SLIDE); REC (delete); SEL held + REC (undo) */
+    uint8_t sel_down, sel_used;                 /* on SEQ EDIT, SEL is held (a modifier) / it modified something (its
+                                                   release does not go to the FILTER pages then) */
+    uint8_t sel_knob;                           /* .. a knob turned while it is held (the key legend gives way) */
+    uint32_t sel_t;                             /* .. when it went down (held 0.3 s: the key legend, Kris 17 Dec) */
+    uint8_t play_down, play_used;               /* .. likewise PLAY (its release starts / stops the transport) */
+    /* SEQ LINK (SEQ 5/6, Kris 16 Dec: step 3; mv_link.h): the program's links as the page edits them */
+    const mv_links_t *links;                    /* the table (mv_ui_set_links): the page starts from the program's */
+    uint8_t lk_up, lk_lo;                       /* UPPER's / LOWER's clip: 0 none, else the clip index + 1 (as CLIP) */
+    uint8_t lk_tg, lk_act;                      /* TARGET (MV_LT_*); ACTION: STORE / LOAD (SAVE does it) */
+    uint8_t lk_prog;                            /* the program the page's values came from (0xFF: take them again) */
+    uint8_t lk_go;                              /* SAVE pressed on the page: ACTION + 1 (the caller does it) */
+    uint8_t lk_msg;                             /* what the last one came to (MV_LKM_*), shown 2 s .. */
+    uint32_t lk_msg_t;                          /* .. from then */
+    uint8_t ovl_disc, lk_discard;               /* MV_OV_MSG offers REC: DISCARD (a KEPT track) / REC pressed on it:
+                                                   for the main loop (Kris 17 Dec) */
+    const char *ovl_a, *ovl_b, *ovl_c;          /* MV_OV_MSG: its title, value, hint (the caller's: a program change or
+                                                   SAVE about its sequences) */
     uint8_t cl_sel, cl_pos, cl_mode;            /* CLIP: the clip, the name's cursor (0..5), LOAD / SAVE */
     char cl_name[MV_CLIP_NAME];                 /* CLIP: the name being edited (the clip's, when CLIP moves to it) */
     uint8_t cl_act;                             /* CLIP: asked for (MV_CL_* + 1; 0 none): the caller does it */
@@ -163,9 +188,12 @@ static inline int mv_ui_clock_port(const mv_ui_t *u, uint32_t src)
     return u->clkin == MV_CLK_AUTO || (u->clkin >= MV_CLK_USB && u->clkin - MV_CLK_USB + 1u == src);
 }
 enum { MV_CL_LOAD, MV_CL_SAVE };                /* CLIP MODE */
-enum { MV_CLM_NONE, MV_CLM_LOADED, MV_CLM_SAVED, MV_CLM_EMPTY, MV_CLM_BUSY, MV_CLM_RO, MV_CLM_LONG };   /* CLIP: what it came to */
+enum { MV_CLM_NONE, MV_CLM_LOADED, MV_CLM_SAVED, MV_CLM_EMPTY, MV_CLM_BUSY, MV_CLM_RO, MV_CLM_LONG,
+       MV_CLM_FULL };                           /* (FULL: no room in the clips' flash, Kris 16 Dec) */   /* CLIP: what it came to */
 #define MV_ROLL_ROWS 23u                        /* ROLL: note rows shown (8 px each: about 2 octaves) */
-enum { MV_OV_NONE, MV_OV_PART, MV_OV_CLEAR, MV_OV_LONG };   /* overlays (LONG: REC refused, a flash clip too long) */
+enum { MV_OV_NONE, MV_OV_PART, MV_OV_CLEAR, MV_OV_LONG, MV_OV_MSG };   /* (MSG: ovl_a .. c, Kris 16 Dec) */
+enum { MV_LK_STORE, MV_LK_LOAD };               /* SEQ LINK's ACTION */
+enum { MV_LKM_NONE, MV_LKM_STORED, MV_LKM_LOADED, MV_LKM_WAIT };   /* .. what it came to (WAIT: at STOP) */   /* overlays (LONG: REC refused, a flash clip too long) */
 enum { MV_SV_NONE, MV_SV_WRITE, MV_SV_SWAP, MV_SV_FACTORY, MV_SV_INIT };   /* INIT (Kris 3 Dec, A1): the INIT patch into
                                                    the sound being edited, act_to: MV_PART_UP / MV_PART_LO, 2 both;
                                                    no slot written */
@@ -177,6 +205,7 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog);
 #define MV_UI_SETTING 2u                        /* a setting kept in flash changed (GLOBAL: the MIDI channel) */
 #define MV_UI_PROG 4u                           /* SAVE pressed on its page: do u->act on slot u->act_to */
 #define MV_UI_CLIP 8u                           /* SAVE pressed on the CLIP page: do u->cl_act on clip u->cl_sel */
+#define MV_UI_LINK 16u                          /* SAVE pressed on the LINK page: do u->lk_go */
 /* buttons pressed / released since the last call (bit = BTN_...), the encoders read here; MIDI channel (0 = omni)
  * by pointer (GLOBAL edits it), out_ch for the CCs. Returns MV_UI_... bits. ARP (Kris 1 Nov, 7a): a tap switches
  * the arp on / off, a hold (0.5 s) opens its pages (held again: the next one) */
@@ -195,7 +224,15 @@ void mv_ui_learned(mv_ui_t *u);
  * the overlay opened or closed (the screen to redraw) */
 uint32_t mv_ui_oct(mv_ui_t *u, const mv_engine_t *e, uint32_t pressed, uint32_t released, uint8_t *oct);
 static inline int mv_ui_overlay(const mv_ui_t *u) { return u->ovl != MV_OV_NONE; }
-int mv_ui_roll(const mv_ui_t *u);
+int mv_ui_roll(const mv_ui_t *u);              /* the roll shows: SEQ 2/5, or SEQ EDIT (3/5) */
+int mv_ui_edit(const mv_ui_t *u);              /* SEQ EDIT shows (Kris 16 Dec) */
+#define MV_UI_LEGEND_MS 300u
+int mv_ui_legend(const mv_ui_t *u);            /* SEQ EDIT: SEL held 0.3 s, no knob turned: the keys' legend shows */
+int mv_ui_leave_edit(mv_ui_t *u);              /* SEQ EDIT -> the roll (SEQ 2/6); 1: it showed (Kris 17 Dec) */
+void mv_ui_set_sed(mv_ui_t *u, const mv_sed_t *s);
+void mv_ui_set_links(mv_ui_t *u, const mv_links_t *L);
+/* a message over the page for 2.5 s (title, value, hint: kept by the caller) */
+void mv_ui_message(mv_ui_t *u, const char *a, const char *b, const char *c);
 int mv_ui_clip_page(const mv_ui_t *u);          /* 1: the CLIP page shows (SEQ 3/3): SAVE lit */
 void mv_ui_set_clips(mv_ui_t *u, const mv_clip_t *c);   /* the clips' directory (after mv_clip_init) */               /* 1: the ROLL page shows (SEQ 2/2): mvance.c draws it, mv_roll.c */
 void mv_ui_overlay_draw(mv_ui_t *u, const mv_engine_t *e);   /* the overlay shown: drawn when it changed */

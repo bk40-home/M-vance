@@ -1,8 +1,8 @@
 # Sequencer phase 3 (Kris 6 Nov): clips. FM-1 ids: OCT- 0, OCT+ 1, GLO 7, HOME 8, SAVE 9, SEQ 11, PLAY 12, REC 13;
-# KNOB1..4 enc 2..5. SPLIT at C4, PART SELECT LOWER, REC: a bass line (2 bars, 120 BPM), REC off. SEQ x3: the CLIP
+# KNOB1..4 enc 2..5. SPLIT at C4, PART SELECT LOWER, REC: a bass line (2 bars, 120 BPM), REC off. SEQ x4: the CLIP
 # page; CHAR: "CLIP01" -> "BLIP01"; MODE SAVE; SAVE while running: shown, "WRITTEN AT STOP"; PLAY: stop -> the slot
 # sector is written (the log). REC held + REC: LOWER cleared. MODE LOAD; SAVE: clip 1 back into LOWER; PLAY: it plays;
-# SEQ x3: the roll shows it (SEQ has 4 pages since CLICK, Kris 3 Dec).
+# SEQ x3: the roll shows it (SEQ has 6 pages since SEQ EDIT and LINK, Kris 16 Dec: x4 to the CLIP page, x6 round to it).
 # tests/run_host.sh tests/scripts/clip.txt -> build/host/mvance.wav and the screens
 100 btn 7
 200 btn 7
@@ -29,6 +29,7 @@
 7500 btn 13
 7600 btn 11
 7700 btn 11
+7750 btn 11
 7800 btn 11
 7900 shot
 8000 enc 4 -1
@@ -42,7 +43,9 @@
 11300 btn 13
 11500 btn 11
 11600 btn 11
+11650 btn 11
 11700 btn 11
+11725 btn 11
 11750 btn 11
 11800 enc 5 -1
 11900 btn 9
@@ -50,6 +53,7 @@
 12100 btn 12
 13000 btn 11
 13050 btn 11
+13075 btn 11
 13100 btn 11
 13500 shot
 16200 btn 12

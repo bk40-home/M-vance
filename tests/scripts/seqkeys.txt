@@ -1,0 +1,31 @@
+# SEQ EDIT's key commands (Kris 17 Dec: claude/jt80x0-seq-edit-keys-proposal-2026-12-17.md). FM-1 ids: SEL 3, SEQ 11;
+# KNOB1 enc 2. Keys by place: bit k = key k (0 = F3 .. 26 = G5); the first C (C4) is bit 7.
+#   0.1 s   program 58 (P6), SEQ x3: SEQ EDIT; K1: the first note
+#   0.8 s   SEL held: the legend (shot 1150); HIGH D x3: the note 3 octaves up (the rows follow
+#           it); F#: SELECT ALL; F: LONGER; SEL up                              (shot 2300: the note at C5, 24 selected)
+#   2.4 s   SEL held, A#: UNDO (LONGER undone)                                  (shot 3000)
+100 midi 0xC0 57 0
+300 btn 11
+350 btn 11
+400 btn 11
+600 enc 2 1
+800 btndown 3
+900 keys 0x200000
+1000 keys 0
+1100 keys 0x200000
+1150 shot
+1200 keys 0
+1300 keys 0x200000
+1400 keys 0
+1500 keys 0x2000
+1600 keys 0
+1700 keys 0x1000
+1800 keys 0
+1900 btnup 3
+2300 shot
+2400 btndown 3
+2500 keys 0x20000
+2600 keys 0
+2700 btnup 3
+3000 shot
+3200 end

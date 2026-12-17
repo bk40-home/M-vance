@@ -1,0 +1,37 @@
+# Sequence links (Kris 16 Dec 2026: step 3 of claude/jt80x0-seq-update-combined-plan-2026-12-16.md). FM-1 ids: HOME 8,
+# SAVE 9, SEQ 11, PLAY 12; KNOB1..4 enc 2..5. Programs by MIDI program change (USB). Factory links: 57 Bass 01 -> P1,
+# 58 Bass 02 -> P6 (tools/patterns/links.txt).
+#   0.1 s   program 57, stopped: P1 into UPPER at once                          (shot 600: the roll, SEQ 2/6)
+#   0.7 s   PLAY; 1.5 s program 58 while running: waits for P1's loop end           (shot 1800: still P1)
+#   2.0 s   STOP: P6 loads                                                      (shot 2300)
+#   2.4 s   SEQ EDIT: K1 to P6's first note, K2 +1 (the track now unsaved)
+#   2.9 s   program 57: UPPER kept, the message over the page                   (shot 3000)
+#   3.4 s   SAVE, SAVE: program 57 written, its track into the first free user clip, linked (the log: slot writes)
+#   4.0 s   program 1 (no links: the track cleared), 4.3 s program 57 again: user clip 1 back   (shot 4700)
+#   5.0 s   SEQ x3: SEQ LINK 5/6 for program 57                                (shot 5300)
+100 midi 0xC0 56 0
+300 btn 11
+350 btn 11
+600 shot
+700 btn 12
+1500 midi 0xC0 57 0
+1800 shot
+2000 btn 12
+2300 shot
+2400 btn 11
+2550 enc 2 1
+2600 enc 3 1
+2900 midi 0xC0 56 0
+3000 shot
+3400 btn 9
+3500 btn 9
+4000 midi 0xC0 0 0
+4300 midi 0xC0 56 0
+4400 btn 11
+4450 btn 11
+4700 shot
+5000 btn 11
+5050 btn 11
+5100 btn 11
+5300 shot
+6000 end

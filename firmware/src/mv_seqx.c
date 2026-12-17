@@ -114,7 +114,7 @@ uint32_t mv_seqx_rx(mv_seqx_t *s, mv_clip_t *c, mv_engine_t *e, const uint8_t *b
         r[14] = 0; r[15] = 0;
         if (what == 2u) return mv_clip_put(c, k) == MV_CLIP_OK ? MV_SX_CLIP : MV_SX_BAD;
         if (mv_clip_play(c, e, k) == MV_CLIP_AGAIN) { s->play_pend = (uint8_t)(k + 1u); s->stg_gen = c->wgen; }
-        else s->loaded = 1;
+        else { s->loaded = 1; e->seq.t[k & 1u].src = MV_SEQ_NOSRC; }   /* (a page's lane: from no user clip) */
         return MV_SX_TRACK;
     }
 }
@@ -124,7 +124,10 @@ int mv_seqx_poll(mv_seqx_t *s, mv_clip_t *c, mv_engine_t *e)
     int r;
     if (s->play_pend) {
         if (s->stg_gen != c->wgen) s->play_pend = 0;   /* (a SAVE took rec meanwhile: this LOAD is lost) */
-        else if (mv_clip_play(c, e, s->play_pend - 1u) != MV_CLIP_AGAIN) { s->play_pend = 0; s->loaded = 1; }
+        else if (mv_clip_play(c, e, s->play_pend - 1u) != MV_CLIP_AGAIN) {
+            e->seq.t[(s->play_pend - 1u) & 1u].src = MV_SEQ_NOSRC;
+            s->play_pend = 0; s->loaded = 1;
+        }
     }
     r = s->loaded;
     s->loaded = 0;

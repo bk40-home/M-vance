@@ -79,6 +79,8 @@ static int fk_ble_state(void) { return FK_BLE_OFF; }
 #endif
 #if MV_SEQ
 #include "mv_clip.c"                           /* the sequencer's clips (Kris 6 Nov, phase 3): saves with platform.c */
+#include "mv_sedit.c"                          /* SEQ EDIT: a track's notes edited (Kris 16 Dec) */
+#include "mv_link.c"                           /* the programs' sequence links (Kris 16 Dec): flash slot 2 */
 #endif
 #define MV_SEQX (MV_XFER && MV_SEQ)            /* the editor page's sequence transfer (mv_seqx.h, Kris 20 Nov) */
 #if MV_SEQX
@@ -255,7 +257,7 @@ static mv_fader_t fdr;                          /* the faders' pickup (main loop
 static mv_prog_t prog MV_POOL;                  /* the 64 programs (flash blobs 0..7, slot 0). Main loop only: in the
                                                    pool, zeroed at boot as .bss (Kris 28 Nov: 32.8 KB of RAM, 3a) */
 #if MV_SEQ
-static mv_clip_t clips __attribute__((section(".pool")));   /* the sequencer's 12 clips: their directory, a SAVE waiting (slot 1).
+static mv_clip_t clips __attribute__((section(".pool")));   /* the sequencer's 16 clips: their directory, a SAVE waiting (slots 1, 3).
                                                    Main loop only: in the pool (Kris 28 Nov, RAM) */
 static uint32_t clip_req;                       /* a CLIP LOAD / SAVE to do (MV_CL_* + 1; 0 none): kept until it is
                                                    taken (a LOAD waits for the ISR, a SAVE for a steady copy) */
@@ -281,6 +283,125 @@ static uint8_t midi_on[128];
 static uint32_t clk_qwin[4], clk_qi, clk_qn, clk_qsum;
 
 static mv_ui_t ui;                              /* the panel pages (mv_ui.c) */
+#if MV_SEQ
+/* SEQ EDIT (SEQ 3/5, Kris 16 Dec: step 2 of claude/jt80x0-seq-update-combined-plan-2026-12-16.md; mv_sedit.h). While the
+ * page shows, the selected track is copied in (again whenever something else changed it); the page's knobs, buttons
+ * and keys edit the copy; each change goes back to the ISR (mv_seq_edit, through seq_lbuf) once the knobs have rested
+ * SED_REST_MS, so a turn cuts the sounding notes once, not at every detent. Nothing records while the page shows */
+#define SED_REST_MS 120u
+static mv_sed_t sed MV_POOL;                    /* the copy (6 KB: notes, their undo, the points) */
+static uint8_t sed_was, sed_wait, sed_long;     /* the page showed last pass; a hand-back not yet taken by the ISR; the
+                                                   track can't be edited (a flash clip over MV_SEQ_NEV events) */
+static uint32_t sed_sver, sed_done, sed_cseen, sed_t;   /* seq.ver as the copy knows it; the notes' version handed back;
+                                                   the version last seen and when it moved (the rest) */
+
+static uint32_t sed_grid(void)                  /* the step: QUANT's (OFF: a 1/16) */
+{
+    static const uint8_t G[MV_SQQ_N] = {24, 24, 48, 16, 32};
+    const uint32_t q = eng.seqb[MV_SQ_QUANT];
+    return q < MV_SQQ_N ? G[q] : 24u;
+}
+
+/* the selected track into the copy: 1 in; 0 not now (the ISR busy, or it wrote meanwhile: the next pass); -1 never
+ * (a flash clip longer than a RAM track) */
+static int sed_take(void)
+{
+    const uint32_t part = mv_ui_track(&ui, &eng), v = eng.seq.ver;
+    const mv_seq_track_t *T = &eng.seq.t[part];
+    mv_seq_ev_t *ev = eng.seq_lbuf;             /* (the scratch: the main loop's while seq_load is 0) */
+    uint32_t n = 0, i;
+    if (eng.seq_load) return 0;
+    if (T->rom) {                               /* a P / F clip from flash: decoded (the hand-back puts it in RAM) */
+        mv_seq_rd_t rd;
+        uint32_t t, nt, vl;
+        if (T->rom_n > MV_SEQ_NEV) return -1;
+        mv_seq_rd_start(&rd, T->rom, T->rom_bytes);
+        while (n < MV_SEQ_NEV && mv_seq_rd_next(&rd, &t, &nt, &vl)) {
+            ev[n].tick = (uint16_t)t; ev[n].note = (uint8_t)nt; ev[n].vel = (uint8_t)vl; n++;
+        }
+    } else {
+        const volatile mv_seq_ev_t *src = T->ev;   /* (the ISR's: copied, kept only if nothing moved meanwhile) */
+        n = T->n < MV_SEQ_NEV ? T->n : MV_SEQ_NEV;
+        for (i = 0; i < n; i++) { ev[i].tick = src[i].tick; ev[i].note = src[i].note; ev[i].vel = src[i].vel; }
+    }
+    if (eng.seq.ver != v) return 0;
+    mv_sed_load(&sed, part, ev, n, mv_seq_len(eng.seqb, part), sed_grid(), T->root, sed.on && sed.part == part);
+    sed_sver = v; sed_done = sed_cseen = sed.cver;
+    return 1;
+}
+
+/* SEQ EDIT, SEL held: key k (0 = F3 .. 26 = G5, by place: the octave does not move them) a command (Kris 17 Dec;
+ * the legend: mv_roll.c). The first C's octave the main ones, the keys under it and the top C, D the rest */
+static void sed_key_cmd(uint32_t k)
+{
+    int32_t lo;
+    if (!sed.on || sed_long) return;
+    switch (k) {
+    case 0: mv_sed_cursor(&sed, -1); break;     /* F3   < NOTE */
+    case 2: mv_sed_cursor(&sed, 1); break;      /* G3   NOTE > */
+    case 4: mv_sed_vel(&sed, -8); break;        /* A3   VEL - */
+    case 6: mv_sed_vel(&sed, 8); break;         /* B3   VEL + */
+    case 7: mv_sed_move(&sed, -1); break;       /* C4   MOVE < */
+    case 9: mv_sed_move(&sed, 1); break;        /* D4   MOVE > */
+    case 8: case 10:                            /* C#4 / D#4  VIEW DOWN / UP: an octave */
+        lo = (int32_t)ui.roll_lo + (k == 8u ? -12 : 12);
+        ui.roll_lo = (uint8_t)mv_clamp(lo, 0, 128 - (int32_t)MV_ROLL_ROWS);
+        break;
+    case 11: mv_sed_length(&sed, -1); break;    /* E4   SHORTER */
+    case 12: mv_sed_length(&sed, 1); break;     /* F4   LONGER */
+    case 13: mv_sed_all(&sed); break;           /* F#4  SELECT ALL */
+    case 14: mv_sed_pitch(&sed, -1); break;     /* G4   PITCH - */
+    case 15: mv_sed_slide(&sed); break;         /* G#4  SLIDE */
+    case 16: mv_sed_pitch(&sed, 1); break;      /* A4   PITCH + */
+    case 17: mv_sed_undo(&sed); break;          /* A#4  UNDO (again: redo) */
+    case 18: mv_sed_delete(&sed); break;        /* B4   DELETE */
+    case 19: mv_sed_pitch(&sed, -12); break;    /* C5   OCTAVE - */
+    case 21: mv_sed_pitch(&sed, 12); break;     /* D5   OCTAVE + */
+    default: break;
+    }
+}
+
+/* a pass: the page's input applied; the copy handed back once it rests */
+static void sed_pass(void)
+{
+    const int on = mv_ui_edit(&ui);
+    if (on && !sed_was) { eng.seq_arm = 0; sed.on = 0; }   /* the page opened: nothing recording; the track in anew */
+    sed_was = (uint8_t)on;
+    if (sed_wait && !eng.seq_load) { sed_wait = 0; sed_sver = eng.seq.ver; }   /* the ISR took the last hand-back */
+    if (on && !sed_wait) {
+        const uint32_t part = mv_ui_track(&ui, &eng);
+        if (!sed.on || sed.part != part || sed.L != mv_seq_len(eng.seqb, part) || sed.grid != sed_grid() ||
+            (eng.seq.ver != sed_sver && sed.cver == sed_done)) {   /* (changed elsewhere, with nothing of ours waiting:
+                                                   a LOAD, a CLEAR, a page's write, LENGTH, QUANT, PART SELECT) */
+            const int rc = sed_take();
+            sed_long = rc < 0;
+            if (rc < 0) sed.on = 0;
+        }
+    }
+    if (on && sed.on && !sed_long) {
+        if (ui.se_d[0]) mv_sed_cursor(&sed, ui.se_d[0]);
+        if (ui.se_ds[0]) mv_sed_grow(&sed, ui.se_ds[0]);
+        if (ui.se_d[1]) mv_sed_pitch(&sed, ui.se_d[1]);
+        if (ui.se_ds[1]) mv_sed_vel(&sed, ui.se_ds[1]);
+        if (ui.se_d[2]) mv_sed_move(&sed, ui.se_d[2]);
+        if (ui.se_d[3]) mv_sed_length(&sed, ui.se_d[3]);
+        if (ui.se_slide) mv_sed_slide(&sed);
+        if (ui.se_del) mv_sed_delete(&sed);
+        if (ui.se_undo) mv_sed_undo(&sed);
+    }
+    ui.se_d[0] = ui.se_d[1] = ui.se_d[2] = ui.se_d[3] = 0; ui.se_ds[0] = ui.se_ds[1] = 0;
+    ui.se_slide = ui.se_del = ui.se_undo = 0;
+    if (sed.cver != sed_cseen) { sed_cseen = sed.cver; sed_t = fm1_ms; }
+    eng.seq_lhold = (uint8_t)(sed.on && sed.cver != sed_done ? 1u << sed.part : 0u);   /* (a link's load waits on them) */
+    if (sed.on && sed.cver != sed_done && !sed_wait && !eng.seq_load && fm1_ms - sed_t >= SED_REST_MS) {
+        eng.seq_ln = (uint16_t)mv_sed_events(&sed, eng.seq_lbuf);   /* back to the ISR (page shown or not) */
+        eng.seq_lrom = 0; eng.seq_lroot = (uint8_t)mv_sed_root(&sed);
+        eng.seq_lkind = MV_SEQL_EDIT;
+        eng.seq_load = (uint8_t)(sed.part + 1u);
+        sed_done = sed.cver; sed_wait = 1;
+    }
+}
+#endif
 static uint32_t prog_req = 0xFF;                /* a MIDI program change for the main loop (0xFF none) */
 
 /* ---- the FM-1's own keys (Kris 7 Nov, 1a / 2a): they follow PART SELECT / PANEL in a layered program, and send on
@@ -542,11 +663,158 @@ static void bank_record(uint32_t id)
     bank_dirty = 1;
 }
 
+#if MV_SEQ
+/* ---- the programs' sequence links (Kris 16 Dec: step 3 of claude/jt80x0-seq-update-combined-plan-2026-12-16.md;
+ * mv_link.h). A program change plans what its links do to the two tracks; the plan is carried out at once when
+ * stopped, and while running each track's clip is taken at that track's loop start (Kris 17 Dec). A track with unsaved
+ * work is kept until it is SAVEd or CLEARed (Kris 17 Dec). A program SAVE saves its sequences (4b) and its link */
+static mv_links_t links MV_POOL;                /* the table (slot 2) */
+static mv_link_plan_t lk_plan;                  /* a plan waiting (lk_wait) */
+static uint8_t lk_wait, lk_lpend, lk_lpart, lk_lsrc;   /* .. ; a link's LOAD handed to the ISR: its part, the user clip
+                                                   (its src and LENGTH set once taken) */
+static uint8_t lk_setting;                      /* a load set a track's LENGTH: the main loop keeps the settings */
+static uint8_t lk_sv_part[2], lk_sv_clip[2], lk_sv_n, lk_sv_prog, lk_sv_old[2];   /* a program SAVE's clip saves to do */
+static uint32_t lk_req;                         /* the LINK page's SAVE (MV_LK_* + 1; 0 none) */
+
+static void lk_trk(mv_link_trk_t t[2])          /* the tracks as the plans see them */
+{
+    uint32_t part, i;
+    for (part = 0; part < 2u; part++) {
+        const mv_seq_track_t *T = &eng.seq.t[part];
+        t[part].empty = (uint8_t)(!T->rom && !T->n);
+        t[part].dirty = T->dirty; t[part].src = T->src; t[part].romid = 0;
+        for (i = MV_CLIP_N; T->rom && i < MV_CLIP_ALL; i++)   /* (which P / F clip it plays: by its events) */
+            if (mv_clip_factory(i)->ev == T->rom) { t[part].romid = (uint8_t)mv_link_id(i); break; }
+    }
+}
+
+static void lk_kept_msg(uint32_t kept)          /* tracks (bits) kept: unsaved work (Kris 17 Dec) */
+{
+    if (kept) {
+        mv_ui_message(&ui, kept == 3u ? "BOTH TRACKS NOT SAVED" : kept & 1u ? "UPPER TRACK NOT SAVED"
+                                                                 : "LOWER TRACK NOT SAVED",
+                      "KEPT", "REC: DISCARD  SAVE: STORE");
+        ui.ovl_disc = 1;                        /* (REC while it shows: lk_discard) */
+    }
+}
+
+static void link_go(const mv_link_t *k, int force);
+static void link_discard(void)                  /* the KEPT message's REC (Kris 17 Dec): the tracks given up, this
+                                                   program's links loaded (running: at each loop end) */
+{
+    uint32_t part;
+    eng.seq_arm = 0;                            /* (nothing recording on into what goes) */
+    for (part = 0; part < 2u; part++) eng.seq.t[part].dirty = 0;
+    if (set.prog < MV_LINK_MAXP) link_go(&links.l[set.prog], 1);
+}
+
+static void link_go(const mv_link_t *k, int force)   /* a program's links: planned now, carried out (running: each
+                                                   track at its loop start). force: SEQ LINK's LOAD (unsaved or not) */
+{
+    mv_link_trk_t t[2];
+    uint32_t part, kept = 0;
+    lk_trk(t);
+    if (force) t[0].dirty = t[1].dirty = 0;
+    mv_link_plan(k, t, &lk_plan);
+    for (part = 0; part < 2u; part++) if (lk_plan.act[part] == MV_LA_KEEP) kept |= 1u << part;
+    lk_wait = 1;                                /* (TARGET's parts too, when nothing loads) */
+    lk_kept_msg(kept);                          /* (until SAVEd or CLEARed) */
+}
+
+static void link_pass(void)                     /* the plan carried out (stopped), one track a pass; the SAVE's clips */
+{
+    uint32_t part, k;
+    if (lk_lpend && !eng.seq_load) {            /* a link's LOAD done with */
+        if (eng.seq_ldrop) { eng.seq_ldrop = 0; lk_kept_msg(1u << lk_lpart); }   /* (the ISR kept new work instead) */
+        else {
+            eng.seq.t[lk_lpart].src = lk_lsrc;
+            for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];   /* (its LENGTH: a setting, kept) */
+            lk_setting = 1;
+        }
+        lk_lpend = 0;
+    }
+    if (lk_wait && !eng.seq_load) {             /* (Kris 17 Dec: running too, each load at its track's loop start) */
+        for (part = 0; part < 2u; part++) {
+            if (lk_plan.act[part] == MV_LA_LOAD) {
+                const int32_t c = mv_link_clip(lk_plan.id[part]);
+                int rc = MV_CLIP_EMPTY;
+                eng.seq_lwrap = (uint8_t)(eng.seq_run || eng.seq_live);   /* (before it: the ISR may look at once) */
+                if (c >= 0) rc = mv_clip_load(&clips, &eng, (uint32_t)c, part);
+                if (rc != MV_CLIP_OK) eng.seq_lwrap = 0;   /* (nothing handed over: seq_load still 0) */
+                lk_lpart = (uint8_t)part;
+                lk_lsrc = (uint8_t)(c >= 0 && (uint32_t)c < MV_CLIP_N ? (uint32_t)c : MV_SEQ_NOSRC);
+                lk_lpend = rc == MV_CLIP_OK;
+                lk_plan.act[part] = MV_LA_LEAVE;
+                return;                         /* (one load a pass: seq_lbuf is one) */
+            }
+            if (lk_plan.act[part] == MV_LA_CLEAR) {   /* no pattern: an empty load (running: at its loop end, as a
+                                                   clip; recorded into meanwhile: kept, as a clip's) */
+                eng.seq_ln = 0; eng.seq_lrom = 0; eng.seq_lroot = MV_SEQ_NOROOT;
+                eng.seq_lkind = MV_SEQL_CLIP;
+                eng.seq_lwrap = (uint8_t)(eng.seq_run || eng.seq_live);
+                lk_lpart = (uint8_t)part; lk_lsrc = MV_SEQ_NOSRC; lk_lpend = 1;
+                lk_plan.act[part] = MV_LA_LEAVE;
+                eng.seq_load = (uint8_t)(part + 1u);   /* (last: the ISR may take it at once) */
+                return;
+            }
+        }
+        eng.seq_bnext = (uint8_t)(0x80u | lk_plan.both);   /* (the ISR: once the last load is taken) */
+        lk_wait = 0;
+        if (ui.lk_msg == MV_LKM_WAIT) { ui.lk_msg = MV_LKM_LOADED; ui.lk_msg_t = fm1_ms; }
+    }
+    if (lk_sv_n && clips.pend == MV_CLIP_NONE) {   /* a program SAVE's sequences: one clip SAVE at a time */
+        char nm[MV_CLIP_NAME];
+        const uint8_t *pn = mv_prog_get(&prog, lk_sv_prog)->b;
+        const uint32_t pt = lk_sv_part[0], kk = lk_sv_clip[0];
+        int rc;
+        for (k = 0; k < MV_CLIP_NAME - 1u; k++) nm[k] = (char)(pn[k] >= 32u && pn[k] <= 125u ? pn[k] : ' ');
+        nm[MV_CLIP_NAME - 1u] = pt == MV_PART_LO ? 'L' : 'U';
+        rc = mv_clip_save(&clips, &eng, pt, kk, nm);
+        if (rc == MV_CLIP_AGAIN || rc == MV_CLIP_BUSY) return;
+        if (rc == MV_CLIP_OK) { eng.seq.t[pt].src = (uint8_t)kk; eng.seq.t[pt].dirty = 0; }
+        else {                                  /* (no room after all: the link as it was) */
+            uint8_t *id = pt == MV_PART_UP ? &links.l[lk_sv_prog].up : &links.l[lk_sv_prog].lo;
+            *id = lk_sv_old[0]; links.dirty = 1;
+            mv_ui_message(&ui, "SEQUENCE NOT SAVED", "CLIPS FULL", "FREE A CLIP, SAVE AGAIN");
+        }
+        lk_sv_part[0] = lk_sv_part[1]; lk_sv_clip[0] = lk_sv_clip[1]; lk_sv_old[0] = lk_sv_old[1]; lk_sv_n--;
+    }
+}
+
+static void link_save(uint32_t to)              /* a program SAVE into slot to: its sequences and its link (4b) */
+{
+    mv_link_trk_t t[2];
+    mv_link_save_t sv;
+    uint32_t used = 0, k, part, full = 0;
+    if (to >= MV_LINK_MAXP) return;
+    for (k = 0; k < MV_CLIP_N; k++) if (clips.dir[k].used) used |= 1u << k;
+    lk_trk(t);
+    mv_link_save_plan(&links.l[to], t, eng.seq_both, used, &sv);
+    lk_sv_n = 0; lk_sv_prog = (uint8_t)to;
+    for (part = 0; part < 2u; part++) {
+        if (sv.act[part] == MV_LS_SAVE) {
+            lk_sv_part[lk_sv_n] = (uint8_t)part; lk_sv_clip[lk_sv_n] = sv.clip[part];
+            lk_sv_old[lk_sv_n] = part == MV_PART_UP ? links.l[to].up : links.l[to].lo;
+            lk_sv_n++;
+        }
+        if (sv.act[part] == MV_LS_FULL) full = 1;
+    }
+    links.l[to] = sv.link; links.dirty = 1;
+    if (full) mv_ui_message(&ui, "SEQUENCE NOT SAVED", "CLIPS FULL", "FREE A CLIP, SAVE AGAIN");
+}
+#endif
+
 /* the program n plays: into the engine (the ISR reads the bytes live), its number kept, sent on MIDI out if asked */
 static void prog_select(uint32_t n, int send)
 {
     n %= MV_NPROG;
     prog_to_engine(n);                          /* (edits to the one before are dropped, as on the JP) */
+#if MV_SEQ
+    if (mv_ui_leave_edit(&ui) && (sed.cver != sed_done || sed_wait))   /* (Kris 17 Dec: SEQ EDIT left; an edit not yet
+                                                   with the ISR is still the track's: it counts as unsaved) */
+        eng.seq.t[sed.part].dirty = 1;
+    if (n < MV_LINK_MAXP) link_go(&links.l[n], 0);   /* its sequences (Kris 16 Dec) */
+#endif
     ui.cur = (uint8_t)n; set.prog = (uint8_t)n; sel_dirty = 1;
     if (send) midi_send(0xC0u | (set.ch ? set.ch - 1u : 0u), n, 0);
 }
@@ -830,12 +1098,17 @@ static void app_main(void)
     fk_ble_enable(!(ui.midi & MV_MIDI_BTOFF));  /* BLUETOOTH ON (a record from before: ON): the radio calibrates (~0.5 s;
                                                    the first second silent) and advertises */
 #if MV_SEQ
-    mv_clip_init(&clips);                       /* the clips' directory (flash slot 1: 4 sector reads) */
+    mv_clip_init(&clips);                       /* the clips' directory (flash slots 1 and 3: 8 sector reads) */
+    (void)mv_clip_migrate(&clips);              /* clips from before 16 Dec packed (once; nothing sounds yet) */
 #if MV_SEQX
     mv_seqx_init(&seqx);
 #endif
     mv_ui_set_clips(&ui, &clips);
+    mv_ui_set_sed(&ui, &sed);
     mv_roll_init(&roll);
+    mv_link_init(&links, MV_NPROG);             /* the programs' sequence links (slot 2; never written: the factory's) */
+    mv_ui_set_links(&ui, &links);
+    if (set.prog < MV_LINK_MAXP) link_go(&links.l[set.prog], 0);   /* the program last played: its sequences ready */
 #endif
     ui.cur = set.prog;
 #ifdef DINGHY_HOST
@@ -893,8 +1166,22 @@ pass:
                 held[k] = 0xFF;                     /* (it plays nothing: its key up sends nothing) */
                 continue;
             }
+#if MV_SEQ
+            if ((down >> k & 1u) && mv_ui_edit(&ui) && ui.sel_down) {   /* SEQ EDIT, SEL held: a command, no note */
+                sed_key_cmd(k);
+                ui.sel_used = 1;
+                held[k] = 0xFF;                     /* (its key up sends nothing) */
+                continue;
+            }
+#endif
             if (down >> k & 1u) { held[k] = (uint8_t)(base + k); held_ch[k] = key_on(held[k], vel); }
             if ((up >> k & 1u) && held[k] < 128u) key_off(held[k], held_ch[k]);
+#if MV_SEQ
+            if (mv_ui_edit(&ui) && sed.on) {        /* SEQ EDIT: step entry (the keys still sound) */
+                if (down >> k & 1u) mv_sed_key(&sed, held[k], vel, 1);
+                if ((up >> k & 1u) && held[k] < 128u) mv_sed_key(&sed, held[k], 0, 0);
+            }
+#endif
         }
         {   /* the keys' pressure (F3..C5, the hardest-pressed one): CONTROL here, and channel pressure out on the
              * channel(s) the keys play on (LOCAL OFF too: a DAW records it) */
@@ -995,6 +1282,9 @@ pass:
             if (r & MV_UI_PROG) r_prog = 1;     /* (done below, with the programs) */
 #if MV_SEQ
             if (r & MV_UI_CLIP) { clip_req = ui.cl_act; ui.cl_act = 0; }   /* (done below) */
+#if MV_SEQ
+            if (r & MV_UI_LINK) { lk_req = ui.lk_go; ui.lk_go = 0; }
+#endif
 #endif
             if (r & MV_UI_SETTING) {            /* GLOBAL MIDI CH / TEMPO, REVERB, ARP: kept in flash */
                 for (k = 0; k < MV_RV_N; k++) set.rv[k] = eng.rvb[k];
@@ -1048,10 +1338,21 @@ pass:
         if (r_prog) {                           /* SAVE on its page: WRITE / SWAP / FACTORY / INIT (in RAM now, to flash
                                                    once nothing sounds) */
             uint32_t to = ui.act_to % MV_NPROG;
-            if (ui.act == MV_SV_WRITE) mv_prog_write(&prog, to, &eng.patch, &eng.lower, eng.perf);
-            else if (ui.act == MV_SV_SWAP) mv_prog_swap(&prog, ui.cur, to);
-            else if (ui.act == MV_SV_FACTORY) {
+            if (ui.act == MV_SV_WRITE) {
+                mv_prog_write(&prog, to, &eng.patch, &eng.lower, eng.perf);
+#if MV_SEQ
+                link_save(to);                  /* its sequences and its link (Kris 16 Dec, 4b) */
+#endif
+            } else if (ui.act == MV_SV_SWAP) {
+                mv_prog_swap(&prog, ui.cur, to);
+#if MV_SEQ
+                mv_link_swap(&links, ui.cur, to);   /* (the links go with their programs) */
+#endif
+            } else if (ui.act == MV_SV_FACTORY) {
                 mv_prog_factory(&prog, to);
+#if MV_SEQ
+                mv_link_factory(&links, to);
+#endif
                 if (to == ui.cur) prog_to_engine(to);
             } else if (ui.act == MV_SV_INIT) {  /* INIT (Kris 3 Dec, A1): the INIT patch into the part(s) being edited
                                                    (the performance bytes kept); EDITED shows, no slot written */
@@ -1069,15 +1370,34 @@ pass:
             if (rc != MV_CLIP_AGAIN) {          /* (again: the next pass) */
                 ui.cl_msg = (uint8_t)(rc == MV_CLIP_BUSY ? MV_CLM_BUSY : rc == MV_CLIP_EMPTY ? MV_CLM_EMPTY
                                       : rc == MV_CLIP_RO ? MV_CLM_RO : rc == MV_CLIP_LONG ? MV_CLM_LONG
+                                      : rc == MV_CLIP_FULL ? MV_CLM_FULL
                                       : clip_req == MV_CL_LOAD + 1u ? MV_CLM_LOADED : MV_CLM_SAVED);
                 ui.cl_msg_t = fm1_ms;
                 if (rc == MV_CLIP_OK && clip_req == MV_CL_LOAD + 1u) {   /* its LENGTH: a setting, kept */
                     for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];
                     dirty = 1; t_change = fm1_ms;
                 }
+                if (rc == MV_CLIP_OK)           /* the clip the track came from / was saved to (Kris 16 Dec: a program
+                                                   SAVE writes a changed track back there, step 3); a SAVE: unchanged */
+                    eng.seq.t[trk].src = (uint8_t)(ui.cl_sel < MV_CLIP_N ? ui.cl_sel : MV_SEQ_NOSRC);
+                if (rc == MV_CLIP_OK && clip_req == MV_CL_SAVE + 1u) eng.seq.t[trk].dirty = 0;
                 clip_req = 0;
             }
         }
+        sed_pass();                             /* SEQ EDIT (after the panel's input: this pass's turns) */
+        if (ui.lk_discard) { ui.lk_discard = 0; link_discard(); }
+        if (lk_req) {                           /* SEQ LINK's SAVE: STORE the page's links into the program, or LOAD them */
+            mv_link_t k;
+            k.up = (uint8_t)(ui.lk_up ? mv_link_id(ui.lk_up - 1u) : 0u);
+            k.lo = (uint8_t)(ui.lk_lo ? mv_link_id(ui.lk_lo - 1u) : 0u);
+            k.tg = ui.lk_tg;
+            if (lk_req == MV_LK_STORE + 1u && ui.cur < MV_LINK_MAXP) { links.l[ui.cur] = k; links.dirty = 1; ui.lk_msg = MV_LKM_STORED; }
+            else if (lk_req == MV_LK_LOAD + 1u) { link_go(&k, 1); ui.lk_msg = eng.seq_run ? MV_LKM_WAIT : MV_LKM_LOADED; }
+            ui.lk_msg_t = fm1_ms;
+            lk_req = 0;
+        }
+        link_pass();                            /* the links carried out; a program SAVE's sequences */
+        if (lk_setting) { lk_setting = 0; dirty = 1; t_change = fm1_ms; }
 #endif
         (void)e;
 
@@ -1323,6 +1643,8 @@ pass:
         if (mv_clip_dirty(&clips) && !eng.seq_run && quiet() && !xfer_busy())   /* a clip SAVE: at STOP, when silent
                                                    (an erase, ~50 ms, would stall the sequencer's time otherwise) */
             (void)mv_clip_flush(&clips);
+        else if (links.dirty && !eng.seq_run && quiet() && !xfer_busy())   /* the links likewise (one erase) */
+            (void)mv_link_flush(&links, MV_NPROG);
 #endif
         if (dirty && quiet() && !xfer_busy() && fm1_ms - t_change > 2000u) {   /* 2 s after the change, when silent (an erase stalls the sound) */
             settings_save(&set, sizeof set);

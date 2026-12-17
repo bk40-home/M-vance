@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* mv_seq (the two-track sequencer, firmware/src/mv_seq.c): tick timing against the tempo, recording with and
  * without QUANT (a note keeps its length), overdub, a note held across the loop's end, no double note for a key
- * written ahead of the playhead, the 256-event cap (never a note-on without its note-off), STOP / MUTE / CLEAR /
+ * written ahead of the playhead, the MV_SEQ_NEV-event cap (512 from 16 Dec; never a note-on without its note-off), STOP / MUTE / CLEAR /
  * disarm ending what was started, per-track LENGTH, and the MIDI clock lock.
  *   cc -std=c99 -O2 -Wall -Ifirmware/src tests/mv_seq_test.c -o mv_seq_test && ./mv_seq_test */
 #include <stdio.h>
@@ -134,9 +134,9 @@ int main(void)
     nlog = 0; run(pass);
     CHECK(count(0, 1, 0) == 2u && count(0, 0, 0) == 2u, "pass 3: both notes (%u)", nlog);
 
-    /* 8. the cap: 200 short notes offered, 128 written, ons = offs, never more than MV_SEQ_NEV */
+    /* 8. the cap: 300 short notes offered, 256 written, ons = offs, never more than MV_SEQ_NEV */
     start(); set[MV_SQ_QUANT] = MV_SQQ_OFF; set[MV_SQ_LENUP] = 8;   /* 8 bars: 3072 ticks */
-    for (i = 0; i < 200u; i++) { note(0, 40u + i % 40u, 3); run_ticks(3); }
+    for (i = 0; i < 300u; i++) { note(0, 40u + i % 40u, 3); run_ticks(3); }
     {
         uint32_t on = 0, off = 0;
         for (i = 0; i < s.t[0].n; i++) { if (s.t[0].ev[i].vel) on++; else off++; }
@@ -238,12 +238,12 @@ int main(void)
     /* 16. a factory clip from flash (Kris 7 Nov): the same notes as from RAM, any length, more than MV_SEQ_NEV */
     {
         static uint8_t rom[4096];
-        static uint32_t ref_t[512], ref_n[512], ref_v[512];
+        static uint32_t ref_t[1024], ref_n[1024], ref_v[1024];
         uint32_t nb = 0, nev = 0, last = 0, vel = 100, nref, t, n, v, k, same;
         mv_seq_rd_t r;
-        /* 11 bars, 200 notes (400 events: past the RAM track's 256), velocities 100 and 70 */
-        for (k = 0; k < 200u; k++) {
-            uint32_t on = k * 21u, off = on + 10u, vv = k % 7u ? 100u : 70u, ev2[2][3] = {{on, 40u + k % 30u, vv}, {off, 40u + k % 30u, 0}};
+        /* 11 bars, 300 notes (600 events: past the RAM track's MV_SEQ_NEV, 512), velocities 100 and 70 */
+        for (k = 0; k < 300u; k++) {
+            uint32_t on = k * 14u, off = on + 10u, vv = k % 7u ? 100u : 70u, ev2[2][3] = {{on, 40u + k % 30u, vv}, {off, 40u + k % 30u, 0}};
             for (j = 0; j < 2u; j++) {
                 uint32_t d = (ev2[j][0] - last) << 1 | (ev2[j][2] && ev2[j][2] != vel);
                 do { rom[nb++] = (uint8_t)((d & 127u) | (d > 127u ? 128u : 0u)); d >>= 7; } while (d);
@@ -252,30 +252,30 @@ int main(void)
                 last = ev2[j][0]; nev++;
             }
         }
-        CHECK(nb < 1000u, "coded: %u bytes for %u events (about 2 a event)", nb, nev);
+        CHECK(nb < 1500u, "coded: %u bytes for %u events (about 2 a event)", nb, nev);
         mv_seq_rd_start(&r, rom, nb);
         for (k = 0, same = 1; mv_seq_rd_next(&r, &t, &n, &v); k++)
-            same &= t == (k / 2u) * 21u + (k & 1u) * 10u && n == 40u + (k / 2u) % 30u && v == (k & 1u ? 0u : (k / 2u) % 7u ? 100u : 70u);
-        CHECK(same && k == 400u, "the reader gives back every event (%u)", k);
+            same &= t == (k / 2u) * 14u + (k & 1u) * 10u && n == 40u + (k / 2u) % 30u && v == (k & 1u ? 0u : (k / 2u) % 7u ? 100u : 70u);
+        CHECK(same && k == 600u, "the reader gives back every event (%u)", k);
         start(); set[MV_SQ_LENUP] = 11;
         mv_seq_load_rom(&s, 0, rom, nb, nev, 40, emit, 0);
         CHECK(s.t[0].rom && s.t[0].n == 0u && s.t[0].root == 40u, "loaded from flash: no RAM events, ROOT kept");
         run(16);                                /* (tick 0 played: the load came at the start) */
         nlog = 0; k = s.ticks + 11u * MV_SEQ_BAR;
         while (s.ticks < k) run(16);            /* exactly one pass, from tick 1 */
-        nref = nlog < 512u ? nlog : 512u;
+        nref = nlog < 1024u ? nlog : 1024u;
         for (k = 0; k < nref; k++) { ref_t[k] = tick_at(log_[k].t); ref_n[k] = log_[k].note; ref_v[k] = log_[k].vel; }
-        CHECK(nref == 400u, "an 11-bar pass plays all 400 events (%u)", nref);
+        CHECK(nref == 600u, "an 11-bar pass plays all 600 events (%u)", nref);
         /* pass 2 the same (the reader back at the start) */
         nlog = 0; k = s.ticks + 11u * MV_SEQ_BAR;
         while (s.ticks < k) run(16);
-        for (k = 0, same = nlog == 400u; k < 400u && same; k++)
+        for (k = 0, same = nlog == 600u; k < 600u && same; k++)
             same = log_[k].note == ref_n[k] && log_[k].vel == ref_v[k] && (tick_at(log_[k].t) - ref_t[k]) % (11u * MV_SEQ_BAR) <= 1u;
         CHECK(same, "pass 2 plays the same (%u events)", nlog);
         /* LENGTH shortened to 2 bars and back: the reader follows */
         set[MV_SQ_LENUP] = 2; nlog = 0; run(T2S(2u * MV_SEQ_BAR));
-        CHECK(nlog > 60u && nlog < 80u, "2 bars of it: %u events (about 73)", nlog);
-        /* REC over it: into RAM (the first 256 events) */
+        CHECK(nlog > 100u && nlog < 120u, "2 bars of it: %u events (about 110)", nlog);
+        /* REC over it: into RAM (the first MV_SEQ_NEV events) */
         set[MV_SQ_LENUP] = 11;
         mv_seq_unrom(&s, 0);
         CHECK(!s.t[0].rom && s.t[0].n == MV_SEQ_NEV, "into RAM: %u events", s.t[0].n);
@@ -286,9 +286,33 @@ int main(void)
         /* TRANSPOSE applies from flash too */
         mv_seq_load_rom(&s, 1, rom, nb, nev, 40, emit, 0);
         set[MV_SQ_LENLO] = 11; mv_seq_transpose(&s, 1, 45);
-        nlog = 0; run(T2S(11u * MV_SEQ_BAR));   /* (a whole pass: the 40s come every 630 ticks) */
+        nlog = 0; run(T2S(11u * MV_SEQ_BAR));   /* (a whole pass: the 40s come every 420 ticks) */
         for (k = 0, same = 0; k < nlog && k < 4096u; k++) same |= log_[k].part == 1u && log_[k].vel && log_[k].note == 45u;
         CHECK(same, "transposed +5 from flash (40 -> 45)");
+    }
+
+    /* 17. the track-changed flag and SEQ EDIT's load (Kris 16 Dec, step 2): a LOAD clears it; a recorded key, a
+     * CLEAR, an edit set it; an edit keeps TRANSPOSE's offset where a LOAD puts it to 0 */
+    {
+        static const mv_seq_ev_t E2[2] = {{0, 60, 100}, {24, 60, 0}};
+        mv_seq_init(&s);
+        CHECK(!s.t[0].dirty && s.t[0].src == MV_SEQ_NOSRC, "at start: unchanged, from no clip");
+        mv_seq_load(&s, 0, E2, 2, 60, emit, 0);
+        CHECK(!s.t[0].dirty, "a LOAD: unchanged");
+        s.t[0].xpose = 5;
+        mv_seq_edit(&s, 0, E2, 2, 60, emit, 0);
+        CHECK(s.t[0].dirty && s.t[0].xpose == 5 && s.t[0].n == 2u, "an edit: changed, TRANSPOSE kept (+5)");
+        mv_seq_load(&s, 0, E2, 2, 60, emit, 0);
+        CHECK(!s.t[0].dirty && s.t[0].xpose == 0, "a LOAD again: unchanged, TRANSPOSE back to 0");
+        start(); set[MV_SQ_LENUP] = 2;
+        mv_seq_load(&s, 0, E2, 2, 60, emit, 0);
+        run_ticks(4);                           /* (the track running: it has its loop) */
+        CHECK(!s.t[0].dirty, "loaded while running: unchanged");
+        note(0, 64, 3); run_ticks(4);
+        CHECK(s.t[0].dirty, "a key recorded: changed");
+        mv_seq_load(&s, 0, E2, 2, 60, emit, 0);
+        mv_seq_clear(&s, 0, MV_SQC_ALL, emit, 0);
+        CHECK(s.t[0].dirty && !s.t[0].n, "CLEAR: changed (empty)");
     }
 
     printf("mv_seq_test: %d checks, %d failed\n", checks, fails);

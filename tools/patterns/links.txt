@@ -1,0 +1,12 @@
+# JT-80x0 factory sequence links (Kris 16 Dec 2026: step 3 of claude/jt80x0-seq-update-combined-plan-2026-12-16.md, C:
+# a few examples to start from). tools/patterns/gen_links.py builds firmware/gen/mv_flinks.h from this file. A program
+# not listed has no links, so it plays as it always did. A user's own links (the LINK page, a program SAVE) replace
+# these in flash.
+#
+#   PROGRAM  UP     LO     TARGET     # program 1..64; a clip: -, 1..16 (user), P1.. (PATTERN), F1.. (local build)
+#                                       TARGET: OWN (each track its own part), UP>BOTH, LO>BOTH
+57  P1   -  OWN                       # Bass 01: OFFBEAT
+58  P6   -  OWN                       # Bass 02: PSY ROLL
+59  P8   -  OWN                       # Bass 03: ACID 303
+41  P18  -  OWN                       # Pad 01: TRANCE CHOP (a SEQ GATE: play and hold a chord)
+42  P16  -  OWN                       # Pad 02: PUMP (a SEQ GATE)

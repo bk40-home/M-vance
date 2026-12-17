@@ -10,12 +10,13 @@ CF="-std=c99 -O2 -Wall -Wextra -Werror -pedantic -Ifirmware/src -Ifirmware/gen -
 python3 tools/gen_params.py
 python3 tools/gen_tables.py
 python3 tools/patterns/gen_pattern_mids.py >/dev/null   # the PATTERN clips (Kris 13 Dec): mv_pclips.h, the .mid files
+python3 tools/patterns/gen_links.py >/dev/null           # the factory sequence links (Kris 16 Dec): mv_flinks.h
 git diff --quiet -- firmware/gen/ 2>/dev/null || echo "note: firmware/gen/ changed: commit it"
 # the device build's source checks that need no JieLi toolchain (register literals, volatile casts, asm outside
 # hal/): caught here first. The ROM-constant check reads the chip's disassembly, so only ./build.sh can run it.
 python3 -c "import sys; sys.path.insert(0, 'tools'); import build; e = build.mmio_check(); print(*e, sep='\n'); sys.exit(1 if e else 0)"
 echo "mmio_check: ok"
-for t in mv_fixed_test mv_patch_test mv_pitch_test mv_env_test mv_lfo_test mv_jvtri_test mv_arp_test mv_seq_test mv_seq_auto_test mv_clip_test mv_pattern_test mv_lim_test mv_fader_test mv_accel_test mv_prog_test mv_prog1_test mv_voice_test mv_fx_snap_test mv_wtphase_test; do
+for t in mv_fixed_test mv_patch_test mv_pitch_test mv_env_test mv_lfo_test mv_jvtri_test mv_arp_test mv_seq_test mv_seq_auto_test mv_sedit_test mv_clip_test mv_link_test mv_pattern_test mv_lim_test mv_fader_test mv_accel_test mv_prog_test mv_prog1_test mv_voice_test mv_fx_snap_test mv_wtphase_test; do
     cc $CF -o "$OUT/$t" "tests/$t.c" -lm
     "$OUT/$t"
 done

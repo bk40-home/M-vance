@@ -121,17 +121,18 @@ int main(void)
     /* ---- B: numbering, LOAD ---- */
     {
         uint32_t num;
-        CHECK(MV_CLIP_ALL == MV_CLIP_N + 22u + 2u, "all clips: 12 + 22 + 2 (%u)", MV_CLIP_ALL);
-        CHECK(mv_clip_tag(0, &num) == 0 && num == 1u && mv_clip_tag(11, &num) == 0 && num == 12u, "1..12: user clips");
-        CHECK(mv_clip_tag(12, &num) == 'P' && num == 1u && mv_clip_factory(12) == &MV_PCLIPS[0], "13: P1");
-        CHECK(mv_clip_tag(33, &num) == 'P' && num == 22u && mv_clip_factory(33) == &MV_PCLIPS[21], "34: P22");
-        CHECK(mv_clip_tag(34, &num) == 'F' && num == 1u && mv_clip_factory(34) == &MV_FCLIPS[0], "35: F1");
-        CHECK(mv_clip_tag(35, &num) == 'F' && num == 2u && !mv_clip_factory(36) && !mv_clip_factory(11), "36: F2, then none");
+        CHECK(MV_CLIP_N == 16u && MV_CLIP_ALL == MV_CLIP_N + 22u + 2u, "all clips: 16 + 22 + 2 (%u)", MV_CLIP_ALL);   /* (12 user before 16 Dec) */
+        CHECK(mv_clip_tag(0, &num) == 0 && num == 1u && mv_clip_tag(MV_CLIP_N - 1u, &num) == 0 && num == MV_CLIP_N, "1..16: user clips");
+        CHECK(mv_clip_tag(MV_CLIP_N, &num) == 'P' && num == 1u && mv_clip_factory(MV_CLIP_N) == &MV_PCLIPS[0], "17: P1");
+        CHECK(mv_clip_tag(MV_CLIP_N + 21u, &num) == 'P' && num == 22u && mv_clip_factory(MV_CLIP_N + 21u) == &MV_PCLIPS[21], "38: P22");
+        CHECK(mv_clip_tag(MV_CLIP_N + 22u, &num) == 'F' && num == 1u && mv_clip_factory(MV_CLIP_N + 22u) == &MV_FCLIPS[0], "39: F1");
+        CHECK(mv_clip_tag(MV_CLIP_N + 23u, &num) == 'F' && num == 2u && !mv_clip_factory(MV_CLIP_N + 24u) &&
+              !mv_clip_factory(MV_CLIP_N - 1u), "40: F2, then none");
         mv_engine_init(&e);
         mv_clip_init(&c);
-        CHECK(mv_clip_load(&c, &e, 12u + 5u, MV_PART_LO) == MV_CLIP_OK && e.seq_lrom == MV_PCLIPS[5].ev
+        CHECK(mv_clip_load(&c, &e, MV_CLIP_N + 5u, MV_PART_LO) == MV_CLIP_OK && e.seq_lrom == MV_PCLIPS[5].ev
               && e.seq_lroot == 36u && e.seqb[MV_SQ_LENLO] == 2u, "LOAD P6 (PSY ROLL) > L: from flash, ROOT C2, 2 bars");
-        CHECK(mv_clip_save(&c, &e, MV_PART_UP, 12u, "XXXXXX") == MV_CLIP_RO, "SAVE onto P1: read only");
+        CHECK(mv_clip_save(&c, &e, MV_PART_UP, MV_CLIP_N, "XXXXXX") == MV_CLIP_RO, "SAVE onto P1: read only");
     }
 
     /* ---- C: SEQ GATE in the engine ---- */
@@ -147,7 +148,7 @@ int main(void)
         mv_engine_note_on(&e, 57, 100);         /* A3 held */
         blocks(200);
         CHECK(e.part[0].gate_g == 32768, "no gate loaded: 32768 (nothing changes)");
-        CHECK(mv_clip_load(&c, &e, 12u + NBASS, MV_PART_UP) == MV_CLIP_OK, "LOAD P13 (GATE 16THS) > U");
+        CHECK(mv_clip_load(&c, &e, MV_CLIP_N + NBASS, MV_PART_UP) == MV_CLIP_OK, "LOAD P13 (GATE 16THS) > U");
         e.seq_run = 1;
         nb = 2u * 4u * 22050u / MV_CTL;          /* 2 bars */
         prev_g = e.part[0].gate_g;

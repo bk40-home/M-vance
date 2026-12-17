@@ -1,0 +1,38 @@
+# REC with PART SELECT BOTH (Kris 17 Dec: claude/jt80x0-seq-links-fixes-proposal-2026-12-17.md, 2). FM-1 ids: OCT- 0,
+# OCT+ 1, GLO 7, HOME 8, SEQ 11, PLAY 12, REC 13; KNOB1 enc 2.
+#   0.1 s   GLO to PERFORM, MODE SPLIT (C4); HOME
+#   0.6 s   PART SELECT opened (OCT- held, OCT+ pressed), 1.0 s both pressed: BOTH (L+U)     (shot 1100)
+#   1.3 s   REC: both tracks armed, the transport running                     (shot 1400)
+#   1.5 s   E2 (under the split: LOWER), 1.8 s C5 (over it: UPPER); 2.2 s REC off, PLAY: stop
+#   2.4 s   SEQ x6: CLICK 6/6, both tracks 2 events                            (shot 2900)
+100 btn 7
+200 btn 7
+250 btn 7
+300 btn 7
+400 enc 2 2
+500 btn 8
+600 btndown 0
+700 btndown 1
+900 btnup 1
+950 btnup 0
+1000 btndown 0
+1000 btndown 1
+1050 btnup 0
+1050 btnup 1
+1100 shot
+1300 btn 13
+1400 shot
+1500 midi 0x90 40 100
+1700 midi 0x80 40 0
+1800 midi 0x90 72 100
+2000 midi 0x80 72 0
+2200 btn 13
+2300 btn 12
+2400 btn 11
+2450 btn 11
+2500 btn 11
+2550 btn 11
+2600 btn 11
+2650 btn 11
+2900 shot
+3000 end

@@ -43,7 +43,7 @@
  *            a CC's knob turns (MV_SEQ_NTOUCH at once; let go after MV_SEQ_PT_HOLD ticks without a move) its old
  *            points are erased as the playhead reaches them. CLEAR takes ALL, NOTES or AUTO (MV_SQC_*)
  *   EVENTS   4 bytes: tick, note, velocity (0 = note-off; MV_SEQ_PT set: a point). Kept sorted by tick (at the same
- *            tick, in the order they were written). MV_SEQ_NEV a track (256: 1 KB); a note-on is only written when there is room for it and
+ *            tick, in the order they were written). MV_SEQ_NEV a track (512: 2 KB); a note-on is only written when there is room for it and
  *            for the note-offs still to come, so the cap never leaves a note hanging
  *
  * Runs on the ISR (the engine calls it once per 16-frame block, and from the key queue). Integers only, no
@@ -53,7 +53,9 @@
 
 #define MV_SEQ_PPQN 96u                         /* ticks a quarter note (5.2 ms at 120 BPM) */
 #define MV_SEQ_BAR (4u * MV_SEQ_PPQN)           /* ticks a bar (4/4) */
-#define MV_SEQ_NEV 256u                         /* events a track (Kris 6 Nov, decision 8: 256 = 128 notes, 1 KB) */
+#define MV_SEQ_NOSRC 0xFFu                      /* track src: no user clip */
+#define MV_SEQ_NEV 512u                         /* events a track: 256 notes, 2 KB (Kris 6 Nov, decision 8: 256; 512 from 16 Dec,
+                                                   capacity A1: claude/jt80x0-seq-update-combined-plan-2026-12-16.md) */
 #define MV_SEQ_NHELD 16u                        /* keys a track can be recording at once (as the arp's held list) */
 #define MV_SEQ_SKIP 0x80u                       /* ev.note: written ahead of the playhead this pass (the key already
                                                    sounded live): skipped once, then played every pass after */
@@ -126,6 +128,12 @@ typedef struct {
     uint8_t rn, rv, rhave;                      /* .. (rhave 0: none left this pass) */
     uint8_t wraps;                              /* +1 each time the loop goes round (the main loop: a live knob's
                                                    takeover of a CC ends at the track's bar 1) */
+    uint8_t dirty;                              /* (Kris 16 Dec, step 2) changed since a clip was loaded into it or
+                                                   saved from it: a recording, a point, a CLEAR, an edit, a page's
+                                                   track write. The ISR sets it; a LOAD clears it (mv_seq_load's
+                                                   dirty); the main loop clears it after a clip SAVE */
+    uint8_t src;                                /* the user clip it came from or was saved to (MV_SEQ_NOSRC: none,
+                                                   or a read-only one). The main loop's alone: the ISR never writes it */
     struct {                                    /* knobs being recorded (automation): */
         uint8_t used, cc;                       /* .. the CC .. */
         uint8_t pend;                           /* .. a value not yet written (the gap: 0xFF none) .. */
@@ -175,11 +183,18 @@ void mv_seq_transpose(mv_seq_t *s, uint32_t part, uint32_t key);
 /* a factory clip into part's track, played from flash (bytes of coded events, n of them): its notes end first */
 void mv_seq_load_rom(mv_seq_t *s, uint32_t part, const uint8_t *rom, uint32_t bytes, uint32_t n, uint32_t root,
                      mv_seq_emit_t emit, void *ctx);
+/* the notes part's track is sounding: ended now (a change of the parts it plays: Kris 17 Dec) */
+void mv_seq_flush(mv_seq_t *s, uint32_t part, mv_seq_emit_t emit, void *ctx);
 /* the track's flash clip into its RAM events (REC armed on it): at most MV_SEQ_NEV (the caller checks rom_n) */
 void mv_seq_unrom(mv_seq_t *s, uint32_t part);
 /* a clip into part's track (phase 3): its notes end, then n events (sorted by tick) and the clip's ROOT replace
- * the track's; the playhead runs on (the next event from where it is); nothing being recorded is kept */
+ * the track's; the playhead runs on (the next event from where it is); nothing being recorded is kept. dirty: what
+ * the track's flag becomes (0: a clip LOAD; 1: a page's track write) */
 void mv_seq_load(mv_seq_t *s, uint32_t part, const mv_seq_ev_t *ev, uint32_t n, uint32_t root, mv_seq_emit_t emit,
+                 void *ctx);
+/* SEQ EDIT's result back (Kris 16 Dec, step 2): as a LOAD, but TRANSPOSE's offset stays and the track is changed
+ * (dirty) */
+void mv_seq_edit(mv_seq_t *s, uint32_t part, const mv_seq_ev_t *ev, uint32_t n, uint32_t root, mv_seq_emit_t emit,
                  void *ctx);
 /* the track's loop in ticks, from its LENGTH (1..32 bars) */
 uint32_t mv_seq_len(const volatile uint8_t *set, uint32_t part);

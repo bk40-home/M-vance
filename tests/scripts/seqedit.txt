@@ -1,0 +1,39 @@
+# SEQ EDIT (Kris 16 Dec 2026: step 2 of claude/jt80x0-seq-update-combined-plan-2026-12-16.md). FM-1 ids: SEL 3,
+# SEQ 11, PLAY 12, REC 13; KNOB1..4 enc 2..5. SEQ x3: SEQ EDIT on the empty UPPER track (SINGLE), QUANT 1/16.
+#   0.40 s  keys F3 A3 C4 together, up: a chord on step 1, the cursor on step 2
+#   0.60 s  key G3, up: G3 on step 2, the cursor on step 3                        (shot 900)
+#   1.00 s  K1 -4: back to step 1's lowest note, F3; SEL held + K1 +2: the chord selected
+#   1.30 s  K4 +3: the chord 4 steps long; PLAY held + K1: SLIDE (to step 2's G3 + a tick)   (shot 1600)
+#   1.70 s  K1 +3: G3 (step 2); K2 +12: an octave up; REC: deleted; SEL held + REC: undo   (shot 2400)
+#   2.50 s  PLAY: the track plays (the WAV), the playhead in the cursor's bar        (shot 3200)
+100 btn 11
+150 btn 11
+200 btn 11
+300 shot
+400 keys 0x91
+480 keys 0
+600 keys 0x4
+680 keys 0
+900 shot
+1000 enc 2 -4
+1050 btndown 3
+1100 enc 2 2
+1150 btnup 3
+1300 enc 5 3
+1350 btndown 12
+1400 enc 2 1
+1450 btnup 12
+1600 shot
+1700 enc 2 3
+1800 enc 3 12
+1900 shot
+2000 btn 13
+2100 shot
+2200 btndown 3
+2250 btn 13
+2300 btnup 3
+2400 shot
+2500 btn 12
+3200 shot
+4500 btn 12
+5000 end

@@ -45,6 +45,9 @@
 #define P_SQBAR 0x191u                          /* ROLL: the bar shown (marks the page: mvance.c draws it, mv_roll.c) */
 #define P_SQPITCH 0x192u                        /* ROLL: the lowest row shown */
 #define P_SQROOT 0x193u                         /* ROLL: TRANSPOSE's ROOT of the selected track (RAM, with its notes) */
+#define P_SQE 0x194u                            /* SEQ EDIT (Kris 16 Dec): P_SQE + 0 CURSOR, 1 PITCH, 2 MOVE, 3 LENGTH
+                                                   (relative: the caller's mv_sed_t, mv_sedit.h) */
+#define P_LK 0x198u                             /* SEQ LINK (Kris 16 Dec): P_LK + 0 UP, 1 LO (clips), 2 TARGET, 3 ACTION */
 #define P_CK 0x1D0u                             /* CLICK: P_CK + MV_CK_* (the metronome, global, mv_click.h: Kris 3 Dec) */
 #define P_CL 0x1A0u                             /* CLIP: P_CL + 0 CLIP, 1 CURSOR, 2 CHAR, 3 MODE (the panel's own) */
 #if MV_UI_KIT
@@ -123,10 +126,12 @@ static const ui_page_t PAGES[] = {
     {"ARP", BTN_ARP, 0, 2, {P_ARP + MV_ARP_MODE, P_ARP + MV_ARP_RATE, P_ARP + MV_ARP_OCT, P_ARP + MV_ARP_GATE}},
     {"ARP", BTN_ARP, 1, 2, {P_ARP + MV_ARP_HOLD, P_ARP + MV_ARP_SWING, P_ARP + MV_ARP_CHANCE, P_ARP + MV_ARP_ORDER}},
 #if MV_SEQ
-    {"SEQ", BTN_SEQ, 0, 4, {P_SQLEN, P_SQ + MV_SQ_QUANT, P_SQ + MV_SQ_MUTELO, P_SQ + MV_SQ_MUTEUP}},   /* (Kris 6 Nov) */
-    {"SEQ", BTN_SEQ, 1, 4, {P_SQBAR, P_SQPITCH, P_SQ + MV_SQ_XPOSE, P_SQROOT}},   /* the piano roll (phase 2) */
-    {"SEQ", BTN_SEQ, 2, 4, {P_CL + 0, P_CL + 1, P_CL + 2, P_CL + 3}},          /* the clips (phase 3) */
-    {"CLICK", BTN_SEQ, 3, 4, {P_CK + MV_CK_MODE, P_CK + MV_CK_LEVEL, P_CK + MV_CK_COUNT, P_NONE}},   /* the metronome
+    {"SEQ", BTN_SEQ, 0, 6, {P_SQLEN, P_SQ + MV_SQ_QUANT, P_SQ + MV_SQ_MUTELO, P_SQ + MV_SQ_MUTEUP}},   /* (Kris 6 Nov) */
+    {"SEQ", BTN_SEQ, 1, 6, {P_SQBAR, P_SQPITCH, P_SQ + MV_SQ_XPOSE, P_SQROOT}},   /* the piano roll (phase 2) */
+    {"SEQ EDIT", BTN_SEQ, 2, 6, {P_SQE + 0, P_SQE + 1, P_SQE + 2, P_SQE + 3}},   /* the notes edited (Kris 16 Dec) */
+    {"SEQ", BTN_SEQ, 3, 6, {P_CL + 0, P_CL + 1, P_CL + 2, P_CL + 3}},          /* the clips (phase 3) */
+    {"SEQ LINK", BTN_SEQ, 4, 6, {P_LK + 0, P_LK + 1, P_LK + 2, P_LK + 3}},   /* the program's clips (Kris 16 Dec) */
+    {"CLICK", BTN_SEQ, 5, 6, {P_CK + MV_CK_MODE, P_CK + MV_CK_LEVEL, P_CK + MV_CK_COUNT, P_NONE}},   /* the metronome
                                                    (Kris 3 Dec, B3) */
 #endif
     {"SAVE", BTN_SAVE, 0, 1, {P_SV + 0, P_SV + 1, P_SV + 2, P_SV + 3}},
@@ -292,6 +297,14 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_SQPITCH: return "PITCH";
     case P_SQ + MV_SQ_XPOSE: return "TRANSP";
     case P_SQROOT: return "ROOT";
+    case P_SQE + 0: return "CURSOR";
+    case P_SQE + 1: return "PITCH";
+    case P_SQE + 2: return "MOVE";
+    case P_SQE + 3: return "LENGTH";
+    case P_LK + 0: return "UPPER";
+    case P_LK + 1: return "LOWER";
+    case P_LK + 2: return "TARGET";
+    case P_LK + 3: return "ACTION";
     case P_CK + MV_CK_MODE: return "CLICK";
     case P_CK + MV_CK_LEVEL: return "LEVEL";
     case P_CK + MV_CK_COUNT: return "COUNT";
@@ -383,6 +396,7 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const NIN[MV_IN_N] = {"ALL", "USB", "TRS", "BLE"};             /* NOTE IN (MV_IN_*) */
     static const char *const CHM[2] = {"PERF", "GLOBAL"};                            /* CH MODE (MV_CHM_*) */
     static const char *const GLIDE[MV_GLIDE_N] = {"LAST", "CHORD"};   /* GLIDE MODE */
+    static const char *const LKT[MV_LT_N] = {"OWN", "UP>BOTH", "LO>BOTH"};   /* SEQ LINK's TARGET */
     static const char *const SYNC[MV_CSYNC_N] = {"OFF", "1/16", "1/8T", "1/16.", "1/8", "1/4T", "1/8.", "1/4",
                                                  "1/2T", "1/4.", "1/2", "1/1T", "1/2.", "1/1", "2/1T", "1/1.",
                                                  "2/1", "3 MEAS", "4 MEAS", "5 MEAS", "6 MEAS", "7 MEAS",
@@ -440,6 +454,8 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_PANEL: return PANEL[v < 3u ? v : 0u];
     case P_LSYNC: return SYNC[v < MV_LFO1_SYNC_N ? v : 0u];
     case P_GLIDE: return GLIDE[v == MV_GLIDE_CHORD];
+    case P_LK + 2: return LKT[v < MV_LT_N ? v : 0u];
+    case P_LK + 3: return v ? "LOAD" : "STORE";
     case P_DSYNC: return SYNC[v < MV_DSYNC_N ? v : 0u];
     case P_CSYNC: return SYNC[v < MV_CSYNC_N ? v : 0u];
 #if MV_UI_KIT
@@ -604,7 +620,7 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
     if (p >= P_CL && p < P_CL + 4u) {           /* CLIP: values only (the page's two lines show the names) */
         const mv_ui_t *u = ui_self;
         if (!u) { s[0] = 0; return; }
-        if (p == P_CL + 0u) {                   /* 1..12, then the PATTERN clips P1 .., the factory ones F1 .. */
+        if (p == P_CL + 0u) {                   /* 1..16, then the PATTERN clips P1 .., the factory ones F1 .. */
             uint32_t k;
             const char tag = mv_clip_tag(u->cl_sel, &k);
             if (!tag) num(s, (int32_t)k, 0);
@@ -617,6 +633,22 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         } else copy7(s, choice_name(p, u->cl_mode));
         return;
     }
+    if (p >= P_SQE && p < P_SQE + 4u) { copy7(s, "+/-"); return; }
+    if (p == P_LK + 0u || p == P_LK + 1u) {    /* SEQ LINK: a clip as CLIP shows it (NONE, 1..16, P1 .., F1 ..) */
+        const uint32_t v = ui_self ? (p == P_LK + 0u ? ui_self->lk_up : ui_self->lk_lo) : 0u;
+        uint32_t k;
+        char tag;
+        if (!v) { copy7(s, "NONE"); return; }
+        tag = mv_clip_tag(v - 1u, &k);
+        if (!tag) num(s, (int32_t)k, 0);
+        else { s[0] = tag; num(s + 1, (int32_t)k, 0); }
+        return;
+    }
+    if (p == P_LK + 2u || p == P_LK + 3u) {
+        copy7(s, choice_name(p, ui_self ? (p == P_LK + 2u ? ui_self->lk_tg : ui_self->lk_act) : 0u));
+        return;
+    }   /* (SEQ EDIT: turns, not values; the roll's
+                                                   foot line says what they did) */
     if (p == P_SQBAR) { num(s, (int32_t)(ui_self ? ui_self->roll_bar : 0u) + 1, 0); return; }   /* (the ROLL page
                                                    draws its own: these are for the edit line's and dump's sake) */
     if (p == P_SQPITCH) { num(s, ui_self ? ui_self->roll_lo : 0, 0); return; }
@@ -667,7 +699,48 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
 }
 
 uint32_t mv_ui_button(const mv_ui_t *u) { return PAGES[u->page].btn; }
-int mv_ui_roll(const mv_ui_t *u) { return PAGES[u->page].p[0] == P_SQBAR; }
+int mv_ui_roll(const mv_ui_t *u) { return PAGES[u->page].p[0] == P_SQBAR || PAGES[u->page].p[0] == P_SQE; }
+int mv_ui_edit(const mv_ui_t *u) { return PAGES[u->page].p[0] == P_SQE; }
+int mv_ui_legend(const mv_ui_t *u)
+{
+    return PAGES[u->page].p[0] == P_SQE && u->sel_down && !u->sel_knob && fm1_ms - u->sel_t >= MV_UI_LEGEND_MS;
+}
+int mv_ui_leave_edit(mv_ui_t *u)                /* SEQ EDIT to the roll (Kris 17 Dec: a program change; the keys play
+                                                   again instead of entering notes into the clip just loaded) */
+{
+    uint32_t i, c;
+    if (PAGES[u->page].p[0] != P_SQE) return 0;
+    for (i = 0; i < NPAGES && PAGES[i].p[0] != P_SQBAR; i++) {}
+    if (i >= NPAGES) return 0;
+    u->page = (uint8_t)i;                       /* (as mv_ui_input does when a button moves the page) */
+    u->redraw = 1; u->last = 0xFF; u->roll_fit = 1;
+    u->sel_down = 0; u->play_down = 0;
+    for (c = 0; c < 4u; c++) (void)fm1_enc_take(ENC_KNOB1 + c);
+    return 1;
+}
+void mv_ui_set_links(mv_ui_t *u, const mv_links_t *L) { u->links = L; u->lk_prog = 0xFF; }
+void mv_ui_message(mv_ui_t *u, const char *a, const char *b, const char *c)
+{
+    u->ovl_a = a; u->ovl_b = b; u->ovl_c = c; u->ovl_disc = 0;
+    u->ovl = MV_OV_MSG; u->ovl_t = fm1_ms; u->drawn_ovl = ~0u; u->redraw = 1;
+}
+/* SEQ LINK: the page's values from program u->cur's links */
+static void lk_from(mv_ui_t *u)
+{
+    const mv_link_t *k;
+    int32_t c;
+    u->lk_prog = u->cur;
+#if MV_SEQ
+    if (!u->links || u->cur >= MV_LINK_MAXP) { u->lk_up = u->lk_lo = 0; u->lk_tg = MV_LT_OWN; return; }
+    k = &u->links->l[u->cur];
+    c = mv_link_clip(k->up); u->lk_up = (uint8_t)(c < 0 ? 0 : c + 1);
+    c = mv_link_clip(k->lo); u->lk_lo = (uint8_t)(c < 0 ? 0 : c + 1);
+    u->lk_tg = k->tg < MV_LT_N ? k->tg : MV_LT_OWN;
+#else
+    (void)k; (void)c;                           /* (no sequencer: no links) */
+#endif
+}
+void mv_ui_set_sed(mv_ui_t *u, const mv_sed_t *s) { u->sed = s; }
 int mv_ui_clip_page(const mv_ui_t *u) { return PAGES[u->page].p[0] == P_CL; }
 void mv_ui_set_clips(mv_ui_t *u, const mv_clip_t *c) { u->clips = c; clip_name_from(u); }
 int mv_ui_debug(const mv_ui_t *u) { return PAGES[u->page].p[0] == P_DEBUG; }
@@ -693,6 +766,10 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
     u->ovl = MV_OV_NONE; u->ovl_t = 0; u->drawn_ovl = ~0u; u->ovl_track = MV_PART_UP; u->ovl_clr = 0;
     u->oct_held = 0; u->oct_undo = 0; u->rec_t = 0; u->rec_down = 0; u->rec_did = 0;
     u->roll_bar = 0; u->roll_lo = 48; u->roll_fit = 1;
+    u->links = 0; u->lk_up = u->lk_lo = 0; u->lk_tg = 0; u->lk_act = MV_LK_STORE; u->lk_prog = 0xFF; u->lk_go = 0;
+    u->lk_msg = MV_LKM_NONE; u->lk_msg_t = 0; u->ovl_a = u->ovl_b = u->ovl_c = "";
+    u->sed = 0; u->se_d[0] = u->se_d[1] = u->se_d[2] = u->se_d[3] = 0; u->se_ds[0] = u->se_ds[1] = 0;
+    u->se_slide = u->se_del = u->se_undo = 0; u->sel_down = u->sel_used = 0; u->play_down = u->play_used = 0;
     u->clips = 0; u->cl_sel = 0; u->cl_pos = 0; u->cl_mode = MV_CL_LOAD; u->cl_act = 0; u->cl_msg = MV_CLM_NONE;
     u->cl_msg_t = 0;
     u->midi = 0;                                /* MIDI page: today's behaviour until the settings load it */
@@ -851,6 +928,14 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
     if (p == P_SQPITCH) {                       /* ROLL: the rows (fitting stops until the page opens again) */
         u->roll_lo = (uint8_t)mv_clamp((int32_t)u->roll_lo + step, 0, 128 - (int32_t)MV_ROLL_ROWS);
         u->roll_fit = 0;
+        return 0;
+    }
+    if (p >= P_LK && p < P_LK + 4u) {           /* SEQ LINK: the page's own values (SAVE stores or loads them) */
+        if (p == P_LK + 0u) u->lk_up = (uint8_t)mv_clamp((int32_t)u->lk_up + step, 0, (int32_t)MV_CLIP_ALL);
+        else if (p == P_LK + 1u) u->lk_lo = (uint8_t)mv_clamp((int32_t)u->lk_lo + step, 0, (int32_t)MV_CLIP_ALL);
+        else if (p == P_LK + 2u) u->lk_tg = (uint8_t)mv_clamp((int32_t)u->lk_tg + step, 0, (int32_t)MV_LT_N - 1);
+        else u->lk_act = (uint8_t)mv_clamp((int32_t)u->lk_act + step, 0, 1);
+        u->lk_msg = MV_LKM_NONE;
         return 0;
     }
     if (p == P_SQROOT) {                        /* ROLL: ROOT of the selected track (a byte the ISR reads; none yet:
@@ -1043,39 +1128,69 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
         r |= ovl_close(u);                      /* the CLEAR question: another button, or 3 s: kept */
     if (u->ovl == MV_OV_LONG && (pressed || fm1_ms - u->ovl_t >= 2000u))
         r |= ovl_close(u);                      /* REC refused: any button, or 2 s */
+    if (u->ovl == MV_OV_MSG && u->ovl_disc && (pressed >> BTN_REC & 1u)) {   /* KEPT: REC discards (Kris 17 Dec) */
+        u->lk_discard = 1;
+        pressed &= ~(1u << BTN_REC);            /* (nothing armed, no CLEAR question) */
+        r |= ovl_close(u);
+    }
+    if (u->ovl == MV_OV_MSG && (pressed || fm1_ms - u->ovl_t >= (u->ovl_disc ? 3000u : 2500u)))
+        r |= ovl_close(u);                      /* a message: any button, or 2.5 s */
+    if (PAGES[u->page].p[0] == P_LK && u->lk_prog != u->cur) lk_from(u);   /* (SEQ LINK: another program) */
 #if MV_SEQ
     /* PLAY (Kris 6 Nov): the transport, both tracks from bar 1; stopping disarms (the ISR ends the notes) */
-    if (pressed >> BTN_PLAY & 1u) {
-        e->seq_ext = 0;                         /* (the panel's start: free, on TEMPO or the clock's tempo) */
-        if (e->seq_run) { e->seq_run = 0; e->seq_arm = 0; }
-        else e->seq_run = 1;
+    {   /* (SEQ EDIT, Kris 16 Dec: PLAY is held as a modifier there, PLAY + K1 = SLIDE; it acts on its release when
+         * it modified nothing) */
+        int go = 0;
+        if (pressed >> BTN_PLAY & 1u) {
+            if (PAGES[u->page].p[0] == P_SQE) { u->play_down = 1; u->play_used = 0; }
+            else go = 1;
+        }
+        if ((released >> BTN_PLAY & 1u) && u->play_down) { go = !u->play_used; u->play_down = 0; }
+        if (go) {
+            e->seq_ext = 0;                     /* (the panel's start: free, on TEMPO or the clock's tempo) */
+            if (e->seq_run) { e->seq_run = 0; e->seq_arm = 0; }
+            else e->seq_run = 1;
+        }
     }
     /* REC: a tap arms / disarms the selected track (and starts the transport); held 1 s: CLEAR it? (REC: yes) */
     if (pressed >> BTN_REC & 1u) {
         u->rec_down = 1; u->rec_did = 0; u->rec_t = fm1_ms;
         if (u->ovl == MV_OV_CLEAR) {            /* yes: that track emptied (its notes end) */
-            e->seq_clear[u->ovl_track & 1u] = (uint8_t)(MV_SQC_ALL + u->ovl_clr % 3u);   /* ALL / NOTES / AUTO */
+            const uint8_t what = (uint8_t)(MV_SQC_ALL + u->ovl_clr % 3u);   /* ALL / NOTES / AUTO */
+            if (u->ovl_track == 2u) e->seq_clear[0] = e->seq_clear[1] = what;   /* BOTH (Kris 17 Dec) */
+            else e->seq_clear[u->ovl_track & 1u] = what;
             u->rec_did = 1;
             r |= ovl_close(u);
         }
     }
     if (u->rec_down && !u->rec_did && fm1_ms - u->rec_t >= 1000u) {
         u->rec_did = 1;
-        u->ovl = MV_OV_CLEAR; u->ovl_t = fm1_ms; u->drawn_ovl = ~0u; u->ovl_track = (uint8_t)mv_ui_track(u, e);
+        u->ovl = MV_OV_CLEAR; u->ovl_t = fm1_ms; u->drawn_ovl = ~0u;
+        u->ovl_track = (uint8_t)(u->panel == MV_UI_BOTH && e->perf[MV_PF_MODE] != MV_KEY_SINGLE ? 2u : mv_ui_track(u, e));
         u->ovl_clr = 0;                         /* (ALL first: as before; a knob picks NOTES or AUTO) */
         r |= MV_UI_PAGE;
     }
     if (released >> BTN_REC & 1u) {
         uint32_t t = mv_ui_track(u, e);
-        if (u->rec_down && !u->rec_did && !(e->seq_arm >> t & 1u) && e->seq.t[t].rom &&
-            e->seq.t[t].rom_n > MV_SEQ_NEV) {   /* (Kris 7 Nov, 1a) a factory clip over MV_SEQ_NEV events plays from
-                                                   flash but cannot be copied to RAM to record over: refused, said */
-            u->ovl = MV_OV_LONG; u->ovl_t = fm1_ms; u->drawn_ovl = ~0u; u->ovl_track = (uint8_t)t;
-            r |= MV_UI_PAGE;
+        if (u->rec_down && !u->rec_did && PAGES[u->page].p[0] == P_SQE) {   /* SEQ EDIT: a tap deletes (SEL held:
+                                                   undo); nothing is armed from this page */
+            if (u->sel_down) { u->se_undo = 1; u->sel_used = 1; } else u->se_del = 1;
         } else if (u->rec_down && !u->rec_did) {
-            uint32_t bit = 1u << t;
-            e->seq_arm = (uint8_t)(e->seq_arm ^ bit);
-            if ((e->seq_arm & bit) && !e->seq_run) { e->seq_ext = 0; e->seq_run = 1; }   /* armed: running */
+            /* the track(s): PART SELECT's; BOTH in DUAL / SPLIT arms both (Kris 17 Dec: a split's two hands, each
+             * into its part's track). (Kris 7 Nov, 1a) a factory clip over MV_SEQ_NEV events plays from flash but
+             * cannot be copied to RAM to record over: refused, said */
+            const uint32_t bits = u->panel == MV_UI_BOTH && e->perf[MV_PF_MODE] != MV_KEY_SINGLE ? 3u : 1u << t;
+            uint32_t i, lng = 2u;
+            for (i = 0; i < 2u; i++)
+                if ((bits >> i & 1u) && !(e->seq_arm >> i & 1u) && e->seq.t[i].rom && e->seq.t[i].rom_n > MV_SEQ_NEV)
+                    lng = i;
+            if (lng < 2u) {
+                u->ovl = MV_OV_LONG; u->ovl_t = fm1_ms; u->drawn_ovl = ~0u; u->ovl_track = (uint8_t)lng;
+                r |= MV_UI_PAGE;
+            } else {
+                e->seq_arm = (uint8_t)((e->seq_arm & bits) == bits ? e->seq_arm & ~bits : e->seq_arm | bits);
+                if ((e->seq_arm & bits) && !e->seq_run) { e->seq_ext = 0; e->seq_run = 1; }   /* armed: running */
+            }
         }
         u->rec_down = 0;
     }
@@ -1086,6 +1201,9 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
         if (PAGES[u->page].p[0] == P_CL) {      /* (on the CLIP page: the clip's LOAD / SAVE, the page stays) */
             u->cl_act = (uint8_t)(u->cl_mode + 1u);
             r |= MV_UI_CLIP;
+        } else if (PAGES[u->page].p[0] == P_LK) {   /* (on the LINK page: STORE / LOAD, the page stays) */
+            u->lk_go = (uint8_t)(u->lk_act + 1u);
+            r |= MV_UI_LINK;
         } else if (PAGES[u->page].btn != BTN_SAVE) {
             u->page = (uint8_t)page_of(BTN_SAVE);
             u->sv_to = u->cur; u->sv_pos = 0; u->sv_mode = 0;
@@ -1110,6 +1228,15 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
         if (u->arp_down && !u->arp_did) { e->arpb[MV_ARP_ON] = (uint8_t)!e->arpb[MV_ARP_ON]; r |= MV_UI_SETTING; }
         u->arp_down = 0;
     }
+    if (PAGES[u->page].p[0] == P_SQE && (pressed >> BTN_SEL & 1u)) {   /* SEQ EDIT: SEL held is a modifier .. */
+        u->sel_down = 1; u->sel_used = 0; u->sel_knob = 0; u->sel_t = fm1_ms;
+        pressed &= ~(1u << BTN_SEL);
+    }
+    if ((released >> BTN_SEL & 1u) && u->sel_down) {   /* .. on its release, if it modified nothing: its pages */
+        if (!u->sel_used && fm1_ms - u->sel_t < MV_UI_LEGEND_MS) pressed |= 1u << BTN_SEL;   /* (held for the legend:
+                                                   nothing) */
+        u->sel_down = 0;
+    }
     for (k = 0; k < 6u; k++)                    /* a section button: its next page (looping), or its first */
         if (pressed >> SECTION_BTN[k] & 1u) u->page = (uint8_t)next_page(u->page, SECTION_BTN[k]);
     if ((d = fm1_enc_take(ENC_ALGORITHM)) != 0)   /* every page in panel order, HOME between the ends */
@@ -1117,7 +1244,10 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
     if (u->page != old) {
         uint32_t c;
         u->redraw = 1; u->last = 0xFF;
-        if (PAGES[u->page].p[0] == P_SQBAR) u->roll_fit = 1;   /* ROLL opened: its rows fit the notes */
+        if (PAGES[u->page].p[0] == P_SQBAR || PAGES[u->page].p[0] == P_SQE) u->roll_fit = 1;   /* ROLL opened: its
+                                                   rows fit the notes */
+        u->sel_down = 0; u->play_down = 0;      /* (SEQ EDIT's modifiers: a new page, a new press) */
+        if (PAGES[u->page].p[0] == P_LK) lk_from(u);   /* (SEQ LINK opened: the program's links) */
         for (c = 0; c < 4u; c++) (void)fm1_enc_take(ENC_KNOB1 + c);   /* nothing turned meanwhile lands here */
         return r | MV_UI_PAGE;
     }
@@ -1131,6 +1261,13 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
             continue;
         }
         if (u->ovl) r |= ovl_close(u);          /* a knob turned: the overlay goes, the page edits */
+        if (p >= P_SQE && p < P_SQE + 4u) {     /* SEQ EDIT: gathered for the caller (no acceleration: a detent a step) */
+            if (k == 0u && u->play_down) { u->se_slide = 1; u->play_used = 1; }
+            else if (k < 2u && u->sel_down) { u->se_ds[k] = (int16_t)(u->se_ds[k] + d); u->sel_used = 1; u->sel_knob = 1; }
+            else u->se_d[k] = (int16_t)(u->se_d[k] + d);
+            u->last = (uint8_t)k; u->t_touch = fm1_ms;
+            continue;
+        }
         {                                       /* the speed: kept on every turn, used on numbers only (not
                                                    choices, MIDI CH or VOICES) */
             const int32_t da = mv_accel(&u->acc[k], d, fm1_ms);
@@ -1257,7 +1394,7 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
         u->drawn_line = ~0u;
         u->redraw = 0;
     }
-    if (pg->p[0] == P_DEBUG || pg->p[0] == P_SQBAR) return;   /* DEBUG, ROLL: the header only; mvance.c draws the
+    if (pg->p[0] == P_DEBUG || pg->p[0] == P_SQBAR || pg->p[0] == P_SQE) return;   /* DEBUG, ROLL: the header only; mvance.c draws the
                                                    rest (mv_debug.c, mv_roll.c) */
     for (k = 0; k < 4u; k++) {
         uint32_t p = pg->p[k];
@@ -1328,6 +1465,7 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
         else if (msg == MV_CLM_LOADED) w = "LOADED > ";
         else if (msg == MV_CLM_EMPTY) w = "EMPTY: NOTHING";
         else if (msg == MV_CLM_LONG) w = "TOO LONG TO SAVE";
+        else if (msg == MV_CLM_FULL) w = "CLIP MEMORY FULL";
         else if (u->cl_mode == MV_CL_LOAD) w = d && d->used ? "LOAD " : "EMPTY ";
         else w = "SAVE ";
         for (; *w; w++) b[j++] = *w;
@@ -1401,15 +1539,18 @@ void mv_ui_overlay_draw(mv_ui_t *u, const mv_engine_t *e)
         title = "PART SELECT";
         val = single ? "SINGLE" : PART[u->panel % 3u];
         hint = single ? "ONE PART ONLY" : "OCT- L  OCT+ U  BOTH L+U";
+    } else if (u->ovl == MV_OV_MSG) {
+        title = u->ovl_a; val = u->ovl_b; hint = u->ovl_c;
     } else if (u->ovl == MV_OV_LONG) {
         title = "TOO LONG TO RECORD";
         val = u->ovl_track == MV_PART_LO ? "LOWER" : "UPPER";
-        hint = "OVER 128 NOTES: PLAY ONLY";
+        hint = "OVER 256 NOTES: PLAY ONLY";
     } else {
-        static const char *const WHAT[2][3] = {{"UPPER ALL", "UPPER NOTES", "UPPER AUTO"},
-                                               {"LOWER ALL", "LOWER NOTES", "LOWER AUTO"}};
-        title = "CLEAR TRACK?";
-        val = WHAT[u->ovl_track == MV_PART_LO][u->ovl_clr % 3u];
+        static const char *const WHAT[3][3] = {{"UPPER ALL", "UPPER NOTES", "UPPER AUTO"},
+                                               {"LOWER ALL", "LOWER NOTES", "LOWER AUTO"},
+                                               {"BOTH ALL", "BOTH NOTES", "BOTH AUTO"}};
+        title = u->ovl_track == 2u ? "CLEAR TRACKS?" : "CLEAR TRACK?";
+        val = WHAT[u->ovl_track > 2u ? 0u : u->ovl_track][u->ovl_clr % 3u];
         hint = "REC CLEARS  KNOB: WHAT";
     }
     key = show_key(title, val, (int32_t)u->ovl, 0);
@@ -1490,7 +1631,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
             } else {
                 fprintf(f, ", \"global\": %s", (p >= P_PF && p < P_PF + MV_PF_N) || p == P_LSYNC || p == P_GLIDE || p == P_CSYNC ||
                         p == P_DSYNC ||
-                        (p >= P_SQBAR && p <= P_SQROOT) || (p >= P_CL && p < P_CL + 4u) ? "false" : "true");   /* (PERFORM, SYNC: the program's; ROLL's
+                        (p >= P_SQBAR && p <= P_SQROOT) || (p >= P_SQE && p < P_SQE + 4u) || (p >= P_LK && p < P_LK + 4u) || (p >= P_CL && p < P_CL + 4u) ? "false" : "true");   /* (PERFORM, SYNC: the program's; ROLL's
                                                    view and ROOT: neither the program's nor kept) */
                 if (p == P_MIDICH) { lo = 0; hi = 16; }
                 else if (p == P_VOICES) { lo = 1; hi = (int32_t)MV_NV; }
@@ -1517,6 +1658,10 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_SQBAR) { lo = 1; hi = (int32_t)MV_SEQ_MAXBAR; }
                 else if (p == P_SQPITCH) { lo = 0; hi = 128 - (int32_t)MV_ROLL_ROWS; }
                 else if (p == P_SQROOT) { lo = 0; hi = 127; }
+                else if (p >= P_SQE && p < P_SQE + 4u) { lo = -1; hi = 1; kind = "turn"; }   /* (SEQ EDIT: each detent an edit) */
+                else if (p == P_LK + 0u || p == P_LK + 1u) { lo = 0; hi = MV_CLIP_N; }   /* (NONE, the user clips; then P ..) */
+                else if (p == P_LK + 2u) { lo = 0; hi = (int32_t)MV_LT_N - 1; }
+                else if (p == P_LK + 3u) { lo = 0; hi = 1; }
                 else if (p == P_CL + 0u) { lo = 1; hi = MV_CLIP_N; }   /* (the user clips: the factory ones
                                                    are local to a build, not the public sheet's) */
                 else if (p == P_CL + 1u) { lo = 1; hi = MV_CLIP_NAME; }
@@ -1553,7 +1698,7 @@ int mv_ui_page_tile(uint32_t i)
     const ui_page_t *g;
     if (i == 0u || i >= NPAGES) return 0;       /* (HOME: mv_home.c draws it) */
     g = &PAGES[i];
-    return g->btn != BTN_SAVE && g->p[0] != P_DEBUG && g->p[0] != P_SQBAR && g->p[0] != P_CL;   /* (SAVE, CLIP: their
+    return g->btn != BTN_SAVE && g->p[0] != P_DEBUG && g->p[0] != P_SQBAR && g->p[0] != P_SQE && g->p[0] != P_CL;   /* (SAVE, CLIP: their
                                                    lines are the panel's state; ROLL, DEBUG: mvance.c draws them) */
 }
 const char *mv_ui_page_title(uint32_t i) { return i < NPAGES ? PAGES[i].title : ""; }

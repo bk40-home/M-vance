@@ -1,0 +1,24 @@
+# A program change on SEQ EDIT (Kris 17 Dec: claude/jt80x0-seq-links-fixes-proposal-2026-12-17.md, 1A). FM-1 ids:
+# SEQ 11; KNOB1..2 enc 2..3. Programs by MIDI program change. Factory links: 57 -> P1, 58 -> P6, 59 -> P8.
+#   0.1 s   program 57 (P1), SEQ x3: SEQ EDIT                                  (shot 500)
+#   0.7 s   program 58: the page leaves for SEQ 2/6, P6 loads                   (shot 900)
+#   1.0 s   a key played (it plays: no note entered), 1.5 s program 59: P8 loads, no KEPT   (shot 1700)
+#   2.0 s   SEQ: SEQ EDIT again; a note's pitch +1 and at once program 57: the edit not yet handed back still
+#           counts: UPPER KEPT, the page left for SEQ 2/6                    (shot 2500)
+100 midi 0xC0 56 0
+300 btn 11
+350 btn 11
+400 btn 11
+500 shot
+700 midi 0xC0 57 0
+900 shot
+1000 keys 1
+1200 keys 0
+1500 midi 0xC0 58 0
+1700 shot
+2000 btn 11
+2100 enc 2 1
+2150 enc 3 1
+2200 midi 0xC0 56 0
+2500 shot
+3000 end

@@ -176,6 +176,8 @@ void mv_engine_init(mv_engine_t *e)
     e->seq_run = 0; e->seq_restart = 0; e->seq_arm = 0; e->seq_clear[0] = e->seq_clear[1] = 0;
     e->seq_ext = 0; e->seq_pulse = 0; e->seq_live = 0; e->seq_armed = 0;
     e->seq_ln = 0; e->seq_lroot = MV_SEQ_NOROOT; e->seq_load = 0; e->seq_lrom = 0; e->seq_lbytes = 0;
+    e->seq_lkind = MV_SEQL_CLIP; e->seq_both = 0; e->seq_lwrap = 0; e->seq_llen = 0; e->seq_bnext = 0;
+    e->seq_ldrop = 0; e->seq_lhold = 0;
     e->lfo1_sync_inc[0] = e->lfo1_sync_inc[1] = 0;   /* free until the main loop says (mv_engine_sync) */
     e->sync_s[0] = e->sync_s[1] = 0;            /* OFF, matching lfo1_sync_inc 0 */
     e->sync_beat[0] = e->sync_beat[1] = 0;
@@ -619,9 +621,11 @@ static void arp_block(mv_engine_t *e, uint32_t n)
 static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
 {
     mv_engine_t *e = (mv_engine_t *)ctx;
+    const int both = e->seq_both >> (part & 1u) & 1u;   /* (TARGET BOTH: the other part too, Kris 16 Dec) */
     if (vel & MV_SEQ_PT) {
         if ((note & 127u) == MV_SEQ_GATE_CC) {   /* SEQ GATE: taken here, at its tick (no main-loop wait) */
             e->part[part & 1u].gate_t = (uint8_t)(vel & 127u);
+            if (both) e->part[(part & 1u) ^ 1u].gate_t = (uint8_t)(vel & 127u);
             return;
         }
         uint32_t w = e->au_out_w;
@@ -632,6 +636,7 @@ static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
         return;
     }
     ev_play(e, part, note, vel & 127u);
+    if (both) ev_play(e, (part & 1u) ^ 1u, note, vel & 127u);
 }
 
 void mv_engine_gate(mv_engine_t *e, uint32_t part, uint32_t val)
@@ -698,13 +703,33 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
         e->seq_restart = 0; e->seq_at = 0;
         e->seq_armed = 0;                       /* (stopped: nothing is armed; started: armed again just below) */
     }
-    if (e->seq_load) {                          /* a clip LOADed (phase 3): into its track, running or not; a
-                                                   factory one played from flash (Kris 7 Nov, 1a) */
-        uint32_t part = (uint32_t)e->seq_load - 1u;
-        if (e->seq_lrom) mv_seq_load_rom(&e->seq, part, e->seq_lrom, e->seq_lbytes, e->seq_ln, e->seq_lroot, seq_emit, e);
-        else mv_seq_load(&e->seq, part, e->seq_lbuf, e->seq_ln, e->seq_lroot, seq_emit, e);
-        e->part[part].gate_t = 127u;            /* (SEQ GATE: open until the clip's next point) */
-        e->seq_load = 0;
+    if (e->seq_load && (!e->seq_lwrap || !e->seq_live || !e->seq.t[((uint32_t)e->seq_load - 1u) & 1u].tick)) {
+                                                /* a clip LOADed (phase 3): into its track, running or not; a factory
+                                                   one played from flash (Kris 7 Nov, 1a). seq_lwrap: while running,
+                                                   at the track's loop start (tick 0 next: nothing of it played yet) */
+        uint32_t part = ((uint32_t)e->seq_load - 1u) & 1u;
+        if (e->seq_lwrap && e->seq_live && (e->seq.t[part].dirty || ((e->seq_armed | e->seq_lhold) >> part & 1u))) {
+            e->seq_ldrop = 1; e->seq_llen = 0;  /* recorded into / edited while it waited: not loaded over (Kris 17
+                                                   Dec: unsaved work is kept) */
+            e->seq_lwrap = 0; e->seq_load = 0;
+        } else {
+            if (e->seq_llen) { e->seqb[MV_SQ_LEN(part)] = e->seq_llen; e->seq_llen = 0; }
+            if (e->seq_lrom) mv_seq_load_rom(&e->seq, part, e->seq_lrom, e->seq_lbytes, e->seq_ln, e->seq_lroot, seq_emit, e);
+            else if (e->seq_lkind == MV_SEQL_EDIT) mv_seq_edit(&e->seq, part, e->seq_lbuf, e->seq_ln, e->seq_lroot, seq_emit, e);
+            else {
+                mv_seq_load(&e->seq, part, e->seq_lbuf, e->seq_ln, e->seq_lroot, seq_emit, e);
+                e->seq.t[part].dirty = (uint8_t)(e->seq_lkind == MV_SEQL_PAGE);
+            }
+            e->part[part].gate_t = 127u;            /* (SEQ GATE: open until the clip's next point) */
+            e->seq_lwrap = 0;
+            e->seq_load = 0;
+        }
+    }
+    if ((e->seq_bnext & 0x80u) && !e->seq_load) {   /* TARGET's parts (a program's links): a track whose parts change
+                                                   ends its notes first, where they were sent (none left hanging) */
+        const uint32_t nb = e->seq_bnext & 3u;
+        for (i = 0; i < 2u; i++) if ((e->seq_both ^ nb) >> i & 1u) mv_seq_flush(&e->seq, i, seq_emit, e);
+        e->seq_both = (uint8_t)nb; e->seq_bnext = 0;
     }
     for (i = 0; i < 2u; i++) {
         if (e->seq.t[i].rom && e->seq.t[i].rom_n > MV_SEQ_NEV)

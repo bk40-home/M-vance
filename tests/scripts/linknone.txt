@@ -1,0 +1,30 @@
+# No link clears; the KEPT message's REC discards (Kris 17 Dec: claude/jt80x0-seq-keep-discard-proposal-2026-12-17.md,
+# A and B). FM-1 ids: SEQ 11, PLAY 12, REC 13. Programs by MIDI program change. Factory links: 57 -> P1, 58 -> P6,
+# 59 -> P8; program 1: none.
+#   0.1 s   program 57 (P1), 0.4 s program 1 (no links): UPPER cleared; SEQ x6: CLICK 6/6   (shot 1000: U 0 EV)
+#   1.1 s   program 58: P6                                                     (shot 1300)
+#   1.4 s   PLAY, REC: a note into UPPER, REC off; 2.0 s program 59: KEPT, "REC: DISCARD  SAVE: STORE"   (shot 2100)
+#   2.3 s   REC: discarded, P8 loads at UPPER's loop end (the program stays 59); 6.0 s STOP   (shot 6100: U P8)
+100 midi 0xC0 56 0
+400 midi 0xC0 0 0
+600 btn 11
+650 btn 11
+700 btn 11
+750 btn 11
+800 btn 11
+850 btn 11
+1000 shot
+1100 midi 0xC0 57 0
+1300 shot
+1400 btn 12
+1500 btn 13
+1600 keys 1
+1700 keys 0
+1800 btn 13
+2000 midi 0xC0 58 0
+2100 shot
+2300 btn 13
+2400 shot
+6000 btn 12
+6100 shot
+6300 end

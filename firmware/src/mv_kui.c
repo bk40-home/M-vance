@@ -8,7 +8,7 @@
 #include "mv_kui.h"
 
 enum { G_NONE, G_LFO1, G_LFO2, G_OSC1, G_OSC2, G_MIX, G_PENV, G_FENV, G_AENV, G_FILT, G_AMP, G_TONE, G_MFX, G_DELAY,
-       G_REVERB, G_VOICE, G_UNISON, G_PERF1, G_PERF2, G_GLOB1, G_GLOB2, G_MIDI, G_KEYS, G_DEBUG, G_ARP, G_SEQ, G_CLIP, G_SAVE,
+       G_REVERB, G_VOICE, G_UNISON, G_PERF1, G_PERF2, G_GLOB1, G_GLOB2, G_MIDI, G_KEYS, G_DEBUG, G_ARP, G_SEQ, G_CLIP, G_LINK, G_SAVE,
        G_HOME, G_OVL, G_LIST, G_BANK, G_XFER, G_FADER };
 
 static struct {
@@ -105,6 +105,8 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_TOUCH: *idx = u->touch; return 2;
     case P_PVELO: *idx = u->pvelo; return 2;
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
+    case P_LK + 2: *idx = u->lk_tg; return MV_LT_N;   /* (SEQ LINK, Kris 16 Dec) */
+    case P_LK + 3: *idx = u->lk_act; return 2;
     case P_GLIDE: *idx = eng.perf[MV_PF_GLIDE(ui_part(&eng, p, &both))] == MV_GLIDE_CHORD; return MV_GLIDE_N;
     case P_CSYNC: *idx = eng.perf[MV_PF_CSYNUP]; return MV_CSYNC_N;
     case P_DSYNC: *idx = eng.perf[MV_PF_DSYNUP]; return MV_DSYNC_N;
@@ -1119,18 +1121,27 @@ static void g_clip(void)
         !f ? "CLIP NAME" : mv_clip_tag(KU.u->cl_sel, &fk) == 'P' ? "PATTERN" : "FACTORY CLIP", KT.dim);
     name_cursor(nm, n, f ? 99u : KU.u->cl_pos, PY0 + 8);
     txt_fit(120, PY0 + 46, 220, &FONT_TTL, KU.la, KT.theme, 1);
+    txt_fit(120, PY1 - 12, 220, &FONT_LAB, KU.lb, KT.dim, 1);   /* FREE nn% (the clips' flash, Kris 16 Dec) */
+}
+
+static void g_link(void)                        /* SEQ LINK (Kris 16 Dec): the program, what SAVE does, its clips */
+{
+    txt(PX0 + 2, PY0 - 4, &FONT_LAB, "SEQUENCE LINKS", KT.dim);
+    txt_fit(120, PY0 + 22, 220, &FONT_TTL, KU.la, KT.theme, 1);
+    txt_fit(120, PY0 + 58, 220, &FONT_LAB, KU.lb, KT.text, 1);
 }
 #endif
 
 static void g_ovl(void)
 {
     /* PART SELECT, CLEAR TRACK?, TOO LONG TO RECORD: a card over the page (la: the title, lb: the value) */
-    static const char *const HINT[3] = {"OCT- L   OCT+ U   BOTH L+U", "REC CLEARS, KNOB: WHAT", "OVER 128 NOTES: PLAY ONLY"};
+    static const char *const HINT[3] = {"OCT- L   OCT+ U   BOTH L+U", "REC CLEARS, KNOB: WHAT", "OVER 256 NOTES: PLAY ONLY"};
     const uint32_t o = KU.u->ovl;
     rframe(20, PY0 - 4, 200, 82, 6, KT.theme, KT.raised);
     txt_fit(120, PY0 + 2, 190, &FONT_LAB, KU.la, KT.dim, 1);
     txt_fit(120, PY0 + 18, 190, &FONT_BIG, KU.lb, KT.text, 1);
-    txt_fit(120, PY0 + 54, 190, &FONT_LAB, o == MV_OV_PART && eng.perf[MV_PF_MODE] == MV_KEY_SINGLE ? "ONE PART ONLY"
+    txt_fit(120, PY0 + 54, 190, &FONT_LAB, o == MV_OV_MSG ? KU.u->ovl_c
+                                          : o == MV_OV_PART && eng.perf[MV_PF_MODE] == MV_KEY_SINGLE ? "ONE PART ONLY"
                                           : HINT[o == MV_OV_PART ? 0 : o == MV_OV_CLEAR ? 1 : 2], KT.theme, 1);
 }
 
@@ -1310,6 +1321,7 @@ static void kui_render(uint32_t kind)
 #if MV_SEQ
     case G_SEQ: g_seq(); break;
     case G_CLIP: g_clip(); break;
+    case G_LINK: g_link(); break;
 #endif
     case G_SAVE: g_save(); break;
     case G_HOME: g_home(); break;
@@ -1368,6 +1380,7 @@ static uint32_t page_kind(const ui_page_t *pg)
     case P_DEBUG: return G_DEBUG;
     case P_SQLEN: case P_CK: return G_SEQ;      /* (CLICK: the tracks and the playhead, as SEQ 1/4) */
     case P_CL: return G_CLIP;
+    case P_LK: return G_LINK;
     case P_SV: return G_SAVE;
 #if BOARD_SMK37
     case P_FD: return G_FADER;
@@ -1405,10 +1418,12 @@ static void kui_lines(const ui_page_t *pg)
     KU.la[0] = 0; KU.lb[0] = 0;
     if (u->ovl) {
         static const char *const PART[3] = {"UPPER", "LOWER", "BOTH"};
-        ks(KU.la, u->ovl == MV_OV_PART ? "PART SELECT" : u->ovl == MV_OV_LONG ? "TOO LONG TO RECORD" : "CLEAR TRACK?");
+        if (u->ovl == MV_OV_MSG) { ks(KU.la, u->ovl_a); ks(KU.lb, u->ovl_b); return; }   /* (a program's sequences) */
+        ks(KU.la, u->ovl == MV_OV_PART ? "PART SELECT" : u->ovl == MV_OV_LONG ? "TOO LONG TO RECORD"
+                  : u->ovl_track == 2u ? "CLEAR TRACKS?" : "CLEAR TRACK?");
         static const char *const WHAT[3] = {" ALL", " NOTES", " AUTO"};   /* CLEAR: what goes (a knob picks it) */
         char *q = ks(KU.lb, u->ovl == MV_OV_PART ? (eng.perf[MV_PF_MODE] == MV_KEY_SINGLE ? "SINGLE" : PART[u->panel % 3u])
-                                                 : u->ovl_track == MV_PART_LO ? "LOWER" : "UPPER");
+                                                 : u->ovl_track == 2u ? "BOTH" : u->ovl_track == MV_PART_LO ? "LOWER" : "UPPER");
         if (u->ovl == MV_OV_CLEAR) ks(q, WHAT[u->ovl_clr % 3u]);
         return;
     }
@@ -1428,6 +1443,37 @@ static void kui_lines(const ui_page_t *pg)
         return;
     }
 #if MV_SEQ
+    if (pg->p[0] == P_LK) {                     /* SEQ LINK: what SAVE does (or did, 2 s), then the clips as names */
+        static const char *const MSG[4] = {"", "STORED", "LOADED", "AT LOOP END"};
+        uint32_t i, part;
+        const uint32_t msg = fm1_ms - u->lk_msg_t < 2000u ? u->lk_msg : 0u;
+        if (msg) ks(KU.la, MSG[msg & 3u]);
+        else if (u->lk_act == MV_LK_LOAD) ks(KU.la, "LOAD > TRACKS");
+        else k2(ks(KU.la, "STORE > PROGRAM "), u->cur + 1u);
+        p = KU.lb;
+        for (part = 0; part < 2u; part++) {     /* "U P6 PSY ROLL  L -" (TARGET: who plays both) */
+            const uint32_t v = part ? u->lk_lo : u->lk_up;
+            const int ignored = (u->lk_tg == MV_LT_UPBOTH && part) || (u->lk_tg == MV_LT_LOBOTH && !part);
+            p = ks(p, part ? "   L " : "U ");
+            if (ignored) { p = ks(p, "(BOTH)"); continue; }
+            if (!v) { p = ks(p, "-"); continue; }
+            {
+                const mv_fclip_t *f = mv_clip_factory(v - 1u);
+                uint32_t k;
+                const char tag = mv_clip_tag(v - 1u, &k);
+                if (tag) { *p++ = tag; p = ku(p, k); *p++ = ' '; for (i = 0; f && f->name[i] && i < 10u; i++) *p++ = f->name[i]; *p = 0; }
+                else {
+                    p = ku(p, k);
+                    if (u->clips && u->clips->dir[v - 1u].used) {
+                        *p++ = ' ';
+                        for (i = 0; i < MV_CLIP_NAME; i++) *p++ = u->clips->dir[v - 1u].name[i];
+                        *p = 0;
+                    } else p = ks(p, " EMPTY");
+                }
+            }
+        }
+        return;
+    }
     if (pg->p[0] == P_CL) {                     /* CLIP: what SAVE will do (or what the last one came to, 2 s) */
         const mv_clip_info_t *d = u->clips && u->cl_sel < MV_CLIP_N ? &u->clips->dir[u->cl_sel] : 0;
         const mv_fclip_t *f = mv_clip_factory(u->cl_sel);
@@ -1440,6 +1486,7 @@ static void kui_lines(const ui_page_t *pg)
         else if (msg == MV_CLM_LOADED) ks(ks(KU.la, "LOADED > "), T1);
         else if (msg == MV_CLM_EMPTY) ks(KU.la, "EMPTY: NOTHING");
         else if (msg == MV_CLM_LONG) ks(KU.la, "TOO LONG TO SAVE");
+        else if (msg == MV_CLM_FULL) ks(KU.la, "CLIP MEMORY FULL");
         else if (u->cl_mode == MV_CL_SAVE) { p = ks(ks(KU.la, "SAVE "), T1); k2(ks(p, " > "), u->cl_sel + 1u); }
         else if (f) {                           /* LOAD P3 > U, LOAD F5 > L */
             uint32_t fk;
@@ -1449,6 +1496,7 @@ static void kui_lines(const ui_page_t *pg)
         }
         else if (d && d->used) { p = k2(ks(KU.la, "LOAD "), u->cl_sel + 1u); ks(ks(p, " > "), T1); }
         else k2(ks(KU.la, "EMPTY "), u->cl_sel + 1u);
+        if (u->clips) ks(ku(ks(KU.lb, "FREE "), mv_clip_free_pct(u->clips)), "%");   /* (Kris 16 Dec, capacity A1) */
     }
 #endif
 }
@@ -1477,10 +1525,13 @@ static void kui_page(const mv_ui_t *u, int live)
     for (k = 0; k < 4u; k++) if (hot_of(u, k)) KU.hot = k;
     kui_head_page(u, pg);
 #if MV_SEQ
-    if (pg->p[0] == P_SQBAR) {                  /* ROLL: the roll over the panel and the cells (6b), its own foot */
+    if ((pg->p[0] == P_SQBAR || pg->p[0] == P_SQE) && !(live && u->ovl)) {   /* ROLL, SEQ EDIT: the roll over the
+                                                   panel and the cells (6b), its own foot; an overlay (CLEAR?, a
+                                                   message) is drawn as on any page (Kris 16 Dec: it never showed here) */
         if (live) { mv_roll_draw(&roll, &ui, &eng, KU.roll_all); KU.roll_all = 0; }
         return;
     }
+    if (pg->p[0] == P_SQBAR || pg->p[0] == P_SQE) KU.roll_all = 1;   /* (the overlay over it: all of it again after) */
 #endif
 #if MV_DEBUG
     if (kind == G_DEBUG) {                      /* DEBUG: the numbers as read-only cells */
@@ -1517,7 +1568,15 @@ static void kui_page(const mv_ui_t *u, int live)
     if (kind == G_DEBUG) key = hsh(key, KU.dbg_n);
 #endif
 #if MV_SEQ
-    if (kind == G_SEQ) { key = hsh(hsh(key, eng.seq_run ? eng.seq.ticks / 24u + 1u : 0u), eng.seq_arm); ms = 80u; }   /* the playhead */
+    if (kind == G_SEQ) { key = hsh(hsh(hsh(key, eng.seq_run ? eng.seq.ticks / 24u + 1u : 0u), eng.seq_arm), eng.seq.ver); ms = 80u; }   /* the
+                                                   playhead; the tracks' events (seq.ver: a LOAD, a CLEAR, Kris 17 Dec) */
+    if (kind == G_CLIP) {                       /* the clip, the name and its cursor (Kris 16 Dec: a message line that
+                                                   does not name the clip - WRITTEN AT STOP, WRITE FAILED, LOADED .. -
+                                                   left the old name up while CLIP turned) */
+        uint32_t i;
+        key = hsh(key, (uint32_t)ui.cl_sel | (uint32_t)ui.cl_pos << 8 | (uint32_t)ui.cl_mode << 16);
+        for (i = 0; i < MV_CLIP_NAME; i++) key = hsh(key, (uint8_t)ui.cl_name[i]);
+    }
 #endif
     if (kind == G_GLOB1 || kind == G_MIDI) key = hsh(key, clk_bpm);
     if (kind == G_MIDI) key = hsh(key, (uint32_t)fk_ble_state());   /* (BT MIDI: ON / LINKED) */

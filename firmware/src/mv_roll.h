@@ -32,7 +32,8 @@
 
 typedef struct {
     uint16_t a, b;                              /* note-on and note-off tick; b past the loop's end: it wraps */
-    uint8_t note, trk;                          /* the note (as recorded), the track (MV_PART_*) */
+    uint8_t note, trk;                          /* the note (as recorded), the track (MV_PART_*; SEQ EDIT: | RL_SEL when
+                                                   selected) */
 } mv_roll_span_t;
 
 typedef struct {
@@ -44,6 +45,10 @@ typedef struct {
     uint32_t grid_key, keys_key, foot_key;      /* what the grid, the key strip, the foot line show */
     int32_t ph;                                 /* the playhead's column drawn (-1 none) */
     uint8_t shown;                              /* the track(s) shown (trk | both << 1): a change fits the rows */
+    uint32_t sver;                              /* SEQ EDIT (Kris 16 Dec): the edit's version the spans were made from
+                                                   (~0: made from the tracks) */
+    uint32_t fver;                              /* SEQ EDIT: the edit's version the rows last followed (Kris 17 Dec) */
+    uint8_t legend;                             /* SEQ EDIT: the keys' legend shows (SEL held) */
 } mv_roll_t;
 
 void mv_roll_init(mv_roll_t *r);
