@@ -14,11 +14,11 @@
 //                downloads it with "#!only" (2a): mid2clip then builds exactly these parts, in this order (3a). With
 //                no list opened, every part is ticked in path order: what the tool builds today
 //   ▶U / ▶L      the part, as the tool will build it, into that lane and its track, then Play (6a); a lane's unsent
-//                change goes to the shelf first. A track holds 128 notes: a longer part is a factory clip only
+//                change goes to the shelf first. A track holds 256 notes: a longer part is a factory clip only
 // The rules (the tool's order, names, loops, which parts a list picks) are seq-midi.js's, checked against the tool.
 // opts: status(msg, bad), audition(lane 0|1, clip, label): Promise
-import * as M from './seq-midi.js?v=20261214225717';
-import { noteCount, notesOf, MAXEV, MAXBAR } from './seq-model.js?v=20261214225717';
+import * as M from './seq-midi.js?v=20261217221254';
+import { noteCount, notesOf, MAXEV, MAXBAR } from './seq-model.js?v=20261217221254';
 
 const ROLL_W = 132, ROLL_H = 22;           // a part's small roll (CSS px)
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -169,7 +169,7 @@ export function mountPicker(el, opts = {}) {
         <button data-k="up" data-s="${k}" title="earlier"${k ? '' : ' disabled'}>&uarr;</button><button data-k="down" data-s="${k}" title="later"${k + 1 < sel.length ? '' : ' disabled'}>&darr;</button>
         <button data-k="hear" data-p="0" data-s="${k}" title="into the UPPER lane and track, then Play">&#9654;U</button><button data-k="hear" data-p="1" data-s="${k}" title="into the LOWER lane and track, then Play">&#9654;L</button>
         <button data-k="drop" data-s="${k}" title="not built">&times;</button>
-        <small>${esc(s.rel)}${it && it.nparts > 1 ? ` [${esc(it.part.name || it.part.index)}]` : ''} · ${c ? c.bars : '?'} bar · ${nn} notes${nn > MAXEV / 2 ? ' (factory only: over a track\'s 128)' : ''}</small></li>`;
+        <small>${esc(s.rel)}${it && it.nparts > 1 ? ` [${esc(it.part.name || it.part.index)}]` : ''} · ${c ? c.bars : '?'} bar · ${nn} notes${nn > MAXEV / 2 ? ` (factory only: over a track's ${MAXEV / 2})` : ''}</small></li>`;
     }).join('');
     q('.pk-miss').innerHTML = miss.length ? `<div class="bad">In clips.txt, naming nothing in this folder (kept in the saved file; the tool reports them):</div>${miss.map((m) => `<div class="bad"><small>${esc(m)}</small></div>`).join('')}` : '';
   }
