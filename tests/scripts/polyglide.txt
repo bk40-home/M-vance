@@ -1,5 +1,5 @@
 # GLIDE MODE CHORD (Kris 14 Dec 2026: claude/jt80x0-poly-glide-seq-edit-proposal-2026-12-14.md, 3a). Program 1 made to
-# hold (FILTER ENV and AMP ENV SUSTAIN up), PORTA on, TIME ~60 (a pass of 15 detents steps x4), then PLAY MODE 3/3 GLIDE = CHORD. FM-1 ids: ENV 4,
+# hold (FILTER ENV and AMP ENV SUSTAIN up), PORTA on, TIME 60 (60 detents: a turn the other way starts at x1, mv_accel.h), then PLAY MODE 3/3 GLIDE = CHORD. FM-1 ids: ENV 4,
 # GLO 7; KNOB1..4 = enc 2..5. Chords, each 1 s:
 #   1.0  C E G      (the first: nothing to slide from)
 #   2.0  D F A      overlapped 60 ms: each voice slides up from its own note, no new attack
@@ -18,7 +18,7 @@
 400 btn 7
 450 enc 4 1
 460 enc 5 -127
-480 enc 5 15
+480 enc 5 60
 500 shot
 550 btn 7
 600 btn 7

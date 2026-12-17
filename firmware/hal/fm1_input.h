@@ -22,7 +22,7 @@
  * sample is a closed key; two in a row keep one stray sample from playing a note), a release after
  * FM1_DEB_RELEASE frames open in a row (~9 ms): a contact bouncing open on the way down, or chattering
  * on the way up, never ends a note early or plays it twice.
- * Encoders: quadrature decoder (2-sample filter, + = clockwise) with detent counting, as
+ * Encoders: quadrature decoder (FM1_ENC_CONFIRM frames a state, + = clockwise) with detent counting, as
  * Felucca 1.0 reworked it (its #23, "knobs skipping or jumping"): an FM-1 detent is one full
  * quadrature cycle (4 transitions) and the knob rests in one state, the one seen at power-on
  * (relearned only after FM1_REST_FRAMES, ~1 s, parked elsewhere). Steps are emitted on arriving
@@ -60,6 +60,14 @@
 #define FM1_SETTLE_US 10u
 #endif
 #define FM1_REST_FRAMES 900u      /* ~1 s still off the detent state: that is the detent (power-on) */
+#ifndef FM1_ENC_CONFIRM
+#define FM1_ENC_CONFIRM 1u        /* frames an encoder state must be seen in a row to count (Kris 17 Dec: 1). At 2 (as
+                                     Felucca 1.0) a state has to last ~1.1-2.2 ms, and a fast turn's states between
+                                     detents are shorter: the decoder saw rest -> opposite -> rest, a jump straight off
+                                     the detent that counts nothing, so a quick flick was lost (and sometimes counted
+                                     backwards). Bounce between neighbours still cancels in enc_sub. The power-on rest
+                                     state is always taken from a state seen twice. tools/enc_sim.c models both */
+#endif
 #define FM1_NCOL 11u
 #define FM1_NKEY 41u              /* ids: 0..13 buttons, 14..40 note keys */
 #define FM1_NENC 7u
@@ -252,7 +260,8 @@ static void fm1__frame(void)
         if (cur != fm1_in.enc_last[e]) {
             fm1_in.enc_last[e] = (uint8_t)cur;
             fm1_in.enc_still[e] = 0;
-            continue;
+            if (FM1_ENC_CONFIRM >= 2u || fm1_in.enc_prev[e] == 0xFF)
+                continue;                          /* (seen once: at 1 it counts now; the first, power-on, waits) */
         }
         if (fm1_in.enc_prev[e] == 0xFF) {          /* first frame: the knob rests here */
             fm1_in.enc_prev[e] = (uint8_t)cur;

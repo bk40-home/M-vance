@@ -688,6 +688,7 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
     u->drawn_sv = ~0u; u->arp_down = 0; u->arp_did = 0; u->arp_t = 0;
     u->page = 0; u->last = 0xFF; u->redraw = 1; u->t_touch = 0; u->drawn_line = ~0u;
     u->clk_ext = 0; u->t_tempo = 0;            /* SELECT: TEMPO until a clock comes */
+    mv_accel_reset(&u->acc_tempo);
     u->panel = MV_UI_UPPER; u->drawn_tag = 0; u->learned = 0;
     u->ovl = MV_OV_NONE; u->ovl_t = 0; u->drawn_ovl = ~0u; u->ovl_track = MV_PART_UP; u->ovl_clr = 0;
     u->oct_held = 0; u->oct_undo = 0; u->rec_t = 0; u->rec_down = 0; u->rec_did = 0;
@@ -701,7 +702,7 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
     u->theme = 0; u->colour = 0;                /* GLOBAL 2/2: AMBER, THEME until the settings load them */
 #endif
     for (k = 0; k < MV_CLIP_NAME; k++) u->cl_name[k] = "CLIP01"[k];
-    for (k = 0; k < 4u; k++) { u->t_knob[k] = 0; u->drawn[k] = ~0u; }
+    for (k = 0; k < 4u; k++) { mv_accel_reset(&u->acc[k]); u->drawn[k] = ~0u; }
 }
 
 /* a part's MIDI channel out (0..15): its CH UP / CH LO, or out_ch (the global one) where that is GLOBAL (0) */
@@ -1120,7 +1121,7 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
         for (c = 0; c < 4u; c++) (void)fm1_enc_take(ENC_KNOB1 + c);   /* nothing turned meanwhile lands here */
         return r | MV_UI_PAGE;
     }
-    for (k = 0; k < 4u; k++) {                  /* KNOB1..4; a fast turn (detents < 40 ms apart) x 4, not choices */
+    for (k = 0; k < 4u; k++) {                  /* KNOB1..4; a fast turn x 2 / 4 / 8 (mv_accel.h), not choices */
         uint32_t p = PAGES[u->page].p[k];
         if ((d = fm1_enc_take(ENC_KNOB1 + k)) == 0) continue;
         if (u->ovl == MV_OV_CLEAR) {            /* the CLEAR question: a knob picks what goes (ALL / NOTES / AUTO) */
@@ -1130,16 +1131,20 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
             continue;
         }
         if (u->ovl) r |= ovl_close(u);          /* a knob turned: the overlay goes, the page edits */
-        if ((IS_PATCH(p) || p == P_TEMPO || (p >= P_RV && p < P_RV + MV_RV_N) || (p >= P_ARP && p < P_ARP + MV_ARP_N))
-            && !choice_name(p, 0) && fm1_ms - u->t_knob[k] < 40u)
-            d *= 4;                             /* numbers only: not choices, MIDI CH or VOICES */
-        u->t_knob[k] = fm1_ms;
+        {                                       /* the speed: kept on every turn, used on numbers only (not
+                                                   choices, MIDI CH or VOICES) */
+            const int32_t da = mv_accel(&u->acc[k], d, fm1_ms);
+            if ((IS_PATCH(p) || p == P_TEMPO || (p >= P_RV && p < P_RV + MV_RV_N) || (p >= P_ARP && p < P_ARP + MV_ARP_N))
+                && !choice_name(p, 0))
+                d = da;
+        }
         r |= edit(u, e, k, d, midi_ch, out_ch);
     }
     if ((d = fm1_enc_take(ENC_SELECT)) != 0) {
         if (!u->clk_ext) {                      /* SELECT is TEMPO while no MIDI clock sets it (Kris 15 Nov): on every
-                                                   screen, fast turns x4 as the knobs, kept in flash as GLOBAL TEMPO */
-            const int32_t v0 = e->tempo, v = mv_clamp(v0 + (fm1_ms - u->t_tempo < 40u ? d * 4 : d), TEMPO_MIN, TEMPO_MAX);
+                                                   screen, fast turns as the knobs (mv_accel.h), kept in flash as
+                                                   GLOBAL TEMPO */
+            const int32_t v0 = e->tempo, v = mv_clamp(v0 + mv_accel(&u->acc_tempo, d, fm1_ms), TEMPO_MIN, TEMPO_MAX);
             u->t_tempo = fm1_ms ? fm1_ms : 1u;
             if (v != v0) { e->tempo = (uint8_t)v; r |= MV_UI_SETTING; }
         } else if (u->last < 4u)                /* a clock rules the tempo: single steps on the last knob (decision 6) */

@@ -56,6 +56,7 @@
 #include "mv_prog.h"
 #include "mv_clip.h"
 #include "mv_build.h"                           /* MV_UI_KIT: the screen kit's settings below */
+#include "mv_accel.h"                           /* the knobs' acceleration by turning speed (Kris 17 Dec) */
 #if BOARD_SMK37
 #include "mv_fader.h"                           /* the SMK-37's faders: banks, pickup (Kris 28 Nov, #6) */
 #endif
@@ -68,7 +69,8 @@ typedef struct {
     uint8_t clk_ext;                            /* the caller's: a MIDI clock sets the tempo now (SELECT steps the
                                                    last knob then; else SELECT is TEMPO: Kris 15 Nov) */
     uint32_t t_tempo;                           /* fm1_ms SELECT last turned the tempo (0 never): the readout */
-    uint32_t t_knob[4];                         /* fm1_ms of each knob's last detent (acceleration) */
+    mv_accel_t acc[4];                          /* each knob's turning speed (mv_accel.h) */
+    mv_accel_t acc_tempo;                       /* SELECT's, as TEMPO */
     uint32_t drawn[4];                          /* what each column shows (key of label, value, selection) */
     uint32_t drawn_line;                        /* what the edit line shows */
     uint32_t arp_t;                             /* fm1_ms the ARP button went down */
