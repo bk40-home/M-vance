@@ -4,6 +4,9 @@
 # tested on the host (tests/run_dock_host.sh), and released as JT80X0-X.Y.dock with the same attestation.
 # The JieLi toolchain comes from pkgman.jieliapp.com (tools/get_toolchain.sh), the AC79 SDK from gitee.com, as in
 # sloopDX's and OberVave's workflows. Run by hand (workflow_dispatch) for a test build without a release.
+# The Firmware Hub's listing has the id "mvance" and finds a release's package by that name (it stopped at v2.8.1,
+# the last mvance-X.Y.fwsc, when the rename made them jt80x0-X.Y.fwsc). So each release also carries the same
+# .fwsc files under their old names, mvance-X.Y*.fwsc (byte-identical, attested, in SHA256SUMS) (Kris, 17 Dec).
 name: release
 
 on:
@@ -73,8 +76,10 @@ jobs:
           BOARD=smk37 MODEL=mke sh build.sh --release "$V"
           sh build.sh --release "$V"
           cp "$RUNNER_TEMP/JT80X0.dock" build/JT80X0-"$V".dock
-          ls -l build/jt80x0-"$V"*.fwsc build/JT80X0-"$V".dock
-          (cd build && sha256sum jt80x0-"$V"*.fwsc JT80X0-"$V".dock > SHA256SUMS)
+          for f in build/jt80x0-"$V"*.fwsc; do cp "$f" build/mvance-"${f#build/jt80x0-}"; done
+          ls -l build/jt80x0-"$V"*.fwsc build/mvance-"$V"*.fwsc build/JT80X0-"$V".dock
+          (cd build && for f in jt80x0-"$V"*.fwsc; do cmp "$f" mvance-"${f#jt80x0-}"; done)
+          (cd build && sha256sum jt80x0-"$V"*.fwsc mvance-"$V"*.fwsc JT80X0-"$V".dock > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -90,6 +95,7 @@ jobs:
         with:
           subject-path: |
             build/jt80x0-[0-9]*.fwsc
+            build/mvance-[0-9]*.fwsc
             build/JT80X0-[0-9]*.dock
 
       - name: Release (tags only)
@@ -100,6 +106,7 @@ jobs:
           # in a YAML "|" block a "#" is literal text, so it would become part of the file pattern.
           files: |
             build/jt80x0-[0-9]*.fwsc
+            build/mvance-[0-9]*.fwsc
             build/JT80X0-[0-9]*.dock
             build/SHA256SUMS
           generate_release_notes: true
