@@ -215,7 +215,8 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
 #if BOARD_SMK37
                 uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
 #endif
-                uint8_t chmode, chlo, chup, notein, clkin, outg, spare4[10];   /* MIDI 1/2, 2/2, OUT GAIN (below) */
+                uint8_t chmode, chlo, chup, notein, clkin, outg, pgmem, spare4[9];   /* MIDI 1/2, 2/2, OUT GAIN, LAST PG
+                                                   (below) */
               } set;
 /* touch .. pvelo (Kris 22 Nov): GLO > KEYS. TOUCH 1 ON (velocity and pressure from the keys: fm1-kit fk_touch), CURVE
  * and SENS -5..+5, PATCH VELO 1 ON (the patches' JP VELOCITY offsets: eng.pvelo). The spares were all taken, so the
@@ -249,6 +250,8 @@ static mv_fader_t fdr;                          /* the faders' pickup (main loop
 #define OUTG_DEF MV_OUTG_6DB
 #endif
 #endif
+/* pgmem (Kris 18 Dec 2026, GLOBAL 2/2 LAST PG): one more of spare4's, the size the same. A record from before has 0
+ * there: OFF, the default (a section button opens on its first page). spare4: 9 left */
 #define SET_LOAD_OLD() (settings_load(&set, MIDI_OLD) && SET_LOAD_OLD0())
 /* midi: one more spare (Kris 7 Nov, DAW use, 6a): the MIDI page's MV_MIDI_* bits (mv_ui.h). A record from before has 0
  * there: LOCAL ON, CLOCK AUTO, CLK OUT OFF, which is how it behaved.
@@ -1065,6 +1068,7 @@ static void app_main(void)
         if (bad || set.clkin >= MV_CLK_N) set.clkin = MV_CLK_AUTO;
         if (bad || !set.outg || set.outg > MV_OUTG_N) set.outg = (uint8_t)(OUTG_DEF + 1u);   /* OUT GAIN (stored + 1) */
         eng.outg = (uint8_t)(set.outg - 1u);
+        if (bad || set.pgmem > 1u) set.pgmem = 0;   /* LAST PG: OFF */
         set.midi = bad ? 0u : (uint8_t)(set.midi & MIDI_KEPT);   /* the MIDI page: LOCAL ON always (a record saved
                                                    before 8 Nov may hold LOCAL OFF), unknown bits dropped */
         if (!bad && set.seqf != SEQF_BARS && set.seq[MV_SQ_LENUP]) {   /* LENGTH codes 1..4 -> 1 / 2 / 4 / 8 bars */
@@ -1102,6 +1106,7 @@ static void app_main(void)
     ui.chmode = set.chmode; ui.chlo = set.chlo; ui.chup = set.chup;   /* MIDI 1/2, 2/2 (above) */
     ui.notein = set.notein; ui.clkin = set.clkin;
     ui.touch = set.touch; ui.vcurve = set.vcurve; ui.psens = set.psens; ui.pvelo = set.pvelo;   /* KEYS (above) */
+    ui.pgmem = (uint8_t)(set.pgmem & 1u);      /* LAST PG (above) */
 #if BOARD_SMK37
     ui.fbank = set.fbank;                       /* FADERS (above) */
     for (k = 0; k < MV_FD_NB * 4u; k++) ui.fad[k] = set.fad[k];
@@ -1313,6 +1318,7 @@ pass:
 #endif
                 if (ui.touch != set.touch) fk_touch_enable(ui.touch);   /* KEYS (the keys change hands: held ones end) */
                 set.touch = ui.touch; set.vcurve = ui.vcurve; set.psens = ui.psens; set.pvelo = ui.pvelo;
+                set.pgmem = ui.pgmem;           /* LAST PG */
                 fk_touch_set(set.vcurve, set.psens);
                 eng.pvelo = set.pvelo;
                 for (k = 0; k < MV_CK_N; k++) set.ck[k] = eng.ckb[k];   /* CLICK (SEQ 4/4) */

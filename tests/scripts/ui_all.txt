@@ -93,17 +93,14 @@
 9100 shot
 9200 enc 1 1
 9300 shot
-# a knob in hand of each kind (SEL and GLO open on the page last shown, the walk's last: pressed once more they
-# loop to their first): FILTER 1/2 (SEL): TYPE (a choice), CUTOFF (a value, ENV DEPTH's arc); AMP: PAN
+# a knob in hand of each kind: FILTER 1/2 (SEL): TYPE (a choice), CUTOFF (a value, ENV DEPTH's arc); AMP: PAN
 9400 btn 8
 9500 btn 3
-9550 btn 3
 9600 enc 2 1
 9700 shot
 9800 enc 4 -20
 9900 shot
 10000 btn 7
-10050 btn 7
 10100 btn 7
 10150 btn 7
 10200 btn 7

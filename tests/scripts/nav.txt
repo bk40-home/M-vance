@@ -1,11 +1,29 @@
-# Navigation (Kris 18 Dec 2026, claude/jt80x0-nav-walk-memory-proposal-2026-12-18.md 1a 2a 3a). FM-1 ids: FX 2, SEL 3,
-# ENV 4, LFO 5, GLO 7, HOME 8, SAVE 9, ARP 10, SEQ 11; encoder ALGORITHM 1. A shot after each step; expected:
+# Navigation (Kris 18 Dec 2026, claude/jt80x0-nav-walk-memory-proposal-2026-12-18.md 1a 2a 3a; LAST PG a global option,
+# default OFF). FM-1 ids: FX 2, SEL 3, ENV 4, LFO 5, GLO 7, HOME 8, SAVE 9, ARP 10, SEQ 11; encoders ALGORITHM 1, KNOB3 4.
+# A shot after each step; expected:
+#   LAST PG OFF:  500 FILTER 1/3 (SEL after FX: its first)
+#   GLO x7 to GLOBAL 2/2, KNOB3: LAST PG ON (900), HOME
 #   1100 FILTER 2/3   1300 FILTER 2/3 again (SEL after FX)   1500 FILTER 3/3   1700 AMP (ALGORITHM after FILTER 3/3)
 #   1900 AMP (SEL after HOME)   2300 AMP ENV (PITCH ENV, ALGORITHM x2)   2500 AMP ENV (ENV after HOME)
 #   2700 PITCH ENV (ENV again: loops)   3450 ARP 1/2 (held)   4150 ARP 2/2 (held again)   4950 ARP 2/2 (held after
 #   HOME)   5300 SEQ 2/6   5500 SEQ 2/6 (SEQ after HOME)   5700 LFO 1/3 (never shown: the first)
 #   5900 SAVE (its button)   6100 HOME (ALGORITHM from SAVE)
 #   tests/run_host.sh tests/scripts/nav.txt
+100 btn 3
+150 btn 3
+200 btn 2
+250 btn 3
+500 shot
+600 btn 7
+620 btn 7
+640 btn 7
+660 btn 7
+680 btn 7
+700 btn 7
+720 btn 7
+800 enc 4 1
+900 shot
+950 btn 8
 1000 btn 3
 1050 btn 3
 1100 shot

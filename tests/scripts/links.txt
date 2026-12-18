@@ -8,7 +8,6 @@
 #   2.9 s   program 57: UPPER kept, the message over the page                   (shot 3000)
 #   3.4 s   SAVE, SAVE: program 57 written, its track into the first free user clip, linked (the log: slot writes)
 #   4.0 s   program 1 (no links: the track cleared), 4.3 s program 57 again: user clip 1 back   (shot 4700)
-#           (SEQ once: it opens on the roll, the SEQ page last shown; Kris 18 Dec)
 #   5.0 s   SEQ x3: SEQ LINK 5/6 for program 57                                (shot 5300)
 100 midi 0xC0 56 0
 300 btn 11
@@ -29,6 +28,7 @@
 4000 midi 0xC0 0 0
 4300 midi 0xC0 56 0
 4400 btn 11
+4450 btn 11
 4700 shot
 5000 btn 11
 5050 btn 11

@@ -20,9 +20,9 @@
 // mountGen(el, {open(sound, label), status(msg, bad), notes(st, d1, d2), editSound() -> sound | null,
 //               sendBank(pairs) -> Promise (the editor's FM-1 write), canSend() -> bool, base: 'bank/', stamp})
 // The state (slots, candidates) and the user's own sources are kept in localStorage.
-import { parseBankFile, soundOf, nameOf, makeBankSyx } from './bank/bank-model.js?v=20261218195418';
+import { parseBankFile, soundOf, nameOf, makeBankSyx } from './bank/bank-model.js?v=20261218201840';
 import { GROUPS, GROUP_ORDER, PHRASES, SLOTS, prepare, loadSupplied, newState, fillSlot, chosen, withName, isNew }
-  from './bank/generate.js?v=20261218195418';
+  from './bank/generate.js?v=20261218201840';
 
 const STATE_KEY = 'mvance-gen-state', SRC_KEY = 'mvance-gen-sources', SUPPLIED_KEY = 'mvance-gen-supplied';
 const MAX_OWN = 2000;                      // patches of your own kept in this browser (localStorage is a few MB)

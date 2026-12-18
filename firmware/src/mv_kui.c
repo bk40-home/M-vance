@@ -104,6 +104,7 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_CHMODE: *idx = u->chmode; return 2;
     case P_TOUCH: *idx = u->touch; return 2;
     case P_PVELO: *idx = u->pvelo; return 2;
+    case P_PGMEM: *idx = u->pgmem; return 2;
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
     case P_LK + 2: *idx = u->lk_tg; return MV_LT_N;   /* (SEQ LINK, Kris 16 Dec) */
     case P_LK + 3: *idx = u->lk_act; return 2;

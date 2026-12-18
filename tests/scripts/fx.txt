@@ -1,6 +1,5 @@
 # Stage 7 FX pages (FM-1 ids: FX 2, SEL 3; KNOB1..4 enc 2..5) and the effects heard: a chord with
-# SUPER CHORUS SLW and a PAN L->R delay. (3.0 s: FX opens on DELAY 1/2, the FX page last shown, and ALGORITHM
-# back is MULTI-FX: Kris 18 Dec.) tests/run_host.sh tests/scripts/fx.txt -> build/host/mvance.wav + screens
+# SUPER CHORUS SLW and a PAN L->R delay. tests/run_host.sh tests/scripts/fx.txt -> build/host/mvance.wav + screens
 100 btn 2
 200 btn 2
 300 enc 3 100
@@ -19,7 +18,7 @@
 2750 btn 3
 2800 shot
 3000 btn 2
-3100 enc 1 -1
+3100 btn 2
 3200 enc 2 12
 3300 shot
 6000 end

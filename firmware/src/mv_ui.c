@@ -51,6 +51,8 @@
 #define P_LK 0x198u                             /* SEQ LINK (Kris 16 Dec): P_LK + 0 UP, 1 LO (clips), 2 TARGET, 3 ACTION */
 #define P_CK 0x1D0u                             /* CLICK: P_CK + MV_CK_* (the metronome, global, mv_click.h: Kris 3 Dec) */
 #define P_CL 0x1A0u                             /* CLIP: P_CL + 0 CLIP, 1 CURSOR, 2 CHAR, 3 MODE (the panel's own) */
+#define P_PGMEM 0x1B2u                          /* GLOBAL 2/2: LAST PG OFF / ON, a section button opens on the page
+                                                   last shown in it (Kris 18 Dec, default OFF; kept in flash) */
 #if MV_UI_KIT
 #define P_THEME 0x1B0u                          /* GLOBAL 2/2 (the screen kit): THEME, COLOUR (the panel's, kept in flash) */
 #define P_COLOUR 0x1B1u
@@ -106,9 +108,11 @@ static const ui_page_t PAGES[] = {
 #endif
 #if MV_UI_KIT
     {"GLOBAL", BTN_GLO, 0, 2, {P_MIDICH, P_VOICES, P_TEMPO, P_OUTG}},
-    {"GLOBAL", BTN_GLO, 1, 2, {P_THEME, P_COLOUR, P_NONE, P_NONE}},   /* the screen's look (Kris 14 Nov, plan 5a) */
+    {"GLOBAL", BTN_GLO, 1, 2, {P_THEME, P_COLOUR, P_PGMEM, P_NONE}},   /* the screen's look (Kris 14 Nov, plan 5a);
+                                                   LAST PG (Kris 18 Dec) */
 #else
-    {"GLOBAL", BTN_GLO, 0, 1, {P_MIDICH, P_VOICES, P_TEMPO, P_OUTG}},
+    {"GLOBAL", BTN_GLO, 0, 2, {P_MIDICH, P_VOICES, P_TEMPO, P_OUTG}},
+    {"GLOBAL", BTN_GLO, 1, 2, {P_PGMEM, P_NONE, P_NONE, P_NONE}},   /* LAST PG (Kris 18 Dec) */
 #endif
     {"MIDI", BTN_GLO, 0, 2, {P_CHMODE, P_GCHLO, P_GCHUP, P_LOCAL}},   /* the parts' channels, locked or the program's;
                                                    LOCAL (Kris 14 Dec, user feedback: two pages) */
@@ -279,6 +283,7 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_VCURVE: return "CURVE";
     case P_PSENS: return "SENS";
     case P_PVELO: return "VELO SW";
+    case P_PGMEM: return "LAST PG";
     case P_SV + 0: return "TO";
     case P_SV + 1: return "CURSOR";
     case P_SV + 2: return "CHAR";
@@ -437,6 +442,7 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_CLKOUT: return OFFON[v & 1u];
     case P_BT: return OFFON[v & 1u];            /* (v: midi_bit's, 1 ON; the bit kept is BLUETOOTH OFF) */
     case P_TOUCH: return OFFON[v & 1u];
+    case P_PGMEM: return OFFON[v & 1u];
     case P_PVELO: return v & 1u ? "PATCH" : "OFF";   /* (PATCH: each patch's own VELO SW decides) */
     case P_OUTG: return OUTG[v < MV_OUTG_N ? v : MV_OUTG_0DB];
     case P_ARP + MV_ARP_MODE: return AMODE[v < MV_AM_N ? v : 0u];
@@ -547,6 +553,7 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         copy7(s, choice_name(p, ui_self ? (p == P_TOUCH ? ui_self->touch : ui_self->pvelo) : 0u));
         return;
     }
+    if (p == P_PGMEM) { copy7(s, choice_name(p, ui_self ? ui_self->pgmem : 0u)); return; }   /* LAST PG */
     if (p == P_VCURVE || p == P_PSENS) {
         v = ui_self ? (p == P_VCURVE ? ui_self->vcurve : ui_self->psens) : 0;
         num(s, v, 1);
@@ -765,6 +772,7 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
     u->prog = prog; u->cur = 0; u->sv_to = 0; u->sv_pos = 0; u->sv_mode = 0; u->act = MV_SV_NONE; u->act_to = 0;
     u->drawn_sv = ~0u; u->arp_down = 0; u->arp_did = 0; u->arp_t = 0;
     for (k = 0; k < 8u; k++) u->sec_pg[k] = 0;   /* (every section: its first page) */
+    u->pgmem = 0;                               /* LAST PG OFF until the settings load it */
     u->page = 0; u->last = 0xFF; u->redraw = 1; u->t_touch = 0; u->drawn_line = ~0u;
     u->clk_ext = 0; u->t_tempo = 0;            /* SELECT: TEMPO until a clock comes */
     mv_accel_reset(&u->acc_tempo);
@@ -830,8 +838,8 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         return MV_UI_SETTING;
     }
     if (p == P_VOICES) { e->nv = (uint32_t)mv_clamp((int32_t)e->nv + step, 1, (int32_t)MV_NV); return 0; }
-    if (p == P_TOUCH || p == P_PVELO) {         /* KEYS: a turn right ON, left OFF; kept in flash */
-        uint8_t *b = p == P_TOUCH ? &u->touch : &u->pvelo, was = *b;
+    if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM) {   /* KEYS, LAST PG: a turn right ON, left OFF; kept in flash */
+        uint8_t *b = p == P_TOUCH ? &u->touch : p == P_PVELO ? &u->pvelo : &u->pgmem, was = *b;
         *b = step > 0;
         return *b != was ? MV_UI_SETTING : 0u;
     }
@@ -1080,14 +1088,15 @@ static int32_t ui_sec_slot(uint32_t b)
     return b == BTN_ARP ? 6 : b == BTN_SEQ ? 7 : -1;
 }
 
-/* the next page with button b after the one shown (looping), or, when another section is shown, the page last shown
- * in b's section (Kris 18 Dec: claude/jt80x0-nav-walk-memory-proposal-2026-12-18.md, 3a), else b's first */
+/* the next page with button b after the one shown (looping), or, when another section is shown, b's first page; with
+ * GLOBAL 2/2 LAST PG ON, the page last shown in b's section (Kris 18 Dec: claude/jt80x0-nav-walk-memory-proposal-
+ * 2026-12-18.md 3a, then a global option, default OFF) */
 static uint32_t next_page(const mv_ui_t *u, uint32_t page, uint32_t b)
 {
     uint32_t i;
     if (PAGES[page].btn != b) {
         const int32_t s = ui_sec_slot(b);
-        if (s >= 0) {
+        if (s >= 0 && u->pgmem) {
             const uint32_t m = u->sec_pg[s];
             if (m && m < NPAGES && PAGES[m].btn == b) return m;
         }
@@ -1292,8 +1301,8 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
                                                    nothing) */
         u->sel_down = 0;
     }
-    for (k = 0; k < 6u; k++)                    /* a section button: its next page (looping), or the one last
-                                                   shown in it (its first until then) */
+    for (k = 0; k < 6u; k++)                    /* a section button: its next page (looping), or its first
+                                                   (LAST PG ON: the one last shown in it) */
         if (pressed >> SECTION_BTN[k] & 1u) u->page = (uint8_t)next_page(u, u->page, SECTION_BTN[k]);
     if ((d = fm1_enc_take(ENC_ALGORITHM)) != 0) {   /* every page button by button, HOME between the ends */
         int32_t n = d < 0 ? -d : d;
@@ -1701,7 +1710,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_GCHLO || p == P_GCHUP) { lo = 1; hi = (int32_t)MV_CH_OFF; }
                 else if (p == P_NOTEIN) { lo = 0; hi = (int32_t)MV_IN_N - 1; }
                 else if (p == P_CLKSRC) { lo = 0; hi = (int32_t)MV_CLK_N - 1; }
-                else if (p == P_TOUCH || p == P_PVELO) { lo = 0; hi = 1; }   /* KEYS */
+                else if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM) { lo = 0; hi = 1; }   /* KEYS, LAST PG */
                 else if (p == P_VCURVE || p == P_PSENS) { lo = -5; hi = 5; centre = 0; }
                 else if (p >= P_ARP && p < P_ARP + MV_ARP_N) { lo = MV_ARP_MIN[p - P_ARP]; hi = MV_ARP_MAX[p - P_ARP]; }
                 else if (p == P_RV + MV_RV_FREEZE) { lo = 0; hi = 1; }
