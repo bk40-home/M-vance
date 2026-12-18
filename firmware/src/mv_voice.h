@@ -99,6 +99,11 @@
 #endif
 #define MV_EVQ 32u                              /* note events in flight (power of two) */
 #define MV_AUQ 16u                              /* automation moves / points in flight, each way (power of two) */
+/* GLOBAL OUT GAIN (Kris 18 Dec 2026): mv_engine_t.outg */
+#define MV_OUTG_0DB 0u
+#define MV_OUTG_3DB 1u
+#define MV_OUTG_6DB 2u
+#define MV_OUTG_N 3u
 
 #ifndef MV_PROFILE
 #define MV_PROFILE 0                            /* 1: time the stages (the app supplies mv_prof_ticks) */
@@ -201,6 +206,8 @@ typedef struct {
     mv_arp_t arp;                               /* the arpeggiator (mv_arp.c, Skiff's): runs on the ISR, a tick a block */
     volatile uint8_t arpb[MV_ARP_N];            /* its settings (global; the panel sets them) */
     volatile uint8_t tempo;                     /* TEMPO, BPM (global; the main loop turns it into arp_beat) */
+    volatile uint8_t outg;                      /* GLOBAL OUT GAIN (Kris 18 Dec 2026): MV_OUTG_0DB / 3DB / 6DB, on L R after
+                                                   the FX, before the FX limiter (the main loop; 0 dB until it loads) */
     volatile uint32_t arp_beat;                 /* a quarter note in samples: TEMPO, or the MIDI clock's (main loop) */
     volatile uint32_t lfo1_sync_inc[2];         /* a part's synced LFO1 step (mv_lfo_sync_inc), 0 free: main loop sets */
     uint8_t sync_s[2];                          /* main loop: the LFO1 SYNC byte each part's step was made for */

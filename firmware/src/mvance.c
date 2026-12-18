@@ -215,7 +215,7 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
 #if BOARD_SMK37
                 uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
 #endif
-                uint8_t chmode, chlo, chup, notein, clkin, spare4[11];   /* MIDI 1/2, 2/2 (below) */
+                uint8_t chmode, chlo, chup, notein, clkin, outg, spare4[10];   /* MIDI 1/2, 2/2, OUT GAIN (below) */
               } set;
 /* touch .. pvelo (Kris 22 Nov): GLO > KEYS. TOUCH 1 ON (velocity and pressure from the keys: fm1-kit fk_touch), CURVE
  * and SENS -5..+5, PATCH VELO 1 ON (the patches' JP VELOCITY offsets: eng.pvelo). The spares were all taken, so the
@@ -240,6 +240,15 @@ static mv_fader_t fdr;                          /* the faders' pickup (main loop
  * loads by its old size (MIDI_OLD), with the block all 0: CH MODE PERF, NOTE IN ALL, CLOCK IN AUTO (or OFF where the
  * record had CLOCK INT), the locked channels their defaults. spare4: 11 for the next ones (take one, keep the size) */
 #define MIDI_OLD __builtin_offsetof(__typeof__(set), chmode)
+/* outg (Kris 18 Dec 2026, GLOBAL 1/2 OUT GAIN): one of spare4's, the record's size the same. Kept as MV_OUTG_* + 1, so a
+ * record from before (0 there) gets the default: +6 dB (the dock module: 0 dB, the host mixes it). spare4: 10 left */
+#ifndef OUTG_DEF                                /* (a test build may set it: -DOUTG_DEF=MV_OUTG_0DB) */
+#ifdef DINGHY_DOCK
+#define OUTG_DEF MV_OUTG_0DB
+#else
+#define OUTG_DEF MV_OUTG_6DB
+#endif
+#endif
 #define SET_LOAD_OLD() (settings_load(&set, MIDI_OLD) && SET_LOAD_OLD0())
 /* midi: one more spare (Kris 7 Nov, DAW use, 6a): the MIDI page's MV_MIDI_* bits (mv_ui.h). A record from before has 0
  * there: LOCAL ON, CLOCK AUTO, CLK OUT OFF, which is how it behaved.
@@ -1054,6 +1063,8 @@ static void app_main(void)
         if (bad || !set.chlo || set.chlo > MV_CH_OFF) set.chlo = MV_CH_DEF_LO;
         if (bad || set.notein >= MV_IN_N) set.notein = MV_IN_ALL;
         if (bad || set.clkin >= MV_CLK_N) set.clkin = MV_CLK_AUTO;
+        if (bad || !set.outg || set.outg > MV_OUTG_N) set.outg = (uint8_t)(OUTG_DEF + 1u);   /* OUT GAIN (stored + 1) */
+        eng.outg = (uint8_t)(set.outg - 1u);
         set.midi = bad ? 0u : (uint8_t)(set.midi & MIDI_KEPT);   /* the MIDI page: LOCAL ON always (a record saved
                                                    before 8 Nov may hold LOCAL OFF), unknown bits dropped */
         if (!bad && set.seqf != SEQF_BARS && set.seq[MV_SQ_LENUP]) {   /* LENGTH codes 1..4 -> 1 / 2 / 4 / 8 bars */
@@ -1290,6 +1301,7 @@ pass:
                 for (k = 0; k < MV_RV_N; k++) set.rv[k] = eng.rvb[k];
                 for (k = 0; k < MV_ARP_N; k++) set.arp[k] = eng.arpb[k];
                 set.tempo = eng.tempo;
+                set.outg = (uint8_t)(eng.outg + 1u);   /* OUT GAIN (stored + 1) */
                 for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];
                 set.midi = (uint8_t)(ui.midi & MIDI_KEPT);   /* MIDI: CLK OUT, BLUETOOTH (LOCAL is not kept) */
                 set.chmode = ui.chmode; set.chlo = ui.chlo; set.chup = ui.chup;   /* MIDI 1/2, 2/2 */

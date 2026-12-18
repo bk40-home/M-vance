@@ -31,7 +31,7 @@ arpeggiator, a two-track sequencer and 64 programs, on twelve voices.
 | **OSC 2** | SQUARE, SAW, TRIANGLE, NOISE, and SINE and WT, laid out as OSC 1: 1/3 WAVE CTRL 1 CTRL 2 TABLE, 2/3 its own WARP and AMOUNT with the shared PHASE and RAND, 3/3 RANGE ±25 semitones with the WIDE ends, FINE, SYNC to OSC 1. |
 | **Common** | RING, X-MOD, BALANCE, OSC SHIFT. PITCH ENV: attack, decay, depth up to ±4 octaves. |
 | **Filter** | The JP filter: LPF, BPF, HPF at −12 or −24 dB, RESONANCE, KEY FOLLOW, LFO 1 / LFO 2 depths, FILTER ENV (ADSR). JT-80x0's own: SH-101 and MOOG filter types, and OCT CTRL, which scales how far the envelope and LFOs move the cutoff, for finer control. |
-| **Amp** | AMP ENV (ADSR), LEVEL, tremolo from either LFO, AUTO PAN or a fixed pan position. |
+| **Amp** | AMP ENV (ADSR), LEVEL, tremolo from either LFO (it dips from LEVEL, never above it), AUTO PAN or a fixed pan position. |
 | **LFOs** | LFO 1: triangle, saw, square, random, with FADE; free, or synced to the tempo (SYNC 1). LFO 2: triangle, brought in by the mod wheel. |
 | **Effects** | TONE (bass, treble, GAIN 0 / +6 / +12 dB), MULTI-FX (super chorus, flanger, phaser, twist, freeze, DISTORTION; the modulation rate free, synced to the tempo or to LFO 1), DELAY (five stereo patterns, as a send; its time free or synced), a stereo plate REVERB (global), a look-ahead limiter on the output. |
 | **Arpeggiator** | [Skiff](https://github.com/illuminus5/skiff)'s: 14 modes, 1/4 to 4 bars with triplets, 1–4 octaves, gate, swing, chance, HOLD (latch), note order. Its own tempo, or MIDI clock. |
@@ -113,7 +113,7 @@ builds the earlier amber panel.
 | **ENV** | PITCH ENV, FILTER ENV, AMP ENV |
 | **SEL** | FILTER (3 pages: the third OCT CTRL), AMP |
 | **FX** | TONE, MULTI-FX, DELAY, REVERB (2 pages, global) |
-| **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO / THEME, COLOUR), MIDI (2 pages: CH MODE, LO CH, UP CH, LOCAL / NOTE IN, CLK IN, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
+| **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO, OUT GAIN / THEME, COLOUR), MIDI (2 pages: CH MODE, LO CH, UP CH, LOCAL / NOTE IN, CLK IN, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
 | **ARP** | tap: the arp on / off; hold 0.5 s: ARP (2 pages, global) |
 | **SEQ** | 1/4: LENGTH (the selected track's), QUANT, MUTE L, MUTE U (global); 2/4: the piano roll, with BAR, PITCH, TRANSPOSE and ROOT; 3/4: the clips (CLIP, CURSOR, CHAR, MODE LOAD / SAVE: SAVE does it); 4/4: CLICK, the metronome (CLICK OFF / REC / ON, LEVEL, COUNT). **PLAY**: the sequencer on / off. **REC**: tap, arm the selected track; hold 1 s, clear it |
 | **OCT- + OCT+** | hold one, press the other: PART SELECT (OCT- LOWER, OCT+ UPPER, both BOTH): the part the pages, the knobs, REC and the keys act on (REC with BOTH, in DUAL or SPLIT: both tracks, each recording its part's keys). The keys and knob CCs send on that part's channel (CH UP / CH LO, or GLOBAL); BOTH plays as the mode says |

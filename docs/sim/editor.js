@@ -24,15 +24,15 @@
 //               muted sim's screen (scope, keys, SEQ pages) shows it
 // Nothing is sent to the FM-1 unless Connect, then Link or Write. ?load=/path.syx (same site): that file's first
 // program becomes the sound (the sound-match tool's "Open in editor").
-import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261217221254';
-import { FM1 } from './bank/fm1-midi.js?v=20261217221254';
-import { Link, GAP_MS } from './bank/link.js?v=20261217221254';
-import { mountPages } from './pages.js?v=20261217221254';
-import { startEngine } from './engine.js?v=20261217221254';
-import { mountSeq } from './seq-panel.js?v=20261217221254';
-import { Mirror } from './mirror.js?v=20261217221254';
-import { mountWt } from './wt-panel.js?v=20261217221254';
-import { mountGen } from './gen-panel.js?v=20261217221254';
+import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs } from './bank/bank-model.js?v=20261218191325';
+import { FM1 } from './bank/fm1-midi.js?v=20261218191325';
+import { Link, GAP_MS } from './bank/link.js?v=20261218191325';
+import { mountPages } from './pages.js?v=20261218191325';
+import { startEngine } from './engine.js?v=20261218191325';
+import { mountSeq } from './seq-panel.js?v=20261218191325';
+import { Mirror } from './mirror.js?v=20261218191325';
+import { mountWt } from './wt-panel.js?v=20261218191325';
+import { mountGen } from './gen-panel.js?v=20261218191325';
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -261,7 +261,7 @@ async function loadUrl() {
 }
 
 async function start() {
-  try { engine = await startEngine({ base: './', stamp: '?v=20261217221254', screen: $('screen') }); }
+  try { engine = await startEngine({ base: './', stamp: '?v=20261218191325', screen: $('screen') }); }
   catch (e) {                              // no simulator built: nothing to edit
     $('sound').hidden = true; document.querySelector('.tabs').hidden = true;
     for (const p of document.querySelectorAll('.tabpane')) p.hidden = true;
@@ -306,7 +306,7 @@ async function start() {
     },
     note: () => (link && link.fm1 ? '(Linked: you hear the FM-1, which has no audition bank yet: unlink to hear it here.)' : '') });
   // the Bank generator (Kris 14 Dec 2026): its candidates play as this page's sound; its phrases go where the keys go
-  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=20261217221254',
+  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=20261218191325',
     open: (sound, label) => {
       if (!dropEdit()) return;
       engine.startAudio().then(() => { $('audio').textContent = '▶ Audio on'; });   // (a click: audio may start)

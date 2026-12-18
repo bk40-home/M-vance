@@ -115,6 +115,7 @@ WHAT = {
     "GLOBAL|MIDI CH": "OMNI: in on all, out on 1",
     "GLOBAL|VOICES": "polyphony limit (CPU)",
     "GLOBAL|TEMPO": "arp BPM; a MIDI clock overrides it",
+    "GLOBAL|OUTGAIN": "level out, before the limiters (0dB: the old level; the FX sound the same)",
     "MIDI|CH MODE": "PERF: each program's CH LO / CH UP; GLOBAL: LO CH / UP CH below, kept whatever program plays",
     "MIDI|LO CH": "LOWER's channel while CH MODE is GLOBAL (1..16, OFF: no MIDI notes)",
     "MIDI|UP CH": "UPPER's channel while CH MODE is GLOBAL (1..16, OFF: no MIDI notes)",
@@ -438,7 +439,7 @@ footer {{ margin-top: 2.5mm; color: var(--mute); font-size: 6.4pt; }}
 <ul class="notes">
 <li><b>In the program</b> (64 slots): everything on LFO, EDIT, ENV, SEL, TONE, MULTI-FX, DELAY, PLAY MODE, and PERFORM (except PANEL): a program is a performance, two patches (UPPER, LOWER) and how they play.</li>
 <li><b>Layered</b> (DUAL / SPLIT): the voice pages edit the PANEL part (header U / L / L+U); TONE, MULTI-FX and DELAY are one chain, UPPER's.</li>
-<li><b>On the FM-1</b> (<span class="g">G</span>): REVERB, ARP, SEQ and its 16 clips (the notes playing: RAM only), MIDI CH, TEMPO, the octave, the program last played. VOICES starts at 8 at power-on.</li>
+<li><b>On the FM-1</b> (<span class="g">G</span>): REVERB, ARP, SEQ and its 16 clips (the notes playing: RAM only), MIDI CH, TEMPO, OUT GAIN, the octave, the program last played. VOICES starts at 8 at power-on.</li>
 </ul>
 </div>
 </div>

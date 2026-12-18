@@ -88,6 +88,10 @@ static int32_t depth_faded(const int16_t *t, uint32_t b, int32_t g)
 /* x wheel / 127 (0..127), as x * wheel * 258 >> 15 (258 / 32768 = 1 / 127.0) */
 static int32_t by_wheel(int32_t x, uint32_t w) { return (int32_t)(((int64_t)x * (int32_t)w * 258) >> 15); }
 
+/* a tremolo's gain, Q15 (Kris 18 Dec 2026: it only dips): 1 - (a - m) / 2, a = |I| (0..1), m = I x LFO (-a..a).
+ * 1 (32768) at the LFO's peak, 1 - a at its trough; held to 0..1 */
+static int32_t trem_q15(int32_t a, int32_t m) { return mv_clamp(32768 - ((a - m) >> 1), 0, 32768); }
+
 /* a part's patch bytes (UPPER: the patch, LOWER: lower) */
 static const uint8_t *part_b(const mv_engine_t *e, uint32_t i) { return i ? e->lower.b : e->patch.b; }
 
@@ -166,6 +170,7 @@ void mv_engine_init(mv_engine_t *e)
     mv_arp_init(&e->arp);
 #endif
     for (v = 0; v < MV_ARP_N; v++) e->arpb[v] = MV_ARP_DEF[v];   /* arp off (its defaults) until the settings load */
+    e->outg = MV_OUTG_0DB;                      /* OUT GAIN: 0 dB until the settings load (Melodee: always) */
     e->tempo = 120; e->arp_beat = 22050u; e->arp_start = 0; e->arp_live = 0; e->seq_at = 0;
 #if !MV_MELODEE
     mv_seq_init(&e->seq);                       /* the sequencer: empty and stopped, its defaults until the settings */
@@ -977,14 +982,20 @@ static void voice_block(mv_engine_t *e, const uint8_t *b, mv_voice_t *p, int32_t
     e->prof_flt += mv_prof_ticks() - pt1;
 #endif
 
-    /* amp, Q15: LEVEL x A-ENV x (1 + LFO1 tremolo) x (1 + LFO2 x wheel) */
+    /* amp, Q15: LEVEL x A-ENV x the LFO1 tremolo x the LFO2 tremolo (x wheel). Tremolo only dips (Kris 18 Dec 2026,
+     * claude/jt80x0-output-level-proposal-2026-12-18.md): 1 - (|I| - I u) / 2, from 1 (LEVEL, the peak) down to 1 - |I|
+     * (full depth: silence), I the depth's index (JpModLaw), u the LFO (+-1); the sign of I sets the phase, as before.
+     * It was 1 + I u (peaks +6 dB over LEVEL at full depth) */
     gain = (int32_t)(((int64_t)b[B_AMP_LEVEL] * 258 * (ae >> 15)) >> 15);           /* level / 127 x env */
-    if (b[B_PAN_MODE] == 0u && b[B_AMP_LFO1] != 64u)
-        gain = (int32_t)(((int64_t)gain * mv_clamp(32768 + ((depth_faded(MV_AMP_IDX_Q15, b[B_AMP_LFO1], l1g) * l1u) >> 15),
-                                                   0, 65536)) >> 15);
-    if (b[B_AMP_LFO2] != 64u && wheel)
-        gain = (int32_t)(((int64_t)gain * mv_clamp(32768 + by_wheel((MV_AMP_IDX_Q15[b[B_AMP_LFO2]] * l2u) >> 15, wheel),
-                                                   0, 65536)) >> 15);
+    if (b[B_PAN_MODE] == 0u && b[B_AMP_LFO1] != 64u) {
+        const int32_t ix = depth_faded(MV_AMP_IDX_Q15, b[B_AMP_LFO1], l1g);
+        gain = (int32_t)(((int64_t)gain * trem_q15(ix < 0 ? -ix : ix, (ix * l1u) >> 15)) >> 15);
+    }
+    if (b[B_AMP_LFO2] != 64u && wheel) {
+        const int32_t ix = MV_AMP_IDX_Q15[b[B_AMP_LFO2]];
+        gain = (int32_t)(((int64_t)gain * trem_q15(by_wheel(ix < 0 ? -ix : ix, wheel), by_wheel((ix * l2u) >> 15, wheel)))
+                         >> 15);
+    }
     gain = mv_clamp(gain, 0, 65535);
     step = mv_ramp_step(p->gain, gain, LOG2_CTL);   /* across the block: no zipper */
     {
@@ -1029,6 +1040,24 @@ void mv_tone(mv_engine_t *e, int32_t *bus, uint32_t n, uint32_t tb, uint32_t tt)
     }
     e->tone_b = sb; e->tone_t = st;
 }
+
+/* OUT GAIN (Kris 18 Dec 2026, option 2 of claude/jt80x0-output-level-proposal-2026-12-18.md): one block of L R
+ * (Q15, not yet limited) x 1, x 1.4125 (+3 dB) or x 2 (+6 dB). The voices keep their 1/8 (the filters, DISTORTION and
+ * the delay's feedback see the levels they were voiced at); the FX limiter after this holds the peaks to 0.97 FS */
+#if !MV_MELODEE
+static void out_gain(uint32_t g, int32_t *lr)
+{
+    static const int32_t G_Q15[MV_OUTG_N] = {32768, 46286, 65536};   /* 10^(dB / 20) x 32768 */
+    uint32_t i;
+    int32_t m;
+    if (g == MV_OUTG_0DB || g >= MV_OUTG_N) return;   /* 0 dB: the samples as before */
+    m = G_Q15[g];
+    for (i = 0; i < 2u * MV_CTL; i++) {
+        const int64_t y = ((int64_t)lr[i] * m) >> 15;
+        lr[i] = y > 0x3FFFFFFF ? 0x3FFFFFFF : y < -0x3FFFFFFF ? -0x3FFFFFFF : (int32_t)y;   /* (the bus's bound, as TONE) */
+    }
+}
+#endif
 
 /* BALANCE (the JT's law, full at the centre): LOWER at unity 0..64, out by 127; UPPER at unity 64..127, out by 0 */
 static int32_t bal_gain(uint32_t bal, uint32_t pi)
@@ -1300,6 +1329,7 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
             mv_fx_drive(&e->fx, bus, MV_CTL);   /* DISTORTION (before TONE, as the JT) */
             mv_tone(e, bus, MV_CTL, tb, tt);
             mv_fx_out(&e->fx, bus, out + 2u * k, MV_CTL);   /* MULTI-FX, DELAY -> L R (or mono to both) */
+            out_gain(e->outg, out + 2u * k);    /* OUT GAIN (Kris 18 Dec): after the FX, so their sound is the same */
             mv_lim_block(&e->fxlim, out + 2u * k);  /* FX LIMITER: 0.97 FS, look-ahead and ramped, never a clamp
                                                        (16 frames late; on every path, so the latency never jumps) */
             mv_rv_process(&e->rv, out + 2u * k, MV_CTL);    /* REVERB on L R, after the limiter (the JT's order) */

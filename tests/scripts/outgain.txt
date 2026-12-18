@@ -1,0 +1,27 @@
+# GLOBAL 1/2 OUT GAIN (Kris 18 Dec 2026, claude/jt80x0-output-level-proposal-2026-12-18.md): KNOB4 (enc 5), kept in flash,
+# +6 dB by default. GLO six times (PLAY MODE 1/3 2/3 3/3, PERFORM 1/2 2/2, GLOBAL 1/2). The three notes:
+#   0.7-1.2 s  the default (+6 dB)
+#   1.5-2.0 s  KNOB4 two left: 0 dB
+#   2.3-2.8 s  one right: +3 dB
+# Pluck 01's notes differ from each other (free LFOs, the delay's tail), so check against a 0 dB build, part by part:
+#   MV_CFLAGS="-DMV_NV=12u -DOUTG_DEF=MV_OUTG_0DB" tests/run_host.sh tests/scripts/outgain.txt
+# gives the first note 6.02 dB lower and the other two the same (18 Dec: +6.02, 0.00, 0.00 dB)
+100 btn 7
+150 btn 7
+200 btn 7
+250 btn 7
+300 btn 7
+350 btn 7
+600 shot
+700 midi 0x90 60 100
+1200 midi 0x80 60 0
+1300 enc 5 -1
+1350 enc 5 -1
+1400 shot
+1500 midi 0x90 60 100
+2000 midi 0x80 60 0
+2100 enc 5 1
+2200 shot
+2300 midi 0x90 60 100
+2800 midi 0x80 60 0
+3300 end
