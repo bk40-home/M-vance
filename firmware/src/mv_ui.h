@@ -18,7 +18,9 @@
  *             name, patch bytes 0..15), MODE WRITE (the patch as edited into TO: also a copy to another slot) /
  *             SWAP (the program playing and TO trade places: the reorder) / FACTORY (TO back to the factory set's);
  *             SAVE again does it (the caller: mv_prog), any other button leaves;
- *             HOME: the home screen. ALGORITHM walks every page in panel order. SELECT: single steps on the last
+ *             HOME: the home screen. ALGORITHM walks every page button by button (LFO EDIT ENV SEL FX GLO ARP
+ *             SEQ, HOME between the ends; not SAVE: Kris 18 Dec). A section button opens on the page last shown in
+ *             that section (RAM only: after power-up the first). SELECT: single steps on the last
  *             parameter touched (decision 6)
  *   screen    the family's look (the platform's fonts and palette roles: labels grey, values bright, rules dim,
  *             the knob being turned white): a header, 4 columns of 60 px (label, value, a bar for numbers; just
@@ -77,6 +79,8 @@ typedef struct {
     uint32_t drawn_line;                        /* what the edit line shows */
     uint32_t arp_t;                             /* fm1_ms the ARP button went down */
     uint8_t arp_down, arp_did;                  /* it is down; its hold has acted (opened the pages) */
+    uint8_t sec_pg[8];                          /* the page last shown in each section (LFO EDIT ENV SEL FX GLO, ARP,
+                                                   SEQ; 0 none yet): its button opens there (Kris 18 Dec), RAM only */
     /* the programs (mv_prog): the bank (names), the program playing, and the SAVE page */
     const mv_prog_t *prog;
     uint8_t cur;                                /* the program playing (0..63; the caller keeps it) */

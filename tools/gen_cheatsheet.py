@@ -195,10 +195,10 @@ CTRL_KNOB = {31: "CTRL1", 32: "CTRL2", 37: "CTRL1", 38: "CTRL2"}   # the labels 
 
 # The controls that are not pages (the firmware's mvance.c / mv_ui.c; checked against them by hand)
 GETTING_AROUND = [
-    ("Section button", "Tap: its first page; again: the next (it loops). LFO · EDIT · ENV · SEL · FX · GLO"),
+    ("Section button", "Tap: the page you last saw there (after power-up its first); again: the next (it loops). LFO · EDIT · ENV · SEL · FX · GLO"),
     ("KNOB 1-4", "Edit the four columns, left to right. Turned fast: numbers move x4"),
     ("SELECT", "TEMPO (BPM, x4 turned fast). While a MIDI clock sets the tempo: single steps on the knob touched last"),
-    ("ALGORITHM", "Walks every page in panel order"),
+    ("ALGORITHM", "Walks every page, button by button (LFO to SEQ, not SAVE); HOME between the ends"),
     ("PRESETS", "Program 1-64 (sends a program change)"),
     ("HOME", "The home screen: program, home knobs, scope (a flat line when quiet)"),
     ("ARP", "Tap: the arp on / off (lit when on). Hold 0.5 s: its pages"),

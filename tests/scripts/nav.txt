@@ -1,0 +1,55 @@
+# Navigation (Kris 18 Dec 2026, claude/jt80x0-nav-walk-memory-proposal-2026-12-18.md 1a 2a 3a). FM-1 ids: FX 2, SEL 3,
+# ENV 4, LFO 5, GLO 7, HOME 8, SAVE 9, ARP 10, SEQ 11; encoder ALGORITHM 1. A shot after each step; expected:
+#   1100 FILTER 2/3   1300 FILTER 2/3 again (SEL after FX)   1500 FILTER 3/3   1700 AMP (ALGORITHM after FILTER 3/3)
+#   1900 AMP (SEL after HOME)   2300 AMP ENV (PITCH ENV, ALGORITHM x2)   2500 AMP ENV (ENV after HOME)
+#   2700 PITCH ENV (ENV again: loops)   3450 ARP 1/2 (held)   4150 ARP 2/2 (held again)   4950 ARP 2/2 (held after
+#   HOME)   5300 SEQ 2/6   5500 SEQ 2/6 (SEQ after HOME)   5700 LFO 1/3 (never shown: the first)
+#   5900 SAVE (its button)   6100 HOME (ALGORITHM from SAVE)
+#   tests/run_host.sh tests/scripts/nav.txt
+1000 btn 3
+1050 btn 3
+1100 shot
+1200 btn 2
+1250 btn 3
+1300 shot
+1400 btn 3
+1500 shot
+1600 enc 1 1
+1700 shot
+1800 btn 8
+1850 btn 3
+1900 shot
+2000 btn 8
+2100 btn 4
+2150 enc 1 1
+2200 enc 1 1
+2300 shot
+2400 btn 8
+2450 btn 4
+2500 shot
+2600 btn 4
+2700 shot
+2800 btndown 10
+3400 btnup 10
+3450 shot
+3500 btndown 10
+4100 btnup 10
+4150 shot
+4200 btn 8
+4300 btndown 10
+4900 btnup 10
+4950 shot
+5000 btn 8
+5100 btn 11
+5200 btn 11
+5300 shot
+5400 btn 8
+5450 btn 11
+5500 shot
+5600 btn 5
+5700 shot
+5800 btn 9
+5900 shot
+6000 enc 1 1
+6100 shot
+6200 end

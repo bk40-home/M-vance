@@ -7,7 +7,8 @@
 200 keys 0x91
 600 shot
 700 keys 0
-# ALGORITHM through every page (36 in the full build: HOME, then the panel's order), a shot after each
+# ALGORITHM through every page, a shot after each: HOME, then button by button (LFO EDIT ENV SEL FX GLO ARP SEQ; not
+# SAVE), back to HOME (42 steps in the full build; Kris 18 Dec)
 1000 enc 1 1
 1100 shot
 1200 enc 1 1
@@ -78,50 +79,65 @@
 7700 shot
 7800 enc 1 1
 7900 shot
-7930 enc 1 1
-7960 shot
-# a knob in hand of each kind: FILTER 1/2 (SEL): TYPE (a choice), CUTOFF (a value, ENV DEPTH's arc); AMP: PAN
-8000 btn 8
-8100 btn 3
-8200 enc 2 1
+8000 enc 1 1
+8100 shot
+8200 enc 1 1
 8300 shot
-8400 enc 4 -20
+8400 enc 1 1
 8500 shot
-8600 btn 7
-8700 btn 7
-8750 btn 7
-8800 btn 7
-8900 btn 7
-9000 btn 7
-9100 btn 7
-9200 shot
-# GLOBAL 2/2: the seven themes, then COLOUR BY TYPE
-9300 enc 2 1
-9400 shot
-9500 enc 2 1
-9600 shot
-9700 enc 2 1
-9800 shot
-9900 enc 2 1
-10000 shot
-10100 enc 2 1
-10200 shot
-10300 enc 2 1
-10400 shot
-10500 enc 3 1
+8600 enc 1 1
+8700 shot
+8800 enc 1 1
+8900 shot
+9000 enc 1 1
+9100 shot
+9200 enc 1 1
+9300 shot
+# a knob in hand of each kind (SEL and GLO open on the page last shown, the walk's last: pressed once more they
+# loop to their first): FILTER 1/2 (SEL): TYPE (a choice), CUTOFF (a value, ENV DEPTH's arc); AMP: PAN
+9400 btn 8
+9500 btn 3
+9550 btn 3
+9600 enc 2 1
+9700 shot
+9800 enc 4 -20
+9900 shot
+10000 btn 7
+10050 btn 7
+10100 btn 7
+10150 btn 7
+10200 btn 7
+10300 btn 7
+10400 btn 7
+10500 btn 7
 10600 shot
-10700 enc 2 -6
-10800 enc 3 -1
-# HOME: a chord playing, then the programs' list after PRESETS, then quiet (the fan)
-10900 btn 8
-11000 keys 0x91
+# GLOBAL 2/2: the seven themes, then COLOUR BY TYPE
+10700 enc 2 1
+10800 shot
+10900 enc 2 1
+11000 shot
+11100 enc 2 1
+11200 shot
+11300 enc 2 1
 11400 shot
-11500 keys 0
-11600 enc 6 1
-11700 shot
-14000 shot
+11500 enc 2 1
+11600 shot
+11700 enc 2 1
+11800 shot
+11900 enc 3 1
+12000 shot
+12100 enc 2 -6
+12200 enc 3 -1
+# HOME: a chord playing, then the programs' list after PRESETS, then quiet (the fan)
+12300 btn 8
+12400 keys 0x91
+12800 shot
+12900 keys 0
+13000 enc 6 1
+13100 shot
+15400 shot
 # SAVE: the name and its cursor
-14100 btn 9
-14200 enc 3 2
-14300 shot
-14500 end
+15500 btn 9
+15600 enc 3 2
+15700 shot
+15900 end

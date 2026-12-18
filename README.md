@@ -92,12 +92,13 @@ stays until you touch the wheel.
 
 ## The panel
 
-The JP-8080's sections are pages on the FM-1's screen. A section button opens its first page, again the next (it
-loops); KNOB 1–4 edit the four knobs on screen, left to right; SELECT is the TEMPO (while a MIDI clock sets the tempo
-it steps the knob touched last instead); ALGORITHM walks every page; PRESETS picks the program (its list shows for
-2 s); HOME goes home. On HOME the four knobs are CUTOFF, RESO, DELAY (the send) and REVERB (the global level), under
-a scope of the output (the JT-80X0 fan when nothing sounds). The keys light while their note plays (the keys, MIDI,
-the arp, the sequencer) and glow while it rings on in its release.
+The JP-8080's sections are pages on the FM-1's screen. A section button opens the page you last saw in that section
+(its first after power-up), again the next (it loops); KNOB 1–4 edit the four knobs on screen, left to right; SELECT
+is the TEMPO (while a MIDI clock sets the tempo it steps the knob touched last instead); ALGORITHM walks every page,
+button by button (not SAVE); PRESETS picks the program (its list shows for 2 s); HOME goes home. On HOME the four
+knobs are CUTOFF, RESO, DELAY (the send) and REVERB (the global level), under a scope of the output (the JT-80X0 fan
+when nothing sounds). The keys light while their note plays (the keys, MIDI, the arp, the sequencer) and glow while it
+rings on in its release.
 
 Every screen has the same four bands: a header (the section, the page, a pip a page, the part edited, a cell a
 voice), a graph of what the page does (the envelope, the filter's response, the LFO with its running phase, the

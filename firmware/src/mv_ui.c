@@ -764,6 +764,7 @@ void mv_ui_init(mv_ui_t *u, const mv_prog_t *prog)
     ui_self = u;
     u->prog = prog; u->cur = 0; u->sv_to = 0; u->sv_pos = 0; u->sv_mode = 0; u->act = MV_SV_NONE; u->act_to = 0;
     u->drawn_sv = ~0u; u->arp_down = 0; u->arp_did = 0; u->arp_t = 0;
+    for (k = 0; k < 8u; k++) u->sec_pg[k] = 0;   /* (every section: its first page) */
     u->page = 0; u->last = 0xFF; u->redraw = 1; u->t_touch = 0; u->drawn_line = ~0u;
     u->clk_ext = 0; u->t_tempo = 0;            /* SELECT: TEMPO until a clock comes */
     mv_accel_reset(&u->acc_tempo);
@@ -1070,17 +1071,55 @@ void mv_ui_fd_name(const mv_engine_t *e, uint32_t p, char *s, uint32_t n)
 }
 #endif
 
-/* the next page with button b after the one shown (looping), or b's first page when another section is shown */
-static uint32_t next_page(uint32_t page, uint32_t b)
+/* a section's slot in mv_ui_t.sec_pg and its place in ALGORITHM's walk: LFO EDIT ENV SEL FX GLO (0..5), ARP 6, SEQ 7;
+ * -1 for the rest (HOME, SAVE) */
+static int32_t ui_sec_slot(uint32_t b)
+{
+    uint32_t i;
+    for (i = 0; i < 6u; i++) if (SECTION_BTN[i] == b) return (int32_t)i;
+    return b == BTN_ARP ? 6 : b == BTN_SEQ ? 7 : -1;
+}
+
+/* the next page with button b after the one shown (looping), or, when another section is shown, the page last shown
+ * in b's section (Kris 18 Dec: claude/jt80x0-nav-walk-memory-proposal-2026-12-18.md, 3a), else b's first */
+static uint32_t next_page(const mv_ui_t *u, uint32_t page, uint32_t b)
 {
     uint32_t i;
     if (PAGES[page].btn != b) {
+        const int32_t s = ui_sec_slot(b);
+        if (s >= 0) {
+            const uint32_t m = u->sec_pg[s];
+            if (m && m < NPAGES && PAGES[m].btn == b) return m;
+        }
         for (i = 1; i < NPAGES; i++) if (PAGES[i].btn == b) return i;
         return page;
     }
     for (i = 1; i < NPAGES; i++)
         if (PAGES[(page + i) % NPAGES].btn == b) return (page + i) % NPAGES;
     return page;
+}
+
+/* ALGORITHM's walk (Kris 18 Dec, 1a 2a): button by button in ui_sec_slot's order, the table's order within a
+ * button, HOME between the ends, SAVE left out (it has its own button). The order is worked out on each step: a
+ * page's key is slot x NPAGES + its index; no table is kept */
+static int32_t walk_key(uint32_t page)          /* -1: HOME; SAVE (not walked): past the last page */
+{
+    int32_t s;
+    if (!page) return -1;
+    s = ui_sec_slot(PAGES[page].btn);
+    return s < 0 ? 8 * (int32_t)NPAGES : s * (int32_t)NPAGES + (int32_t)page;
+}
+static uint32_t walk_step(uint32_t page, int32_t up)   /* the page after (up) or before the one shown */
+{
+    const int32_t cur = walk_key(page);
+    int32_t best = up ? 0x7FFFFFFF : -1;
+    uint32_t i, to = 0;                         /* (none further: HOME) */
+    for (i = 1; i < NPAGES; i++) {
+        const int32_t s = ui_sec_slot(PAGES[i].btn), k = s * (int32_t)NPAGES + (int32_t)i;
+        if (s < 0) continue;                    /* (SAVE) */
+        if (up ? (k > cur && k < best) : ((cur < 0 || k < cur) && k > best)) { best = k; to = i; }
+    }
+    return to;
 }
 
 static uint32_t page_of(uint32_t b)            /* the first page of button b (0 = none) */
@@ -1135,6 +1174,11 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
 {
     uint32_t k, old = u->page, r = 0;
     int32_t d;
+    {                                           /* the page shown, whichever way it came (a button, ALGORITHM, a program
+                                                   change leaving SEQ EDIT): its section's button opens there again */
+        const int32_t s = ui_sec_slot(PAGES[u->page].btn);
+        if (s >= 0 && u->page) u->sec_pg[s] = (uint8_t)u->page;
+    }
     if (u->ovl == MV_OV_CLEAR && ((pressed & ~(1u << BTN_REC)) || fm1_ms - u->ovl_t >= 3000u))
         r |= ovl_close(u);                      /* the CLEAR question: another button, or 3 s: kept */
     if (u->ovl == MV_OV_LONG && (pressed || fm1_ms - u->ovl_t >= 2000u))
@@ -1205,7 +1249,7 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
         }
         u->rec_down = 0;
     }
-    if (pressed >> BTN_SEQ & 1u) u->page = (uint8_t)next_page(u->page, BTN_SEQ);   /* SEQ: its page */
+    if (pressed >> BTN_SEQ & 1u) u->page = (uint8_t)next_page(u, u->page, BTN_SEQ);   /* SEQ: its page */
 #endif                                          /* (MV_SEQ 0: PLAY, REC and SEQ do nothing) */
     if (pressed & (1u << BTN_HOME)) u->page = 0;
     if (pressed >> BTN_SAVE & 1u) {             /* SAVE: its page (from the program playing); on it, do it */
@@ -1233,7 +1277,7 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
     if (pressed >> BTN_ARP & 1u) { u->arp_down = 1; u->arp_did = 0; u->arp_t = fm1_ms; }
     if (u->arp_down && !u->arp_did && fm1_ms - u->arp_t >= 500u) {
         u->arp_did = 1;
-        u->page = (uint8_t)next_page(u->page, BTN_ARP);
+        u->page = (uint8_t)next_page(u, u->page, BTN_ARP);
     }
     if (released >> BTN_ARP & 1u) {
         if (u->arp_down && !u->arp_did) { e->arpb[MV_ARP_ON] = (uint8_t)!e->arpb[MV_ARP_ON]; r |= MV_UI_SETTING; }
@@ -1248,10 +1292,14 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
                                                    nothing) */
         u->sel_down = 0;
     }
-    for (k = 0; k < 6u; k++)                    /* a section button: its next page (looping), or its first */
-        if (pressed >> SECTION_BTN[k] & 1u) u->page = (uint8_t)next_page(u->page, SECTION_BTN[k]);
-    if ((d = fm1_enc_take(ENC_ALGORITHM)) != 0)   /* every page in panel order, HOME between the ends */
-        u->page = (uint8_t)(((int32_t)u->page + d % (int32_t)NPAGES + (int32_t)NPAGES) % (int32_t)NPAGES);
+    for (k = 0; k < 6u; k++)                    /* a section button: its next page (looping), or the one last
+                                                   shown in it (its first until then) */
+        if (pressed >> SECTION_BTN[k] & 1u) u->page = (uint8_t)next_page(u, u->page, SECTION_BTN[k]);
+    if ((d = fm1_enc_take(ENC_ALGORITHM)) != 0) {   /* every page button by button, HOME between the ends */
+        int32_t n = d < 0 ? -d : d;
+        if (n > (int32_t)NPAGES) n = (int32_t)NPAGES;
+        while (n-- > 0) u->page = (uint8_t)walk_step(u->page, d > 0);
+    }
     if (u->page != old) {
         uint32_t c;
         u->redraw = 1; u->last = 0xFF;

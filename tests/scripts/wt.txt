@@ -4,6 +4,7 @@
 #   2.5 s      TABLE +1: SQUARES (the same sound as the 2 Dec script's WAVE WT 2: the WAV is unchanged)
 #   2.6-4.1 s  SQUARES held while SCAN turns back 127 -> 0
 #   4.4-5.9 s  SQUARES, SCAN 64, CTRL2 (LFO1 -> SCAN) 127: LFO1 sweeps it
+# (0.8 s: EDIT opens on OSC COMMON, the EDIT page last shown, then loops to OSC 1: Kris 18 Dec)
 # FM-1 ids: SEL 3, EDIT 6; KNOB1..4 enc 2..5
 100 btn 6
 150 enc 2 -9
@@ -22,6 +23,7 @@
 550 enc 4 127
 600 enc 5 -127
 800 btn 6
+810 btn 6
 850 shot
 900 midi 0x90 48 100
 1000 enc 3 16

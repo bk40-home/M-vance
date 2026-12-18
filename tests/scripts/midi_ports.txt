@@ -1,5 +1,6 @@
 # MIDI 1/2 and 2/2 (Kris 14 Dec, user feedback: claude/jt80x0-midi-page-delivery-2026-12-14.md). FM-1 ids: GLO 7
 # (x8: PLAY MODE 1/3 2/3 3/3, PERFORM 1/2 2/2, GLOBAL 1/2 2/2, MIDI 1/2; once more: MIDI 2/2), HOME 8, KNOB1..4 enc 2..5.
+# (7.0 s: GLO opens on MIDI 2/2, the GLO page last shown; ALGORITHM back: MIDI 1/2. Kris 18 Dec)
 # MIDI 1/2: CH MODE, LO CH, UP CH, LOCAL. MIDI 2/2: NOTE IN, CLK IN, CLK OUT, BT MIDI.
 # tests/run_host.sh tests/scripts/midi_ports.txt, then check the WAV by part and the log's MIDI clock lines:
 #   0.6-0.9 s  CH MODE GLOBAL, UP CH 3: a note on channel 3 sounds
@@ -59,13 +60,7 @@
 6700 btn 8
 6800 shot
 7000 btn 7
-7050 btn 7
-7075 btn 7
-7100 btn 7
-7150 btn 7
-7200 btn 7
-7250 btn 7
-7275 btn 7
+7050 enc 1 -1
 7400 midi 0xC2 12 0
 7600 midi 0x92 60 100
 7900 enc 4 1
