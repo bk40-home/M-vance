@@ -368,6 +368,30 @@ static int wt_table_on(const mv_engine_t *e, uint32_t p)
     return (t1 || t2) && (p == 241u || b[241] != 0u);
 }
 
+/* hiding what is not in use (Kris 19 Dec 2026: claude/jt80x0-hide-unused-items-proposal-2026-12-19.md, 1a 2a 3a 4a).
+ * col_p: a column as shown: a WT column off its WT is no column (no label, no knob, its knob dead: 2a); else the
+ * table's. page_on: a page whose first column is no column is not stepped to (OSC 1 2/2, OSC 2 2/3 off WT: 1a); one
+ * already shown stays until it is left (4a). page_sub: a page's place among its group's pages shown, and their count
+ * (the header's "1/2": 3a); a group is the table's run of pages sub 0..nsub-1, the page itself always counted */
+static uint32_t col_p(const mv_engine_t *e, const ui_page_t *pg, uint32_t k)
+{
+    const uint32_t p = pg->p[k];
+    return IS_PATCH(p) && !wt_table_on(e, p) ? P_NONE : p;
+}
+static int page_on(const mv_engine_t *e, uint32_t i)
+{
+    return i < NPAGES && (PAGES[i].p[0] == P_NONE || col_p(e, &PAGES[i], 0) != P_NONE);
+}
+static uint32_t page_sub(const mv_engine_t *e, const ui_page_t *pg, uint32_t *n)
+{
+    const uint32_t pi = (uint32_t)(pg - PAGES), s = pi - pg->sub;
+    uint32_t j, i = 0;
+    *n = 0;
+    for (j = s; j < s + pg->nsub && j < NPAGES; j++)
+        if (j == pi || page_on(e, j)) { if (j == pi) i = *n; (*n)++; }
+    return i;
+}
+
 static const char *choice_name(uint32_t p, uint32_t v)
 {
     static const char *const OFFON[2] = {"OFF", "ON"};
@@ -809,8 +833,8 @@ static uint32_t part_out_ch(const mv_engine_t *e, uint32_t part, uint32_t out_ch
 static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uint8_t *midi_ch, uint32_t out_ch);
 static uint32_t edit(mv_ui_t *u, mv_engine_t *e, uint32_t col, int32_t step, uint8_t *midi_ch, uint32_t out_ch)
 {
-    uint32_t p = PAGES[u->page].p[col];
-    if (p == P_NONE || p == P_DEBUG) return 0;   /* (DEBUG: nothing to edit) */
+    uint32_t p = col_p(e, &PAGES[u->page], col);
+    if (p == P_NONE || p == P_DEBUG) return 0;   /* (DEBUG: nothing to edit; a column not in use: nothing, 2a) */
     u->last = (uint8_t)col; u->t_touch = fm1_ms; u->learned = 0;   /* (a touch of SPLIT: its key learn again) */
     return edit_p(u, e, p, step, midi_ch, out_ch);
 }
@@ -1091,20 +1115,20 @@ static int32_t ui_sec_slot(uint32_t b)
 /* the next page with button b after the one shown (looping), or, when another section is shown, b's first page; with
  * GLOBAL 2/2 LAST PG ON, the page last shown in b's section (Kris 18 Dec: claude/jt80x0-nav-walk-memory-proposal-
  * 2026-12-18.md 3a, then a global option, default OFF) */
-static uint32_t next_page(const mv_ui_t *u, uint32_t page, uint32_t b)
+static uint32_t next_page(const mv_ui_t *u, const mv_engine_t *e, uint32_t page, uint32_t b)
 {
-    uint32_t i;
+    uint32_t i;                                 /* (pages not in use are passed over: page_on) */
     if (PAGES[page].btn != b) {
         const int32_t s = ui_sec_slot(b);
         if (s >= 0 && u->pgmem) {
             const uint32_t m = u->sec_pg[s];
-            if (m && m < NPAGES && PAGES[m].btn == b) return m;
+            if (m && m < NPAGES && PAGES[m].btn == b && page_on(e, m)) return m;
         }
-        for (i = 1; i < NPAGES; i++) if (PAGES[i].btn == b) return i;
+        for (i = 1; i < NPAGES; i++) if (PAGES[i].btn == b && page_on(e, i)) return i;
         return page;
     }
     for (i = 1; i < NPAGES; i++)
-        if (PAGES[(page + i) % NPAGES].btn == b) return (page + i) % NPAGES;
+        if (PAGES[(page + i) % NPAGES].btn == b && page_on(e, (page + i) % NPAGES)) return (page + i) % NPAGES;
     return page;
 }
 
@@ -1118,14 +1142,15 @@ static int32_t walk_key(uint32_t page)          /* -1: HOME; SAVE (not walked): 
     s = ui_sec_slot(PAGES[page].btn);
     return s < 0 ? 8 * (int32_t)NPAGES : s * (int32_t)NPAGES + (int32_t)page;
 }
-static uint32_t walk_step(uint32_t page, int32_t up)   /* the page after (up) or before the one shown */
+static uint32_t walk_step(const mv_engine_t *e, uint32_t page, int32_t up)   /* the page after (up) or before the one
+                                                   shown (pages not in use passed over: page_on) */
 {
     const int32_t cur = walk_key(page);
     int32_t best = up ? 0x7FFFFFFF : -1;
     uint32_t i, to = 0;                         /* (none further: HOME) */
     for (i = 1; i < NPAGES; i++) {
         const int32_t s = ui_sec_slot(PAGES[i].btn), k = s * (int32_t)NPAGES + (int32_t)i;
-        if (s < 0) continue;                    /* (SAVE) */
+        if (s < 0 || !page_on(e, i)) continue;  /* (SAVE; a page not in use) */
         if (up ? (k > cur && k < best) : ((cur < 0 || k < cur) && k > best)) { best = k; to = i; }
     }
     return to;
@@ -1258,7 +1283,7 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
         }
         u->rec_down = 0;
     }
-    if (pressed >> BTN_SEQ & 1u) u->page = (uint8_t)next_page(u, u->page, BTN_SEQ);   /* SEQ: its page */
+    if (pressed >> BTN_SEQ & 1u) u->page = (uint8_t)next_page(u, e, u->page, BTN_SEQ);   /* SEQ: its page */
 #endif                                          /* (MV_SEQ 0: PLAY, REC and SEQ do nothing) */
     if (pressed & (1u << BTN_HOME)) u->page = 0;
     if (pressed >> BTN_SAVE & 1u) {             /* SAVE: its page (from the program playing); on it, do it */
@@ -1286,7 +1311,7 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
     if (pressed >> BTN_ARP & 1u) { u->arp_down = 1; u->arp_did = 0; u->arp_t = fm1_ms; }
     if (u->arp_down && !u->arp_did && fm1_ms - u->arp_t >= 500u) {
         u->arp_did = 1;
-        u->page = (uint8_t)next_page(u, u->page, BTN_ARP);
+        u->page = (uint8_t)next_page(u, e, u->page, BTN_ARP);
     }
     if (released >> BTN_ARP & 1u) {
         if (u->arp_down && !u->arp_did) { e->arpb[MV_ARP_ON] = (uint8_t)!e->arpb[MV_ARP_ON]; r |= MV_UI_SETTING; }
@@ -1303,11 +1328,11 @@ uint32_t mv_ui_input(mv_ui_t *u, mv_engine_t *e, uint32_t pressed, uint32_t rele
     }
     for (k = 0; k < 6u; k++)                    /* a section button: its next page (looping), or its first
                                                    (LAST PG ON: the one last shown in it) */
-        if (pressed >> SECTION_BTN[k] & 1u) u->page = (uint8_t)next_page(u, u->page, SECTION_BTN[k]);
+        if (pressed >> SECTION_BTN[k] & 1u) u->page = (uint8_t)next_page(u, e, u->page, SECTION_BTN[k]);
     if ((d = fm1_enc_take(ENC_ALGORITHM)) != 0) {   /* every page button by button, HOME between the ends */
         int32_t n = d < 0 ? -d : d;
         if (n > (int32_t)NPAGES) n = (int32_t)NPAGES;
-        while (n-- > 0) u->page = (uint8_t)walk_step(u->page, d > 0);
+        while (n-- > 0) u->page = (uint8_t)walk_step(e, u->page, d > 0);
     }
     if (u->page != old) {
         uint32_t c;
@@ -1380,17 +1405,19 @@ static const char *page_tag(const mv_ui_t *u, const mv_engine_t *e, const ui_pag
 static uint32_t tag_key(const mv_ui_t *u, const mv_engine_t *e, const ui_page_t *pg)
 {
     const char *t = page_tag(u, e, pg);
-    return t ? 1u + (uint32_t)(t[0] == 'L') + (uint32_t)(t[1] == '+') : 0u;
+    uint32_t n, i = page_sub(e, pg, &n);        /* (and the header's "1/2", 3a: a wave change redraws it) */
+    return (t ? 1u + (uint32_t)(t[0] == 'L') + (uint32_t)(t[1] == '+') : 0u) | n << 4 | i << 8;
 }
 
 /* tag: the part(s) the page edits ("L", "U", "L+U") in a layered program, else 0 */
-static void draw_header(const ui_page_t *pg, const char *tag)
+static void draw_header(const mv_engine_t *e, const ui_page_t *pg, const char *tag)
 {
     int32_t x;
+    uint32_t n, i = page_sub(e, pg, &n);        /* (counted from the pages shown, 3a) */
     cv_begin(240, HEAD_H, C_BLACK);
     x = cv_text(6, 3, &FONT_S, pg->title, C_HI);
-    if (pg->nsub > 1u) {
-        char sub[4] = {(char)('1' + pg->sub), '/', (char)('0' + pg->nsub), 0};
+    if (n > 1u) {
+        char sub[4] = {(char)('1' + i), '/', (char)('0' + n), 0};
         x = cv_text(x + 8, 3, &FONT_S, sub, C_AMB);
     }
     if (tag) cv_text(x + 8, 3, &FONT_S, tag, C_WHITE);   /* (the part: white, it changes what the knobs edit) */
@@ -1452,11 +1479,11 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
     char val[8], line[32];
     int fresh = fm1_ms - u->t_touch < 3000u;    /* the last edit is still highlighted / on the line */
     if (!u->redraw && tag_key(u, e, pg) != u->drawn_tag) {   /* the mode or PANEL moved: the header's tag */
-        draw_header(pg, page_tag(u, e, pg));
+        draw_header(e, pg, page_tag(u, e, pg));
         u->drawn_tag = tag_key(u, e, pg);
     }
     if (u->redraw) {
-        draw_header(pg, page_tag(u, e, pg));
+        draw_header(e, pg, page_tag(u, e, pg));
         u->drawn_tag = tag_key(u, e, pg);
         for (k = 0; k < 4u; k++) u->drawn[k] = ~0u;
         u->drawn_line = ~0u;
@@ -1465,7 +1492,7 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
     if (pg->p[0] == P_DEBUG || pg->p[0] == P_SQBAR || pg->p[0] == P_SQE) return;   /* DEBUG, ROLL: the header only; mvance.c draws the
                                                    rest (mv_debug.c, mv_roll.c) */
     for (k = 0; k < 4u; k++) {
-        uint32_t p = pg->p[k];
+        uint32_t p = col_p(e, pg, k);           /* (a column not in use: empty, 2a) */
         int sel = fresh && u->last == k;
         const char *label = p == P_NONE ? "" : col_label(e, p);
         if (p == P_NONE) { val[0] = 0; mode = BAR_NONE; fill = 0; }
@@ -1570,7 +1597,7 @@ void mv_ui_draw(mv_ui_t *u, const mv_engine_t *e, uint32_t midi_ch)
         uint32_t i;
         for (i = 0; T[i]; i++) line[i] = T[i];
         num(line + i, e->tempo, 0);             /* ("TEMPO 120") */
-    } else if (fresh && u->last < 4u) {
+    } else if (fresh && u->last < 4u && col_p(e, pg, u->last) != P_NONE) {   /* (a column gone since: no line) */
         const char *a;
         uint32_t i = 0, p = pg->p[u->last];
         col_value(e, p, midi_ch, val, &mode, &fill);
@@ -1797,7 +1824,7 @@ uint32_t mv_ui_page_key(const mv_ui_t *u, const mv_engine_t *e, uint32_t i, uint
     last = i == u->page && fm1_ms - u->t_touch < 3000u ? u->last : 0xFFu;
     h = (2166136261u ^ i) * 16777619u ^ tag_key(u, e, pg);
     for (k = 0; k < 4u; k++) {                  /* the same key mv_ui_draw keeps per column */
-        uint32_t p = pg->p[k];
+        uint32_t p = col_p(e, pg, k);
         const char *label = p == P_NONE ? "" : col_label(e, p);
         if (p == P_NONE) { val[0] = 0; mode = BAR_NONE; fill = 0; }
         else col_value(e, p, midi_ch, val, &mode, &fill);

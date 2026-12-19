@@ -196,7 +196,7 @@ CTRL_KNOB = {31: "CTRL1", 32: "CTRL2", 37: "CTRL1", 38: "CTRL2"}   # the labels 
 
 # The controls that are not pages (the firmware's mvance.c / mv_ui.c; checked against them by hand)
 GETTING_AROUND = [
-    ("Section button", "Tap: its first page (GLOBAL 2/2 LAST PG ON: the page last shown there); again: the next (it loops). LFO · EDIT · ENV · SEL · FX · GLO"),
+    ("Section button", "Tap: its first page (GLOBAL 2/2 LAST PG ON: the page last shown there); again: the next (it loops). LFO · EDIT · ENV · SEL · FX · GLO. Pages and columns not in use are left out: OSC 1 2/2 and OSC 2 2/3 and TABLE only show while that oscillator is on WT"),
     ("KNOB 1-4", "Edit the four columns, left to right. Turned fast: numbers move x4"),
     ("SELECT", "TEMPO (BPM, x4 turned fast). While a MIDI clock sets the tempo: single steps on the knob touched last"),
     ("ALGORITHM", "Walks every page, button by button (LFO to SEQ, not SAVE); HOME between the ends"),

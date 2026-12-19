@@ -26,20 +26,20 @@
 //   wheels      BEND / MOD (P4): MIDI where the keys go; they follow a keyboard's and the FM-1's wheels
 // Nothing is sent to the FM-1 unless it is connected, then Link or Write. ?load=/path.syx (same site): that file's
 // first program becomes the sound (the sound-match tool's "Open in editor").
-import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs, PERF_DEF } from './bank/bank-model.js?v=20261219185012';
-import { FM1 } from './bank/fm1-midi.js?v=20261219185012';
-import { Link, GAP_MS } from './bank/link.js?v=20261219185012';
-import { startEngine } from './engine.js?v=20261219185012';
-import { mountSeq } from './seq-panel.js?v=20261219185012';
-import { Mirror } from './mirror.js?v=20261219185012';
-import { mountWt } from './wt-panel.js?v=20261219185012';
-import { mountGen } from './gen-panel.js?v=20261219185012';
-import { mountOscView } from './osc-view.js?v=20261219185012';
-import { mountGlobals, mountCells } from './globals-panel.js?v=20261219185012';
+import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs, PERF_DEF } from './bank/bank-model.js?v=20261219204027';
+import { FM1 } from './bank/fm1-midi.js?v=20261219204027';
+import { Link, GAP_MS } from './bank/link.js?v=20261219204027';
+import { startEngine } from './engine.js?v=20261219204027';
+import { mountSeq } from './seq-panel.js?v=20261219204027';
+import { Mirror } from './mirror.js?v=20261219204027';
+import { mountWt } from './wt-panel.js?v=20261219204027';
+import { mountGen } from './gen-panel.js?v=20261219204027';
+import { mountOscView } from './osc-view.js?v=20261219204027';
+import { mountGlobals, mountCells } from './globals-panel.js?v=20261219204027';
 import { backend, bridge } from './jt/js/bridge/bridge.js';
 import { applyEdit } from './jt/js/bridge/mvance.js';
 import { PATCH_INIT } from './jt/js/gen/params.gen.js';
-import { mountLcd } from './lcd.js?v=20261219185012';   // (no stamp: the panel's modules import it by this name too)
+import { mountLcd } from './lcd.js?v=20261219204027';   // (no stamp: the panel's modules import it by this name too)
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -579,7 +579,7 @@ function startAudio() {
 }
 
 async function start() {
-  try { engine = await startEngine({ base: './', stamp: '?v=20261219185012', screen: null }); }
+  try { engine = await startEngine({ base: './', stamp: '?v=20261219204027', screen: null }); }
   catch (e) {                              // no simulator built: nothing to play or edit
     $('nosim').hidden = false;
     console.warn('JT-80x0 page: no simulator:', e.message);
@@ -631,7 +631,7 @@ async function start() {
       status('OSC1 WAVE is WT in the edit: turn OSC1 CTRL1 (SCAN) on the tiles to sweep the wavetable.', 'ok');
     },
     note: () => (link && link.fm1 ? '(Linked: you hear the FM-1, which has no audition bank yet: unlink to hear it here.)' : '') });
-  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=20261219185012',
+  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=20261219204027',
     open: (sound, label) => {
       if (!dropEdit()) return;
       startAudio();                          // (a click: audio may start)

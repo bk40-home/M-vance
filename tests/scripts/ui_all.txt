@@ -8,7 +8,9 @@
 600 shot
 700 keys 0
 # ALGORITHM through every page, a shot after each: HOME, then button by button (LFO EDIT ENV SEL FX GLO ARP SEQ; not
-# SAVE), back to HOME (42 steps in the full build; Kris 18 Dec)
+# SAVE), back to HOME (42 steps in the full build; Kris 18 Dec). Off WT, OSC 1 2/2 and OSC 2 2/3 are passed over (Kris
+# 19 Dec: claude/jt80x0-hide-unused-items-proposal-2026-12-19.md), so the walk is 40 pages and its last two steps show
+# LFO 1/3 and 2/3 again
 1000 enc 1 1
 1100 shot
 1200 enc 1 1

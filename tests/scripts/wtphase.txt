@@ -5,7 +5,8 @@
 #   1.0-2.8 s  four notes, each starting at 90 degrees (every one the same)
 #   3.0 s      RAND 127: four notes, each its own start
 #   5.2 s      PHASE FREE: RAND reads "-"; four notes (random from silence, as before)
-#   7.4 s      OSC 2 1/3 (WAVE CTRL1 CTRL2 TABLE), 2/3 (its WARP AMOUNT, PHASE RAND), 3/3 (RANGE FINE SYNC)
+#   7.4 s      OSC 2 1/2 (WAVE CTRL1 CTRL2, TABLE empty), 2/2 (RANGE FINE SYNC), OSC COMMON: OSC 2 2/3 (WT's) is passed
+#              over, OSC 2 not being on WT (Kris 19 Dec: claude/jt80x0-hide-unused-items-proposal-2026-12-19.md)
 100 btn 6
 150 enc 2 -9
 160 enc 2 8

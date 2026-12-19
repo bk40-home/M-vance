@@ -75,7 +75,8 @@ static int32_t PN(uint32_t b)
 }
 static int32_t PS(uint32_t b) { return PV(b) - MV_PARAMS[MV_PARAM_AT[b]].centre; }
 static const char *PC(uint32_t b) { const char *c = choice_name(b, (uint32_t)PV(b)); return c ? c : ""; }
-static uint32_t hot_p(void) { return KU.hot < 4u ? PAGES[KU.u->page].p[KU.hot] : P_NONE; }
+static uint32_t hot_p(void) { return KU.hot < 4u ? col_p(&eng, &PAGES[KU.u->page], KU.hot) : P_NONE; }   /* (a column
+                                                   not in use: none, hide-unused 2a) */
 static uint32_t edit_part(void) { int both; return ui_part(&eng, 16u, &both); }   /* (16: any per-part byte) */
 
 /* ---- the knob cells */
@@ -1508,9 +1509,11 @@ static void kui_head_page(const mv_ui_t *u, const ui_page_t *pg)
 {
     char t[16], *p;
     uint32_t j, n = 0, i = 0;
-    for (j = 1; j < NPAGES; j++) if (PAGES[j].btn == pg->btn) { if (&PAGES[j] == pg) i = n; n++; }
+    uint32_t sn, si = page_sub(&eng, pg, &sn);   /* (counted from the pages shown, hide-unused 3a) */
+    for (j = 1; j < NPAGES; j++)                /* (the section's dots: the pages shown, and this one) */
+        if (PAGES[j].btn == pg->btn && (&PAGES[j] == pg || page_on(&eng, j))) { if (&PAGES[j] == pg) i = n; n++; }
     p = ks(t, pg->title);
-    if (pg->nsub > 1u) { *p++ = ' '; *p++ = (char)('1' + pg->sub); *p++ = '/'; *p++ = (char)('0' + pg->nsub); *p = 0; }   /* "OSC 2 1/2" */
+    if (sn > 1u) { *p++ = ' '; *p++ = (char)('1' + si); *p++ = '/'; *p++ = (char)('0' + sn); *p = 0; }   /* "OSC 2 1/2" */
     kit_head(btn_name(pg->btn), pg->btn == BTN_SAVE ? KT.warn : KT.theme, t, n, i, page_tag(u, &eng, pg), kui_voices(), MV_NV);
 }
 
@@ -1549,7 +1552,8 @@ static void kui_page(const mv_ui_t *u, int live)
         }
     } else
 #endif
-    for (k = 0; k < 4u; k++) { kui_knob(pg->p[k], 0, hot_of(u, k), &kn); kit_cell(k, &kn); }
+    for (k = 0; k < 4u; k++) { kui_knob(col_p(&eng, pg, k), 0, hot_of(u, k), &kn); kit_cell(k, &kn); }   /* (a column not
+                                                   in use: empty, hide-unused 2a) */
     if (live && u->ovl) kind = G_OVL;
     else if (live && KU.prog_t && fm1_ms - KU.prog_t < 2000u) kind = G_LIST;
 #if BOARD_SMK37
