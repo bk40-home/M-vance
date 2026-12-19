@@ -1,84 +1,361 @@
 <!doctype html>
-<html lang="en" data-theme="sea">
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: GPL-3.0-only
+     JT-80x0 web page: the JT-8000 controller page's panel on JT-80x0's sound (Kris 19 Dec 2026:
+     claude/jt80x0-web-app-proposal-2026-12-19.md, revision 1). One page in place of the simulator and the sound
+     editor (editor.html now opens this one). The simulator (mvance.js) runs behind it for sound; with Link on it
+     edits the FM-1's sound instead.
+       MIDI strip   the FM-1's ports, LINK, sim audio, LIBRARY (../library.html)
+       panel        the JT-8000's panel, 1700 x 640, scaled to the window (app.js fit()):
+                    SYSTEM | top    | OSC 1 | OSC 2 | FILTER | TONE | AMP |
+                    column | middle | MOD LFO 2 | OSC COMMON | LFO | VOICE |
+                           | fx     | MULTI-FX | DELAY | REVERB | OUTPUT |   (Kris 19 Dec: 640 high)
+                    the controls show the sound and edit it (EDIT: the part)
+       EXTENDED     the tabs below: PATCH, PERFORM, SEQ, WAVETABLES, GENERATOR, GLOBALS (the FM-1's own settings)
+     ?v=20261219185012: sim/build.sh stamps it. WebMIDI with SysEx: Chrome or Edge, on https (GitHub Pages) or localhost. -->
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="fm1-count" content="__COUNT__">
-<title>JT-80x0 simulator</title>
-<!-- The look: fm1-kit's (theme.css: the FM-1 screen's six themes; sim.css: the panel), the same in every firmware's
-     simulator, the bank editor and the patch library. The theme is remembered for the site (theme.js) -->
-<link rel="stylesheet" href="theme.css?v=20261218201840">
-<link rel="stylesheet" href="sim.css?v=20261218201840">
-<script src="theme.js?v=20261218201840"></script>
-<script src="count.js?v=20261218201840"></script>
-<header class="kit-top">
-  <span class="badge">SIMULATOR</span>
-  <span class="name">JT-80x0</span>
-  <span class="spacer"></span>
-  <a class="btn" href="../library.html" target="mvance-library">Library</a>
-  <a class="btn" href="editor.html" target="mvance-editor">Editor</a>
-  <a class="btn" href="../flash/">Firmware</a>
-  <label>Theme <select data-theme-picker aria-label="Theme"></select></label>
-</header>
-<div class="page">
+<title>JT-80x0</title>
+<link rel="stylesheet" href="jt/css/tokens.css?v=20261219185012">
+<link rel="stylesheet" href="jt/css/components.css?v=20261219185012">
+<link rel="stylesheet" href="jt/css/panel.css?v=20261219185012">
+<link rel="stylesheet" href="app.css?v=20261219185012">
+<script src="count.js?v=20261219185012"></script>
+</head>
+<body>
 
-<div class="topbar">
-  <button id="start" class="primary">&#9654; Start audio</button>
-  <label class="link off" id="linkBox" title="keep the FM-1's sound and the sim's the same, both ways (an FM-1 on USB)">
-    <input type="checkbox" id="link" disabled> Link FM-1</label>
-  <span id="mode" class="mode">Emulator</span>
+<!-- ============================ MIDI STRIP ============================ -->
+<div class="wm-strip">
+  <span class="wm-title">JT·80x0</span>
+  <label>OUT <select id="outSel" disabled aria-label="MIDI out to the FM-1"></select></label>
+  <label>IN <select id="inSel" disabled aria-label="MIDI in from the FM-1"></select></label>
+  <button class="wm-conn" id="connect">CONNECT</button>
+  <label class="wm-link" title="keep the FM-1's sound and this page's the same, both ways (connect first)">
+    <input type="checkbox" id="link" disabled> LINK</label>
+  <span class="wm-status" id="linkState">sim only</span>
+  <progress id="prog" max="1" value="0" hidden></progress>
+  <span class="wm-sp"></span>
+  <button class="wm-btn" id="audio">▶ START AUDIO</button>
+  <a class="wm-btn" href="../library.html" target="mvance-library">LIBRARY ↗</a>
+</div>
+<p class="hint" id="status">Play with the computer keys (Z S X D C …) or a MIDI keyboard. CONNECT finds the FM-1;
+  LINK edits its sound. Turn the panel to edit the sound; EDIT chooses the part (DUAL / SPLIT); Ctrl+Z undoes.</p>
+<p class="hint bad" id="nosim" hidden>The simulator is not built here (sh sim/build.sh), so there is nothing to play or edit.</p>
+
+<!-- ============================== PANEL =============================== -->
+<div class="stage">
+<div class="canvas jt-panel" id="canvas">
+
+  <section class="jt-section cell-sys" aria-label="System">
+    <div class="sys-brand">JT<span>·</span>80x0</div>
+    <!-- the screen (P3, Kris 19 Dec 2026: lcd.js): the JT display. HOME: the program, the state, the sim's output, the
+         control just turned; MENU / EXIT / ◂ ▸ / ENTER: its menu; ▲ ▼ on it: the program (in the menu: the cursor) -->
+    <div class="sys-lcd" id="lcd"></div>
+    <div class="sys-nav">
+      <button class="hw-btn" data-nav="menu">MENU</button>
+      <button class="hw-btn" data-nav="exit">EXIT</button>
+      <button class="hw-btn" data-nav="left" aria-label="Value down (HOME: previous program)">◂</button>
+      <button class="hw-btn" data-nav="right" aria-label="Value up (HOME: next program)">▸</button>
+      <button class="hw-btn" data-nav="enter">ENTER</button>
+    </div>
+    <div class="sys-grid">
+      <button class="hw-btn" id="write" title="write the sound into a program slot on the FM-1">WRITE</button>
+      <a class="hw-btn" href="../library.html" target="mvance-library">LIBRARY</a>
+      <button class="hw-btn" id="part" title="the part the panel edits (DUAL / SPLIT): UPPER, LOWER, or both">EDIT U</button>
+      <button class="ext-toggle" id="ext-toggle" aria-expanded="true"><jt-led on></jt-led> EXTENDED</button>
+    </div>
+    <div class="sys-perf">
+      <div class="sys-oct">
+        <button class="hw-btn" data-oct="1">OCT +</button>
+        <span class="sys-oct-val" id="oct-val">C4</span>
+        <button class="hw-btn" data-oct="-1">OCT −</button>
+      </div>
+      <jt-wheel kind="bend" label="BEND"></jt-wheel>
+      <jt-wheel kind="mod" label="MOD"></jt-wheel>
+    </div>
+  </section>
+
+  <!-- ============================ TOP ROW ============================ -->
+  <div class="row row-top">
+    <!-- OSC 1 / OSC 2 (Kris 19 Dec 2026): a view of the oscillator (osc-view.js: the firmware's own picture of it) with
+         its selectors under it (TABLE only when the WAVEFORM is WT: app.js); the controls as knobs. OSC 2 is 280 px
+         wide (app.css: the top row rebalanced). -->
+    <section class="jt-section s-osc1">
+      <h2>Osc 1</h2>
+      <div class="tier1 osc-top">
+        <canvas class="osc-view" id="osc1View" width="240" height="104" aria-label="OSC 1 waveform"></canvas>
+        <div class="osc-sel">
+          <jt-combo param="osc1_wave" width="112" label="WAVEFORM"></jt-combo>
+          <jt-combo param="osc1_table" width="88" noarrows label="TABLE" id="osc1Table" hidden></jt-combo>
+        </div>
+      </div>
+      <div class="tier2 jt-row nowrap osc1-ctrls">
+        <jt-knob param="osc1_c1" size="l" label="CTRL 1"></jt-knob>
+        <jt-knob param="osc1_c2" size="l" label="CTRL 2"></jt-knob>
+      </div>
+    </section>
+
+    <section class="jt-section s-osc2">
+      <h2>Osc 2</h2>
+      <div class="tier1 osc-top">
+        <canvas class="osc-view" id="osc2View" width="240" height="104" aria-label="OSC 2 waveform"></canvas>
+        <div class="osc-sel">
+          <jt-combo param="osc2_wave" width="104" label="WAVEFORM"></jt-combo>
+          <jt-combo param="osc2_table" width="80" noarrows label="TABLE" id="osc2Table" hidden></jt-combo>
+        </div>
+      </div>
+      <div class="tier2 jt-row nowrap spread">
+        <jt-knob param="osc2_range" size="m" label="RANGE"></jt-knob>
+        <jt-knob param="osc2_fine" size="m" label="FINE"></jt-knob>
+        <jt-knob param="osc2_c1" size="m" label="CTRL 1"></jt-knob>
+        <jt-knob param="osc2_c2" size="m" label="CTRL 2"></jt-knob>
+      </div>
+    </section>
+
+    <section class="jt-section s-filter">
+      <h2>Filter</h2>
+      <div class="tier1 jt-row nowrap">
+        <jt-knob param="balance" size="l" label="MIX" ends="OSC1|OSC2"></jt-knob>
+        <span class="jt-vrule"></span>
+        <jt-knob param="keyfollow" size="m" label="KEY"></jt-knob>
+        <jt-knob param="flt_lfo1" size="m" label="LFO 1"></jt-knob>
+        <jt-knob param="flt_lfo2" size="m" label="LFO 2"></jt-knob>
+        <jt-knob param="fenv_depth" size="m" label="ENV"></jt-knob>
+      </div>
+      <div class="tier2 jt-row nowrap spread">
+        <jt-fader param="cutoff" label="CUTOFF"></jt-fader>
+        <jt-fader param="reso" label="RES"></jt-fader>
+        <div class="stack sel-stack">
+          <jt-switch param="flt_type" mode="cycle" nobutton cols="2" short="HPF|BPF|LPF|SH-101|MOOG|DIODE|MS-20" label="TYPE"></jt-switch>
+          <jt-switch param="flt_slope" mode="cycle" nobutton cols="2" short="−12|−24" label="SLOPE"></jt-switch>
+        </div>
+        <div class="env-block">
+          <svg class="adsr-print" viewBox="0 0 120 14" preserveAspectRatio="none"><path d="M2,13 L22,2 L46,7 L80,7 L118,13"/></svg>
+          <div class="jt-row tight">
+            <jt-fader param="fenv_a" label="A"></jt-fader>
+            <jt-fader param="fenv_d" label="D"></jt-fader>
+            <jt-fader param="fenv_s" label="S"></jt-fader>
+            <jt-fader param="fenv_r" label="R"></jt-fader>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="jt-section s-drive">
+      <h2>Tone</h2>
+      <div class="tier1 jt-row"><jt-knob param="tone_bass" size="m" label="BASS"></jt-knob></div>
+      <div class="tier2 jt-row"><jt-knob param="tone_treble" size="m" label="TREBLE"></jt-knob></div>
+    </section>
+
+    <section class="jt-section s-amp">
+      <h2>Amp</h2>
+      <div class="tier1 jt-row nowrap spread">
+        <jt-knob param="amp_lfo1" size="m" label="LFO 1"></jt-knob>
+        <jt-knob param="amp_lfo2" size="m" label="LFO 2"></jt-knob>
+        <jt-knob param="amp_level" size="m" label="LEVEL"></jt-knob>
+      </div>
+      <div class="tier2 env-block wide">
+        <svg class="adsr-print" viewBox="0 0 120 14" preserveAspectRatio="none"><path d="M2,13 L22,2 L46,7 L80,7 L118,13"/></svg>
+        <div class="jt-row nowrap spread">
+          <jt-fader param="aenv_a" label="A"></jt-fader>
+          <jt-fader param="aenv_d" label="D"></jt-fader>
+          <jt-fader param="aenv_s" label="S"></jt-fader>
+          <jt-fader param="aenv_r" label="R"></jt-fader>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============================ BOTTOM ROW ============================ -->
+  <div class="row row-bottom">
+    <section class="jt-section s-lfo2">
+      <h2>Mod · LFO 2</h2>
+      <div class="jt-row nowrap">
+        <jt-switch param="lfo2_dsel" mode="cycle" nobutton label="ROUTING"></jt-switch>
+        <jt-knob param="lfo2_rate" size="m" label="RATE"></jt-knob>
+        <jt-knob param="pitch_lfo2" size="m" label="PITCH"></jt-knob>
+      </div>
+    </section>
+
+    <section class="jt-section s-common">
+      <h2>Osc Common</h2>
+      <div class="jt-row nowrap">
+        <jt-switch param="osc2_sync" label="SYNC"></jt-switch>
+        <jt-switch param="ring" label="RING"></jt-switch>
+        <jt-knob param="xmod" size="m" label="X-MOD"></jt-knob>
+        <span class="jt-vrule"></span>
+        <jt-switch param="mod_dest" mode="cycle" nobutton short="1+2|OSC 2|X-MOD" label="MOD DEST"></jt-switch>
+        <jt-knob param="osc_lfo1" size="m" label="LFO"></jt-knob>
+        <jt-knob param="penv_depth" size="m" label="ENV"></jt-knob>
+        <div class="env-block">
+          <svg class="adsr-print" viewBox="0 0 60 14" preserveAspectRatio="none"><path d="M2,13 L18,2 L58,13"/></svg>
+          <div class="jt-row tight">
+            <jt-fader param="penv_a" label="A"></jt-fader>
+            <jt-fader param="penv_d" label="D"></jt-fader>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="jt-section s-lfo">
+      <h2>LFO</h2>
+      <div class="jt-row nowrap">
+        <jt-switch param="lfo1_wave" mode="cycle" nobutton cols="2" short="TRI|SAW|SQR|RND" label="WAVEFORM"></jt-switch>
+        <jt-knob param="lfo1_rate" size="m" label="RATE"></jt-knob>
+        <jt-knob param="lfo1_fade" size="m" label="FADE"></jt-knob>
+      </div>
+    </section>
+
+    <section class="jt-section s-voice">
+      <h2>Voice</h2>
+      <div class="jt-row nowrap spread">
+        <jt-switch param="mono" label="MONO"></jt-switch>
+        <jt-switch param="legato" label="LEGATO"></jt-switch>
+        <jt-switch param="porta_sw" label="PORTA"></jt-switch>
+        <jt-knob param="porta_time" size="m" label="TIME"></jt-knob>
+        <jt-switch param="unison" label="UNISON"></jt-switch>
+        <jt-knob param="unison_det" size="m" label="DETUNE"></jt-knob>
+      </div>
+    </section>
+  </div>
+
+  <!-- ============================== FX ROW ==============================
+       (Kris 19 Dec 2026: the effects and the gains on the panel; the canvas 640 high.) The sync rates, REVERB and
+       OUT GAIN are the firmware's own cells (globals-panel.js mountCells: wsim_cell, turned as the FM-1's knob);
+       REVERB and OUT GAIN are the FM-1's settings, not the sound's: greyed while linked -->
+  <div class="row row-fx">
+    <section class="jt-section s-mfx">
+      <h2>Multi-FX</h2>
+      <div class="jt-row nowrap spread">
+        <jt-combo param="mfx_type" width="128" noarrows label="TYPE"></jt-combo>
+        <jt-knob param="mfx_level" size="m" label="LEVEL"></jt-knob>
+        <div data-cell="MULTI-FX/0/2"></div>
+      </div>
+    </section>
+    <section class="jt-section s-delay">
+      <h2>Delay</h2>
+      <div class="jt-row nowrap spread">
+        <jt-combo param="dly_type" width="96" noarrows label="TYPE"></jt-combo>
+        <jt-knob param="dly_time" size="m" label="TIME"></jt-knob>
+        <jt-knob param="dly_fbk" size="m" label="FEEDBK"></jt-knob>
+        <jt-knob param="dly_level" size="m" label="LEVEL"></jt-knob>
+        <div data-cell="DELAY/1/0"></div>
+      </div>
+    </section>
+    <section class="jt-section s-reverb">
+      <h2>Reverb</h2>
+      <div class="jt-row nowrap spread">
+        <div data-cell="REVERB/0/0" data-global></div>
+        <div data-cell="REVERB/0/1" data-global></div>
+        <div data-cell="REVERB/0/2" data-global></div>
+        <div data-cell="REVERB/0/3" data-global></div>
+        <span class="jt-vrule"></span>
+        <div data-cell="REVERB/1/0" data-global></div>
+        <div data-cell="REVERB/1/1" data-global></div>
+        <div data-cell="REVERB/1/2" data-global></div>
+      </div>
+    </section>
+    <section class="jt-section s-output">
+      <h2>Output</h2>
+      <div class="jt-row nowrap spread">
+        <jt-switch param="patch_gain" mode="cycle" nobutton short="0 dB|+6 dB|+12 dB" label="PATCH"></jt-switch>
+        <div data-cell="GLOBAL/0/3" data-global></div>
+      </div>
+    </section>
+  </div>
+</div>
 </div>
 
-<div class="synth">
-  <div class="top">
-    <!-- left cluster: three encoders + octave -->
-    <div class="kgrid">
-      <div class="kwrap"><div class="klabel">Select</div><div class="knob" data-enc="0"><i class="ind"></i></div></div>
-      <div class="kwrap"><div class="klabel">Presets</div><div class="knob" data-enc="6"><i class="ind"></i></div></div>
-      <div class="kwrap"><div class="klabel">Algo</div><div class="knob" data-enc="1"><i class="ind"></i></div></div>
-      <div></div>
-      <div class="octrow"><button data-btn="0">OCT &#8722;</button><button data-btn="1">OCT +</button></div>
-    </div>
+<!-- ============================ EXTENDED ============================
+     Not scaled (the panels below have canvases and lists that need real pixels): the same look, the page's width. -->
+<div class="ext-wrap jt-panel" id="ext-stage">
+  <nav class="ext-tabs" role="tablist" aria-label="Extended pages">
+    <button class="ext-tab" role="tab" data-page="patch"><jt-led></jt-led>PATCH</button>
+    <button class="ext-tab" role="tab" data-page="perform"><jt-led></jt-led>PERFORM</button>
+    <button class="ext-tab" role="tab" data-page="seq"><jt-led></jt-led>SEQ</button>
+    <button class="ext-tab" role="tab" data-page="wt"><jt-led></jt-led>WAVETABLES</button>
+    <button class="ext-tab" role="tab" data-page="gen"><jt-led></jt-led>GENERATOR</button>
+    <button class="ext-tab" role="tab" data-page="globals"><jt-led></jt-led>GLOBALS</button>
+  </nav>
 
-    <!-- centre: the LCD -->
-    <div class="lcd"><canvas id="screen" width="240" height="240"></canvas></div>
+  <div class="ext-page" data-page="patch" hidden>
+    <section class="jt-section ext-box">
+      <h2>Patch</h2>
+      <p class="ext-line" id="editing">Editing: the sim's program</p>
+      <p class="ext-line dim" id="from"></p>
+      <div class="ext-line" title="the patch names (16 characters): Name is the upper patch's, which is the program's">
+        <label class="nm-in">NAME <input type="text" id="nameUp" maxlength="16" spellcheck="false" autocomplete="off"></label>
+        <label class="nm-in">LOWER <input type="text" id="nameLo" maxlength="16" spellcheck="false" autocomplete="off"></label>
+      </div>
+      <div class="ext-line">
+        <button class="hw-btn wide" id="keep" disabled title="put the edit back into the library slot it came from (Send there writes it to the FM-1)">KEEP IN LIBRARY</button>
+        <button class="hw-btn wide" id="undo" disabled title="back one turn of a control (Ctrl+Z)">UNDO</button>
+        <button class="hw-btn wide" id="revert" disabled title="back to the sound as it was opened">REVERT</button>
+        <button class="hw-btn wide" id="compare" disabled title="hear the sound as it was opened; press again for the edit">COMPARE</button>
+        <button class="hw-btn wide" id="save" title="the edit as a .syx file (one program; the library opens it)">DOWNLOAD .SYX</button>
+      </div>
+    </section>
+  </div>
 
-    <!-- right cluster: four knobs + the button grid -->
-    <div class="right">
-      <div class="krow">
-        <div class="kwrap"><div class="klabel">Knob 1</div><div class="knob" data-enc="2"><i class="ind"></i></div></div>
-        <div class="kwrap"><div class="klabel">Knob 2</div><div class="knob" data-enc="3"><i class="ind"></i></div></div>
-        <div class="kwrap"><div class="klabel">Knob 3</div><div class="knob" data-enc="4"><i class="ind"></i></div></div>
-        <div class="kwrap"><div class="klabel">Knob 4</div><div class="knob" data-enc="5"><i class="ind"></i></div></div>
-      </div>
-      <div class="btngrid">
-        <button data-btn="2">FX</button>
-        <button data-btn="3">SEL</button>
-        <button data-btn="4">ENV</button>
-        <button data-btn="5">LFO</button>
-        <button data-btn="6">EDIT</button>
-        <button data-btn="7">GLO</button>
-        <button data-btn="8">HOME</button>
-        <button data-btn="9">SAVE</button>
-        <button data-btn="10">ARP</button>
-        <button data-btn="11">SEQ</button>
-        <button data-btn="12">PLAY</button>
-        <button data-btn="13" class="rec">REC</button>
-      </div>
+  <div class="ext-page" data-page="perform" hidden>
+    <div class="ext-row">
+      <section class="jt-section">
+        <h2>Key Mode</h2>
+        <div class="jt-row nowrap">
+          <jt-switch param="pf_mode" mode="cycle" nobutton label="MODE"></jt-switch>
+          <jt-knob param="pf_split" size="m" label="SPLIT"></jt-knob>
+          <jt-knob param="pf_bal" size="m" label="BALANCE"></jt-knob>
+          <jt-knob param="pf_vsplit" size="m" label="VOICES"></jt-knob>
+          <jt-switch param="pf_arp" mode="cycle" nobutton cols="2" label="ARP PART"></jt-switch>
+        </div>
+      </section>
+      <section class="jt-section">
+        <h2>Channels</h2>
+        <div class="jt-row nowrap">
+          <jt-knob param="pf_chlo" size="m" label="CH LOWER"></jt-knob>
+          <jt-knob param="pf_chup" size="m" label="CH UPPER"></jt-knob>
+        </div>
+      </section>
+      <section class="jt-section">
+        <h2>Bend</h2>
+        <div class="jt-row nowrap">
+          <jt-knob param="bend_up" size="m" label="BEND UP"></jt-knob>
+          <jt-knob param="bend_down" size="m" label="BEND DN"></jt-knob>
+        </div>
+      </section>
     </div>
   </div>
 
-  <div id="kbwell"><div id="keys"></div></div>
+  <section class="ext-page seqs" id="seq" data-page="seq" hidden></section>
+  <section class="ext-page seqs wt" id="wt" data-page="wt" hidden></section>
+  <section class="ext-page seqs gen" id="gen" data-page="gen" hidden></section>
+  <!-- GLOBALS (Kris 19 Dec 2026): the FM-1's own settings as knobs, switches and selectors (globals-panel.js) -->
+  <div class="ext-page" data-page="globals" hidden>
+    <p class="globals-note">The FM-1's own settings, not the sound's. <span class="globals-linked">While linked they are
+      the sim's only (the link carries the sound): set them on the FM-1.</span></p>
+    <div id="globals"></div>
+  </div>
 </div>
 
-<p class="help">Z&ndash;' Q&ndash;0 keys &nbsp;|&nbsp; turn the knobs: drag, scroll or &larr;&rarr;&uarr;&darr; &nbsp;|&nbsp;
-  [ ] octave &nbsp;|&nbsp; a MIDI keyboard works too &nbsp;|&nbsp; click &#9654; Start audio first<br>
-  Link FM-1 (an FM-1 on USB): the sim shows the FM-1's sound and its knobs edit it; the keys play the FM-1;
-  PRESETS changes the FM-1's program. Every page at once, to edit a sound: the Editor; the banks: the Library.</p>
-</div>
+<p class="hint">Computer keys Z S X D C … play F3–G5, [ ] octave · a MIDI keyboard works too · drag a control, double-click for its
+  default · MENU on the screen: load, INIT, write, link … · EXTENDED › GLOBALS: the FM-1's own settings.</p>
 
-<!-- ?v=20261218201840: sim/build.sh stamps the build id into the docs/ copy, so a browser never mixes a cached old
-     script with a new page (Kris 13 Nov: tiles missing until a hard reload). Unstamped (served from sim/) it is a
-     constant: harmless -->
-<script src="mvance.js?v=20261218201840"></script>
-<script type="module" src="sim.js?v=20261218201840"></script>
+<input type="file" id="syxFile" accept=".syx,.mid,application/octet-stream" hidden>   <!-- MENU › PATCH › LOAD .SYX -->
+<script src="mvance.js?v=20261219185012"></script>   <!-- the simulator (built by sim/build.sh) -->
+<!-- LINK with edits here (Kris 19 Dec 2026, F2 Q4): which way the sound and settings go -->
+<dialog id="linkAsk" class="link-ask" aria-labelledby="linkAskT">
+  <h2 id="linkAskT">LINK TO THE FM-1</h2>
+  <p>This page has changes: the sound, or REVERB / OUT GAIN. Which way should they go?</p>
+  <div class="link-ask-btns">
+    <button data-lead="page">SEND THIS EDIT TO THE FM-1</button>
+    <button data-lead="fm1">READ THE FM-1'S SOUND</button>
+    <button data-lead="cancel">CANCEL</button>
+  </div>
+  <p class="link-ask-note">Sending replaces what the FM-1 plays (not its saved program: WRITE does that). Reading drops the changes here.</p>
+</dialog>
+<script type="module" src="jt/js/components/index.js?v=20261219185012"></script>
+<script type="module" src="app.js?v=20261219185012"></script>
+</body>
+</html>

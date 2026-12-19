@@ -11,7 +11,11 @@
  *   2 drawing every tile leaves the live screen and its "what is drawn" keys alone (no redraw follows)
  *   3 with nothing touched, no tile key changes (JS redraws nothing)
  *   4 a knob turned on a tile (wsim_goto + wsim_enc) edits: that tile's key changes, it still matches the screen,
- *     and the other pages' tiles that do not show the parameter keep their keys */
+ *     and the other pages' tiles that do not show the parameter keep their keys
+ *   5 (Kris 19 Dec 2026, the page's GLOBALS tab) wsim_cell: a page's cells as the kit draws them (REVERB LEVEL a knob,
+ *     MIDI 2/2 BT a switch and NOTE IN a choice,
+ *     KEYS TOUCH a switch, ARP 1/2 MODE (14 choices) a knob, no column 5), and a turn moves REVERB LEVEL's
+ *     angle and value text, nothing else on the page */
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -29,6 +33,9 @@ int wsim_live_page(void);
 uint32_t wsim_page_key(int i);
 uint16_t *wsim_tile(int i);
 int wsim_goto(int i);
+typedef struct { int32_t w, n, idx, v, c; char lab[16], val[16]; } wsim_cell_t;   /* sim/mv_tiles.c */
+wsim_cell_t *wsim_cell(int i, int col);
+enum { W_NONE, W_VALUE, W_CENTRE, W_CHOICE, W_SWITCH };   /* firmware/src/mv_kit.h KIT_W_* */
 
 /* the sim's JS hooks (tests/websim_stub/emscripten.h): nothing to check here */
 void wsim_midi_out(int st, int d1, int d2) { (void)st; (void)d1; (void)d2; }
@@ -41,6 +48,7 @@ static uint32_t ticks, fails, checks;
 static int step = 0, page_i = 0;
 static uint16_t snap[240 * 240];
 static uint32_t keys[64];
+static wsim_cell_t lv;                         /* (5) REVERB LEVEL's cell before the turn */
 
 static void ok(int c, const char *what, int i)
 {
@@ -113,6 +121,34 @@ void wsim_test_yield(void)
         ok(same_rows(wsim_tile(f), wsim_fb(), TH), "edited tile (highlighted) == live screen", f);
         ok(wsim_page_key(a) == keys[a], "AMP ENV tile not redrawn", a);
         ok(wsim_page_key(l) == keys[l], "LFO tile not redrawn", l);
+        step = 9; break;
+    }
+    case 9: {                                   /* 5: the cells (GLOBALS) */
+        int r = find("REVERB", 0), m = find("MIDI", 1), k = find("KEYS", 0), a = find("ARP", 0);
+        wsim_cell_t *c;
+        ok(r >= 0 && m >= 0 && k >= 0 && a >= 0, "REVERB, MIDI 2/2, KEYS, ARP found", -1);
+        c = wsim_cell(r, 0);
+        ok(c && c->w == W_VALUE && !strcmp(c->lab, "LEVEL") && c->val[0], "REVERB 1/2 col 1: LEVEL, a knob, a value", r);
+        if (c) lv = *c;
+        c = wsim_cell(m, 3);
+        ok(c && c->w == W_SWITCH, "MIDI 2/2 col 4: a switch (BT)", m);
+        c = wsim_cell(k, 0);
+        ok(c && c->w == W_SWITCH && !strcmp(c->lab, "TOUCH"), "KEYS col 1: TOUCH, a switch", k);
+        c = wsim_cell(m, 0);
+        ok(c && c->w == W_CHOICE && c->n > 1 && c->idx < c->n, "MIDI 2/2 col 1: NOTE IN, a choice", m);
+        c = wsim_cell(a, 0);
+        ok(c && c->w == W_VALUE && c->val[0], "ARP 1/2 col 1: MODE (14 choices), a knob with its name", a);
+        ok(!wsim_cell(r, 4) && !wsim_cell(-1, 0) && !wsim_cell(n, 0), "no column 5, no page -1 or n", -1);
+        ok(wsim_goto(r) >= 0, "goto REVERB", r);
+        wsim_enc(ENC_KNOB1, lv.v < 1920 ? 3 : -3);  /* LEVEL 3 detents toward the middle */
+        wait = 3; step = 10; break;
+    }
+    case 10: {
+        int r = find("REVERB", 0);
+        wsim_cell_t *c = wsim_cell(r, 0);
+        ok(c && c->v != lv.v && strcmp(c->val, lv.val), "REVERB LEVEL turned: angle and value moved", r);
+        c = wsim_cell(r, 1);
+        ok(c && c->w == W_VALUE && !strcmp(c->lab, "SIZE"), "REVERB SIZE still a knob", r);
         printf("websim tiles: %u checks, %u failed (%d pages, %u passes)\n", checks, fails, n, ticks);
         exit(fails ? 1 : 0);
     }

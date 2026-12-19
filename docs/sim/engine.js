@@ -14,6 +14,7 @@
 //
 //   const eng = await startEngine({ base: '../', stamp: '?v=...', screen: canvas });
 //   eng.onSysEx = (m) => ...; eng.sysexIn(m); eng.keys(mask); eng.startAudio(); eng.muted = true;
+//   eng.onAudio = (stereo, frames) => ...   every block the app renders (L R interleaved), muted or not
 
 const PULL_FRAMES = 2048;                 // the pull buffer (frames): at most this much a pump
 const PUMP_MS = 8;                        // how often the app is fed real time
@@ -37,6 +38,7 @@ export async function startEngine({ base = './', stamp = '', screen = null, work
 
   const eng = {
     M, muted: false,
+    onAudio: null,
     onSysEx: () => {},
     sysexIn(m) {
       if (m.length > 1024) return;
@@ -73,6 +75,8 @@ export async function startEngine({ base = './', stamp = '', screen = null, work
     owed -= n;
     if (n > 0 && node && !eng.muted)
       node.port.postMessage(new Float32Array(M.HEAPF32.subarray(pullBuf >> 2, (pullBuf >> 2) + n * 2)));
+    if (n > 0 && eng.onAudio) eng.onAudio(M.HEAPF32.subarray(pullBuf >> 2, (pullBuf >> 2) + n * 2), n);   // (heard or not:
+                                                   // the JT-80x0 page's screen draws the sim's output, Kris 19 Dec)
   }, PUMP_MS);
 
   if (screen) {                           // the screen, as sim.js draws it (RGB565 -> RGBA)

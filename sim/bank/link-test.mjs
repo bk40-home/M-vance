@@ -104,4 +104,79 @@ ok(soundEqual(link.cur, soundOf(P[20])) && soundEqual(sim.eng, soundOf(P[20])), 
 link.unlinkFm1(); fm1.rx = []; sim.eng.up[CUTOFF] = 5; settle();
 ok(fm1.rx.length === 0 && link.cur.up[CUTOFF] === 5, 'unlinked: nothing to the FM-1, the sim still edits');
 
+// ---- the settings, area 01 00 72 (Kris 19 Dec 2026, F2): a pretend device with newer firmware ----
+const rs = (b) => (128 - (b.reduce((x, y) => x + y, 0) % 128)) % 128;
+const setMsg = (off, d) => { const b = [1, 0, 0x72, off, ...d]; return new Uint8Array([0xf0, 0x41, 0x10, 0, 6, 0x12, ...b, rs(b), 0xf7]); };
+class Device2 extends Device {            // + REVERB x 7 and OUT GAIN: read (no link), written (held in range), reported
+  constructor(sound, name, set) { super(sound, name); this.set = Uint8Array.from(set); this.setHave = null; }
+  receive(m) {
+    if (m[5] === 0x11 && m[8] === 0x72) { this.rx.push(m); this.out.push(setMsg(0, this.set)); return; }
+    if (m[5] === 0x12 && m[8] === 0x72) {
+      this.rx.push(m);
+      const d = m.slice(10, m.length - 2);
+      for (let i = 0; i < d.length && m[9] + i < 8; i++) {
+        const k = m[9] + i; this.set[k] = k === 6 ? (d[i] ? 1 : 0) : k === 7 ? Math.min(d[i], 2) : d[i];
+        if (this.setHave) this.setHave[k] = this.set[k];
+      }
+      return;
+    }
+    if (m[5] === 0x11) this.setHave = Uint8Array.from(this.set);   // (a read of what plays links: it has them)
+    super.receive(m);
+  }
+  pass(to) {
+    if (this.out.length || !this.have) { super.pass(to); return; }
+    const m = diffMsg(this.have, this.eng);
+    if (m) { applyTemp(this.have, m); to(m); return; }
+    for (let k = 0; k < 8; k++) if (this.set[k] !== this.setHave[k]) { this.setHave[k] = this.set[k]; to(setMsg(k, [this.set[k]])); return; }
+  }
+}
+{
+  t = 0;
+  const sim2 = new Device2(soundOf(P[0]), 'sim', [10, 20, 30, 40, 50, 60, 0, 1]);
+  const fmA = new Device2(soundOf(P[5]), 'fm1', [90, 80, 70, 60, 50, 40, 1, 2]);
+  const ch = [];
+  const L = new Link({ simSend: (m) => sim2.receive(m), onChange: (w, d) => ch.push(w + ':' + d), now: () => t });
+  const run = (n = 12) => { for (let i = 0; i < n; i++) { sim2.run((m) => L.fromSim(m)); fmA.run((m) => L.fromFm1(m)); t += GAP_MS; L.tick(); } };
+  L.linkSim(); run();
+  ok(L.st && [...L.st].join() === '10,20,30,40,50,60,0,1' && !L.stEdited, 'settings: the sim\'s read at start');
+  ok(!('st' in L.cur) && Object.keys(L.cur).join() === 'up,lo,pf', 'settings: never part of the edit buffer (a bank sound)');
+  sim2.set[0] = 99; run();
+  ok(L.st[0] === 99 && L.stEdited, 'settings: a sim turn reaches the page, and counts as an edit');
+  // Link FM-1, the FM-1 leading: its sound and settings come here and to the sim
+  L.linkFm1((m) => fmA.receive(m)); run(20);
+  ok(L.stLinked && [...L.st].join() === '90,80,70,60,50,40,1,2' && [...sim2.set].join() === '90,80,70,60,50,40,1,2',
+     'settings: Link FM-1 reads the FM-1\'s, the sim follows');
+  ok(!L.stEdited && soundEqual(L.cur, fmA.eng), 'and they are the new starting point (no edit)');
+  // a turn on the sim's REVERB (the panel's cell) goes to the FM-1; a turn on the FM-1 comes to the sim; no echoes
+  fmA.rx = []; sim2.rx = []; sim2.set[1] = 5; run();
+  ok(fmA.set[1] === 5 && fmA.rx.length === 1 && fmA.rx[0][8] === 0x72, `settings: a page turn reaches the FM-1 (${fmA.rx.length} msg)`);
+  fmA.rx = []; sim2.rx = []; fmA.set[7] = 0; run();
+  ok(sim2.set[7] === 0 && L.st[7] === 0 && fmA.rx.length === 0, 'settings: an FM-1 turn reaches the page and sim, not echoed');
+  // paced with the sound: one message a tick to the FM-1
+  fmA.rx = []; sim2.eng.up[CUTOFF] = 3; sim2.set[2] = 7; sim2.run((m) => L.fromSim(m), 3); t += GAP_MS; L.tick();
+  ok(fmA.rx.length === 1, 'settings: paced with the sound (one message a tick)');
+  run(); ok(fmA.set[2] === 7 && fmA.eng.up[CUTOFF] === 3, 'and both arrive');
+  L.unlinkFm1(); run();
+  // Link FM-1, the page leading: this edit and these settings go to the FM-1; its sound is not adopted
+  const fmB = new Device2(soundOf(P[7]), 'fm1', [1, 2, 3, 4, 5, 6, 0, 0]);
+  const want = soundCopy(L.cur), wantSt = [...L.st].join();
+  ch.length = 0; L.linkFm1((m) => fmB.receive(m), 'page');
+  for (let i = 0; i < 30; i++) { sim2.run((m) => L.fromSim(m)); fmB.run((m) => L.fromFm1(m)); t += GAP_MS; L.tick(); }
+  ok(soundEqual(fmB.eng, want) && soundEqual(L.cur, want) && !ch.includes('adopt:fm1') && ch.includes('linked:fm1'),
+     'lead page: the FM-1 gets this edit, nothing adopted');
+  ok([...fmB.set].join() === wantSt && [...L.st].join() === wantSt, 'lead page: the FM-1 gets these settings');
+  L.unlinkFm1();
+  // an FM-1 on older firmware (answers the settings read with a dump): its settings left alone, no endless reads
+  const old = new Device(soundOf(P[8]), 'fm1');
+  L.linkFm1((m) => old.receive(m));
+  for (let i = 0; i < 40; i++) { sim2.run((m) => L.fromSim(m)); old.run((m) => L.fromFm1(m)); t += GAP_MS; L.tick(); }
+  ok(L.linked && L.stOld && !L.stLinked, 'older FM-1 firmware: linked, settings marked not available');
+  ok(old.rx.filter((m) => m[5] === 0x11).length <= 3, `and read a bounded number of times (${old.rx.filter((m) => m[5] === 0x11).length})`);
+  // an FM-1 that never answers the settings read: given up after SET_WAIT_MS
+  const mute = new Device(soundOf(P[8]), 'fm1'); mute.receive = function (m) { if (!(m[5] === 0x11 && m[8] === 0x72)) Device.prototype.receive.call(this, m); };
+  L.unlinkFm1(); L.linkFm1((m) => mute.receive(m));
+  for (let i = 0; i < 60; i++) { mute.run((m) => L.fromFm1(m)); t += GAP_MS; L.tick(); }
+  ok(L.linked && L.stOld, 'no answer to the settings read: older firmware, after SET_WAIT_MS');
+}
+
 process.exit(fail);

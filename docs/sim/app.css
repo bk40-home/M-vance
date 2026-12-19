@@ -1,0 +1,246 @@
+/* SPDX-License-Identifier: GPL-3.0-only
+ * JT-80x0 web page (sim/index.html): what the JT-8000 panel's CSS (jt/css/) does not have. (Kris 19 Dec 2026:
+ * claude/jt80x0-web-app-proposal-2026-12-19.md, revision 1.)
+ *   - the MIDI strip's extra parts, the screen's P1 text, the EXTENDED panel unscaled at the page's width;
+ *   - the editor's panels (Sequences, Wavetables, Bank generator, Pages: seq-panel.js, wt-panel.js, gen-panel.js,
+ *     pages.js) keep their own rules (moved here from editor.html) on fm1-kit's token names, set below to the
+ *     JT-8000's colours, so they sit in the panel's look without a change of their own. */
+:root {
+  --bg: #0f1520; --surf: #1a2434; --raised: #243149; --line: #3a4b66; --dim: #a8b4c7; --text: #eef1f6;
+  --theme: #38d6e8; --accent: #f2a83b; --warn: #ff8c28; --on-theme: #05080c; --ok: #7be3a0;
+  --fill: color-mix(in srgb, var(--theme) 20%, var(--surf));
+  --grid: color-mix(in srgb, var(--line) 55%, var(--surf));
+  --font: var(--font-print);
+}
+body { margin: 0; color: var(--text); font-family: var(--font-print); }
+
+/* ---- the MIDI strip ---- */
+.wm-strip { position: sticky; top: 0; z-index: 30; flex-wrap: wrap; height: auto; min-height: 34px; }
+.wm-strip select:disabled { opacity: .5; }
+.wm-link { cursor: pointer; }
+.wm-link input { accent-color: var(--tab-ink); }
+.wm-sp { flex: 1; }
+.wm-btn { padding: 5px 12px; border: 0; border-radius: 2px; cursor: pointer; text-decoration: none;
+  background: var(--button-1); color: var(--print); font: 800 11px/1 var(--font-print); letter-spacing: .08em;
+  box-shadow: 0 0 0 1px #07080a; }
+.wm-btn.on { color: var(--tab-ink); }
+.wm-conn:disabled { opacity: .5; cursor: default; }
+.wm-status.on { color: var(--value); }
+.hint.bad { color: var(--warn); }
+.hint.ok { color: var(--value); }
+
+/* ---- the panel, 640 high (Kris 19 Dec 2026): a third row for the effects and the gains (MULTI-FX | DELAY | REVERB |
+   OUTPUT); VOICE takes the middle row's end; the SYSTEM column runs all three rows, its screen taller ---- */
+.canvas:not(.ext) { height: 640px; grid-template-rows: 300px 158px 1fr; }
+.cell-sys { grid-row: 1 / span 3; }
+.row-bottom { grid-template-columns: 226px 468px 300px 1fr; }
+.row-fx { grid-column: 2; grid-row: 3; grid-template-columns: 290px 410px 1fr 190px; }
+.row-fx > .jt-section { padding-top: 28px; }
+.sys-lcd { height: 236px; }
+.cell-sys .wheel { height: 150px; }      /* (the taller column: longer wheels, the same feel: a drag of 90 % = full range) */
+.s-voice .jt-row { padding: 0 6px; }
+.s-reverb .jt-row { gap: 6px; }
+.glob-ctl.locked { opacity: .4; pointer-events: none; }
+.row-fx .glob-ctl .combo-window { min-width: 58px; }
+
+/* ---- the screen (lcd.js): the JT display's rules are on jt-lcd (components.css); here on a div ---- */
+.sys-lcd { display: block; }
+#lcd.menu-on .lcd-top, #lcd.menu-on .lcd-sys, #lcd.menu-on .lcd-readout { visibility: hidden; }
+#lcd .lcd-patch { color: var(--lcd-ink); opacity: .8; }
+a.hw-btn { display: block; text-align: center; text-decoration: none; }
+.hw-btn:disabled { opacity: .45; cursor: default; }
+.hw-btn.wide { padding: 8px 14px; }
+.sys-oct-val { min-height: 12px; }
+
+/* ---- the top row rebalanced (Kris 19 Dec 2026): OSC 2 280 px for its view and four knobs; the JT's 1408 px row
+   shared so FILTER keeps its room: OSC 1 300 | OSC 2 280 | FILTER 1fr (452) | TONE 96 | AMP 280 ---- */
+.row-top { grid-template-columns: 300px 280px 1fr 96px 280px; }
+/* the oscillator views (osc-view.js): the firmware's picture of the oscillator in a JT screen window, its selectors
+   under it (TABLE only while the WAVEFORM is WT) */
+.osc-top { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.osc-view { flex: none; height: 60px; width: auto; aspect-ratio: 240 / 104; border-radius: 3px; background: var(--lcd-glass);
+  box-shadow: inset 0 2px 6px rgba(0,0,0,.9), 0 0 0 1.5px #070a0e, 0 0 0 2.5px rgba(255,255,255,.08); }
+.osc-sel { display: flex; gap: 10px; align-items: flex-start; justify-content: center; }
+.osc-sel [hidden] { display: none !important; }
+.s-osc2 .tier2 { padding: 0 2px; }
+/* GLOBALS (globals-panel.js): the FM-1's settings as the panel's controls, each with its value under it */
+.globals-note { margin: 0 4px 10px; font: 600 12px/1.4 var(--font-print); color: var(--dim); }
+.globals-linked { display: none; color: var(--warn); }
+.ext-page:has(#globals.linked) .globals-linked { display: inline; }
+#globals .glob-row { display: flex; flex-wrap: wrap; padding: 4px; }
+#globals .glob-sec { padding-top: 28px; flex: 1 1 auto; margin: 0 calc(-1 * var(--border-w)) calc(-1 * var(--border-w)) 0; }
+#globals .glob-cells { justify-content: space-around; }
+#globals .glob-cells { gap: 14px; align-items: flex-start; }
+.glob-ctl { --k: var(--knob-m); min-width: 58px; }   /* (the JT knob's size: jt-knob sets it on itself) */
+.glob-val { margin-top: 6px; min-width: 44px; padding: 3px 6px; box-sizing: border-box; text-align: center; border-radius: 2px;
+  background: var(--lcd-glass); box-shadow: inset 0 1px 3px rgba(0,0,0,.9); font: 600 10px/1.1 var(--font-lcd);
+  color: var(--lcd-ink); white-space: nowrap; }
+.glob-ctl .combo { margin-top: 2px; }
+.glob-ctl .combo-window { min-width: 70px; width: auto; }
+.glob-ctl .switch-body { justify-content: center; min-height: 44px; }
+#globals.linked .glob-ctl { opacity: .4; pointer-events: none; }
+
+/* ---- EXTENDED: the panel's look, not scaled ---- */
+.ext-wrap { margin: 10px 16px 0; padding: 14px 16px 16px; border-radius: 6px; box-sizing: border-box;
+  outline: var(--border-w) solid var(--panel-line); outline-offset: -8px;
+  box-shadow: inset 0 0 0 8px var(--case), 0 20px 40px rgba(0,0,0,.5); }
+.ext-wrap[hidden] { display: none; }
+.ext-wrap .ext-tabs { padding: 4px 4px 12px; flex-wrap: wrap; }
+.ext-page[hidden] { display: none !important; }
+.ext-page > .ext-row { display: flex; flex-wrap: wrap; padding: 4px; }
+.ext-page > .ext-row > .jt-section { padding-top: 28px; margin: 0 calc(-1 * var(--border-w)) calc(-1 * var(--border-w)) 0; flex: 1 1 auto; }
+.ext-page jt-fader { --fader-h: 64px; }
+.ext-box { margin: 4px; padding-top: 30px; gap: 10px; }
+.ext-line { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0; font: 600 13px/1.4 var(--font-print); }
+.ext-line.dim, #from { color: var(--dim); font-weight: 400; }
+#editing .mod { color: var(--tab-ink); }
+.nm-in { display: flex; align-items: center; gap: 6px; font: 700 10px/1 var(--font-print); letter-spacing: .06em; color: var(--print); }
+.nm-in input { width: 17ch; padding: 6px 8px; border: 0; border-radius: 2px; outline: none; background: var(--lcd-glass);
+  color: var(--lcd-ink); font: 600 13px/1 var(--font-lcd); letter-spacing: .08em; box-shadow: inset 0 1px 3px rgba(0,0,0,.8), 0 0 0 1.5px #07080a; }
+.nm-in input:focus { box-shadow: inset 0 1px 3px rgba(0,0,0,.8), 0 0 0 1.5px var(--value); }
+.ext-page.seqs, .ext-page.pagesbox { margin: 4px; padding: 12px; background: rgba(5, 8, 12, .55); border-radius: 3px;
+  box-shadow: 0 0 0 var(--border-w) var(--panel-line); }
+
+/* the editor's panels use plain controls: give them the panel's look (theme.css did this on the old pages) */
+.ext-wrap button:not(.ext-tab):not(.hw-btn):not(.rubber):not(.combo-step), .ext-wrap .btn, .ext-wrap label.btn {
+  background: linear-gradient(180deg, var(--button-1), var(--button-2)); border: 0; border-radius: 2px; padding: 5px 10px;
+  color: var(--print); font: 700 11px/1.2 var(--font-print); letter-spacing: .04em; cursor: pointer;
+  box-shadow: 0 0 0 1px #07080a; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ext-wrap button:disabled { opacity: .45; cursor: default; }
+.ext-wrap button.primary { background: var(--tab-ink); color: var(--tab); }
+.ext-wrap select, .ext-wrap input[type="text"], .ext-wrap input[type="search"], .ext-wrap input[type="number"] {
+  background: var(--lcd-glass); color: var(--print); border: 1px solid var(--panel-line); border-radius: 2px; padding: 4px 6px; font: inherit; }
+.ext-wrap input[type="checkbox"], .ext-wrap input[type="radio"], .ext-wrap input[type="range"] { accent-color: var(--value); }
+.ext-wrap .help { color: var(--dim); font-size: .85rem; margin: 4px 0 12px; }
+
+/* ---- the editor's panels (moved from editor.html, unchanged) ---- */
+/* the Sequences panel (seq-panel.js) */
+.seqs { background:var(--surf); border:1px solid var(--line); border-radius:8px; padding:10px; margin:10px 0; }
+.seq-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+.seq-title { color:var(--theme); font-size:.8rem; letter-spacing:.12em; text-transform:uppercase; margin-right:6px; }
+.seq-dev { font-size:.8rem; color:var(--dim); }
+.lane { border-top:1px solid var(--line); padding-top:6px; margin-top:6px; }
+.lane-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:.85rem; margin-bottom:4px; }
+.lane-src, .lane-info { color:var(--dim); }
+.lane-mod { color:var(--theme); }
+.lane-ask { color:var(--warn); }
+.lane .bad { color:var(--warn); }
+.lane select, .lane input { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.2rem; }
+.lane input[type=number] { width:3.5em; }
+canvas.roll { width:100%; height:180px; display:block; border-radius:6px; cursor:crosshair; }
+canvas.roll:focus, canvas.auto:focus { outline:1px solid var(--theme); }
+canvas.auto { width:100%; height:70px; display:block; border-radius:6px; margin-top:2px; cursor:crosshair; }
+.lane-autobar { margin-top:4px; }
+.lane-autoinfo { color:var(--dim); }
+.lane-imp { background:var(--raised); border-radius:6px; padding:4px 6px; }
+.lane-file { font-weight:600; }
+.lane-how { color:var(--dim); }
+.seqs label.btn { cursor:pointer; border:1px solid var(--line); border-radius:6px; padding:.2rem .5rem; }
+.shelf { border-top:1px solid var(--line); padding-top:6px; margin-top:8px; font-size:.85rem; }
+.shelf-item { display:inline-flex; gap:3px; align-items:center; background:var(--raised); border-radius:6px; padding:2px 6px; margin:2px 4px 2px 0; }
+.shelf-item small, .shelf small { color:var(--dim); }
+.seqs [hidden] { display:none !important; }   /* (hidden wins over .lane-bar's flex: the import bar with no file open) */
+/* the Factory clips dialog (seq-picker.js, Kris 21 Nov) */
+.picker { border:1px solid var(--theme); border-radius:8px; padding:8px; margin-top:8px; background:var(--bg); font-size:.85rem; }
+.pk-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+.pk-top input[type=search] { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.2rem .4rem; width:12em; }
+.pk-info { color:var(--dim); }
+.picker label.btn { cursor:pointer; border:1px solid var(--line); border-radius:6px; padding:.2rem .5rem; }
+.pk-cols { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.pk-col { max-height:420px; overflow:auto; border-top:1px solid var(--line); padding-top:4px; }
+.pk-h { color:var(--theme); font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; margin-bottom:4px; }
+.pk-h small { color:var(--dim); text-transform:none; letter-spacing:0; }
+.pk-file { margin-top:6px; }
+.pk-part { display:flex; gap:6px; align-items:center; padding-left:14px; }
+.pk-part small, .pk-list small { color:var(--dim); }
+.pk-roll { width:132px; height:22px; background:var(--surf); border-radius:3px; flex:none; }
+.pk-list { margin:0; padding-left:0; list-style:none; }
+.pk-list li { display:flex; gap:5px; align-items:center; flex-wrap:wrap; padding:3px 4px; border-bottom:1px solid var(--line); cursor:grab; }
+.pk-f { font-weight:600; color:var(--theme); min-width:2.6em; }
+.pk-list input { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.15rem .3rem; }
+.pk-list input.pk-name { width:11em; font-family:ui-monospace,monospace; }
+.pk-list input[type=number] { width:3.2em; }
+.picker .bad { color:var(--warn); }
+.pk-help { margin-top:6px; color:var(--dim); }
+/* the Wavetables panel (wt-panel.js, Kris 7 Dec) */
+.wt-top { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+.wt label.btn { cursor:pointer; border:1px solid var(--line); border-radius:6px; padding:.2rem .5rem; }
+.wt select, .wt input[type=text] { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.2rem .4rem; }
+.wt-find { width:10em; }
+.wt-state { font-size:.85rem; color:var(--dim); margin-bottom:6px; }
+.wt-state.bad { color:var(--warn); }
+.wt-cols { display:grid; grid-template-columns:minmax(180px,260px) minmax(0,1fr); gap:12px; }
+.wt-list { list-style:none; margin:0; padding:0; max-height:640px; overflow:auto; border-top:1px solid var(--line); font-size:.85rem; }
+.wt-list:focus { outline:1px solid var(--theme); }
+.wt-list li { padding:3px 6px; border-bottom:1px solid var(--line); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wt-list li:hover, .wt-list li.sel { background:var(--raised); }
+.wt-list li.on { color:var(--theme); font-weight:600; }
+.wt-list small, .wt-side small { color:var(--dim); }
+.wt-k { display:inline-block; width:1em; color:var(--theme); }
+.wt-main { font-size:.85rem; display:flex; flex-direction:column; gap:6px; min-width:0; }
+.wt-views { display:flex; flex-direction:column; gap:4px; }
+.wt-views[hidden] { display:none; }
+.wt-vh { color:var(--theme); font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; margin-top:4px; }
+.wt-vh small { color:var(--dim); text-transform:none; letter-spacing:0; margin-left:6px; }
+.wt-views canvas { width:100%; display:block; border-radius:6px; }
+canvas.wt-src { height:230px; }
+canvas.wt-strip { height:44px; cursor:pointer; }
+canvas.wt-fw { height:190px; }
+.wt-scanbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.wt-scanbar input[type=range] { width:240px; accent-color:var(--theme); vertical-align:middle; }
+.wt-scanv { font-family:ui-monospace,monospace; }
+.wt-scanbar small { color:var(--dim); }
+.wt-size.bad, .wt-ktotal.bad { color:var(--warn); }
+.wt-n { width:3.5em; background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.2rem .3rem; }
+.wt-keptbox { border-top:1px solid var(--line); margin-top:8px; padding-top:6px; font-size:.85rem; }
+.wt-keptbox summary { cursor:pointer; color:var(--theme); }
+.wt-keptbox summary small { color:var(--dim); }
+.wt-pickbar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+.wt-pickbar[hidden] { display:none; }
+.wt-pick { width:9em; font-family:ui-monospace,monospace; }
+.wt-kepthead { padding:6px 0 4px; display:flex; gap:6px; align-items:center; }
+.wt-kept { list-style:none; margin:0; padding:0; max-height:220px; overflow:auto; }
+.wt-kept li { padding:2px 0; }
+.wt-kept li span { font-family:ui-monospace,monospace; font-weight:600; }
+.wt-kept button { padding:0 .4rem; }
+@media (max-width:760px) { .wt-cols { grid-template-columns:1fr; } .wt-list { max-height:240px; } }
+               color:var(--dim); padding:.45rem 1rem; letter-spacing:.08em; text-transform:uppercase; font-size:.8rem; cursor:pointer; }
+.pagesbox { padding:8px 0; }
+.pagesbar { display:flex; gap:12px; align-items:center; color:var(--dim); font-size:.85rem; }
+.pagesbar input { accent-color:var(--theme); vertical-align:middle; }
+/* the Bank generator tab (gen-panel.js, Kris 14 Dec 2026) */
+.gen .gbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.gen .gbar .spacer { flex:1; }
+.gen .lbl { color:var(--dim); font-size:.85rem; }
+.gen h4 { margin:12px 0 2px; font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; color:var(--theme); }
+.gen .gslot { display:grid; grid-template-columns:2em 11em 10em minmax(0,1fr) auto; gap:8px; align-items:center;
+              padding:4px 0; border-top:1px solid var(--line); }
+.gen .gno { color:var(--dim); font-size:.8rem; text-align:right; }
+.gen .gname { font:600 .85rem ui-monospace,monospace; background:var(--bg); color:var(--text); border:1px solid var(--line);
+              border-radius:6px; padding:.25rem .4rem; width:100%; box-sizing:border-box; }
+.gen .gslot.locked .gname { border-color:var(--theme); }
+.gen select { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:6px; font-size:.8rem; }
+.gen .gcands { display:flex; flex-wrap:wrap; gap:5px; }
+.gen .gc { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:14px;
+           padding:1px 8px 1px 1px; font-size:.8rem; cursor:pointer; background:var(--surf); }
+.gen .gc:hover { border-color:var(--dim); }
+.gen .gc.kept { border-color:var(--theme); background:var(--fill, var(--raised)); }
+.gen .gc.orig::after { content:"original"; font-size:.65rem; color:var(--dim); margin-left:4px; }
+.gen .gplay { padding:0 6px; font-size:.7rem; border-radius:10px; }
+.gen .gact { display:flex; gap:4px; } .gen .gact button { padding:.15rem .45rem; font-size:.75rem; }
+.gen .glock.on { background:var(--theme); color:var(--on-theme); border-color:var(--theme); }
+.gen .gnew { color:var(--theme); } .gen .gorig { color:var(--warn); }
+
+/* LINK with edits here: send or read (Kris 19 Dec 2026, F2 Q4) */
+.link-ask { background: var(--surf); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+            padding: 18px 22px; max-width: 520px; box-shadow: 0 12px 40px rgba(0,0,0,.5); }
+.link-ask::backdrop { background: rgba(5, 9, 16, .6); }
+.link-ask h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .12em; color: var(--theme); }
+.link-ask p { margin: 0 0 14px; font-size: 13px; color: var(--dim); }
+.link-ask .link-ask-btns { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+.link-ask .link-ask-note { font-size: 11px; margin: 0; }
+.link-ask button { font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .08em; padding: 7px 12px;
+                   border-radius: 4px; border: 1px solid var(--line); background: var(--raised); color: var(--text); cursor: pointer; }
+.link-ask button:hover { border-color: var(--theme); }
+.link-ask button[data-lead=page] { background: var(--accent); border-color: var(--accent); color: #1a1206; }
+.link-ask button:focus-visible { outline: 2px solid var(--theme); outline-offset: 2px; }
