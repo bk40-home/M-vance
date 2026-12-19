@@ -66,6 +66,7 @@ if command -v node >/dev/null 2>&1; then
     node sim/seq-midi-test.mjs                    # its MIDI import: the same loops and events as tools/mid2clip.py
     node sim/seq-roll-test.mjs                    # its roll's edit commands (the buttons, S: SLIDE as the FM-1's)
     node sim/mirror-test.mjs build/host/mvance-seqx   # Link FM-1: what it plays, mirrored into the sim (Kris 22 Nov)
+    python3 tools/gen_web_params.py >/dev/null && node sim/params-test.mjs   # the JT-80x0 page's panel parameters (Kris 19 Dec)
 else
     echo "note: the library tests skipped (no node)"
 fi

@@ -1,0 +1,452 @@
+/* From JT8000_Controller web/css/components.css (MIT, Kris, 19 Dec 2026), unchanged: the JT-80x0 web panel's look. */
+/* =============================================================================
+   components.css — look of every JT-8000 control (v2). Colours and sizes come
+   from tokens.css only.
+   ============================================================================= */
+
+/* --- Fascia ------------------------------------------------------------- */
+.jt-panel {
+  /* Satin painted metal: soft vertical light falloff + very faint grain. */
+  background:
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.75' numOctaves='2' seed='3'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.035 0'/></filter><rect width='200' height='200' filter='url(%23n)'/></svg>"),
+    linear-gradient(180deg, var(--panel-hi), var(--panel) 35%, var(--panel-lo));
+  color: var(--print);
+  font-family: var(--font-print);
+}
+
+/* --- Section: black border box, black trapezoid tab hanging from the top edge -- */
+.jt-section {
+  position: relative;
+  border: var(--border-w) solid var(--panel-line);
+  padding: 26px 14px 12px;
+  display: flex; flex-direction: column; justify-content: flex-start;  /* top-aligned: every legend in a row shares one baseline */
+}
+.jt-section > h2 {
+  position: absolute; top: -1px; left: 50%; transform: translateX(-50%);
+  margin: 0; padding: 3px 18px 5px;
+  background: var(--tab); color: var(--tab-ink);
+  font: 800 var(--title-size)/1 var(--font-print); letter-spacing: 0.06em;
+  text-transform: uppercase; white-space: nowrap;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 9px 100%);   /* trapezoid */
+}
+.jt-row { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.jt-vrule { width: 2px; align-self: stretch; background: var(--panel-line); }
+
+/* --- Shared control chrome ------------------------------------------------ */
+.jt-ctl {
+  display: inline-flex; flex-direction: column; align-items: center;
+  position: relative; user-select: none; -webkit-user-select: none;
+}
+.jt-ctl[disabled] { opacity: 0.35; pointer-events: none; }
+
+.jt-legend {
+  font: 700 var(--legend-size)/1 var(--font-print);
+  letter-spacing: var(--legend-track);
+  text-transform: uppercase; color: var(--print); white-space: nowrap;
+  text-shadow: 0 1px 1px rgba(0,0,0,0.55);            /* slight emboss, as printed */
+  height: 12px; margin-bottom: 4px;                    /* fixed height keeps every legend on one baseline */
+}
+
+/* Value readout: floats above the control while dragging / hovering / focused. */
+.jt-readout {
+  position: absolute; left: 50%; top: -20px; transform: translateX(-50%);
+  font: 600 10px/1 var(--font-lcd); color: var(--lcd-ink);
+  background: var(--lcd-glass); padding: 4px 6px; border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.5), 0 0 0 1px rgba(56,214,232,0.35);
+  white-space: nowrap; opacity: 0; transition: opacity 120ms; pointer-events: none; z-index: 20;
+}
+.jt-ctl.dragging .jt-readout, .jt-ctl:focus-within .jt-readout { opacity: 1; }
+@media (hover: hover) { .jt-ctl:hover .jt-readout { opacity: 1; } }
+.jt-ctl.fine .jt-readout::after { content: " · FINE"; color: var(--led-on); }
+
+:focus-visible { outline: 1px solid var(--value); outline-offset: 2px; }
+
+/* --- Knob ---------------------------------------------------------------
+   Black knurled skirt, light cap, white pointer; ring of white ticks outside;
+   cyan value arc between ticks and skirt; mod arc outside the ticks.      */
+jt-knob { --k: var(--knob-m); }
+jt-knob[data-size="l"] { --k: var(--knob-l); }
+jt-knob[data-size="s"] { --k: var(--knob-s); }
+
+.knob {
+  position: relative; width: calc(var(--k) * 1.5); height: calc(var(--k) * 1.5);
+  display: grid; place-items: center; cursor: ns-resize; touch-action: none;
+}
+.knob > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.k-ticks line { stroke: var(--print); stroke-width: 1.5; stroke-linecap: round; opacity: 0.9; }
+.k-ticks line.major { stroke-width: 2.4; opacity: 1; }
+.k-track { fill: none; stroke: none; }
+.k-value {
+  fill: none; stroke: var(--value); stroke-width: 2.6; stroke-linecap: round;
+  filter: drop-shadow(0 0 1.5px var(--value-glow));
+  transition: stroke 300ms ease-out, filter 300ms ease-out;
+}
+/* Colour animation: hotter while the value is changing, eases back afterwards. */
+.jt-ctl.hot .k-value, .jt-ctl.dragging .k-value {
+  stroke: var(--value-hot); filter: drop-shadow(0 0 4px var(--value-glow));
+  transition-duration: 40ms;
+}
+.k-end { fill: var(--print); font: 700 12px var(--font-print); }
+.k-mod { fill: none; stroke: var(--mod); stroke-width: 1.6; stroke-linecap: round; opacity: 0.85;
+         filter: drop-shadow(0 0 2px var(--mod-glow)); }
+.k-mod-dot { fill: var(--mod); filter: drop-shadow(0 0 3px var(--mod-glow)); }
+
+.k-body {
+  position: relative; width: var(--k); height: var(--k); border-radius: 50%;
+  box-shadow: var(--shadow-knob), 0 0 0 1px var(--knob-edge);
+  background:
+    repeating-conic-gradient(rgba(255,255,255,0.08) 0 4deg, rgba(0,0,0,0.35) 4deg 8deg),
+    radial-gradient(circle at 35% 30%, var(--knob-1), var(--knob-2) 75%);
+}
+.k-body::before {          /* light cap, lit top-left (does not rotate) */
+  content: ""; position: absolute; inset: 24%; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--cap-1), var(--cap-2) 85%);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.7), inset 0 -1px 2px rgba(0,0,0,0.25);
+}
+.k-rot { position: absolute; inset: 0; border-radius: 50%; }
+.k-pointer {               /* white on the skirt, continuing dark onto the cap */
+  position: absolute; left: 50%; top: 3%; width: max(2px, calc(var(--k) * 0.06)); height: 40%;
+  transform: translateX(-50%); border-radius: 1px;
+  background: linear-gradient(180deg, var(--knob-pointer) 0 52%, #1b1d21 52% 100%);
+}
+
+/* --- Fader ---------------------------------------------------------------- */
+.fader {
+  --h: var(--fader-h); --pos: 0;
+  position: relative; width: 30px; height: calc(var(--h) + 18px);
+  cursor: ns-resize; touch-action: none;
+}
+.fader-scale { position: absolute; left: 0; top: 9px; height: var(--h); width: 6px; }
+.fader-scale i { position: absolute; left: 0; width: 4px; height: 1px; background: var(--print-dim); }
+.fader-scale i.major { width: 6px; background: var(--print); }
+.fader-slot {
+  position: absolute; left: 50%; top: 4px; bottom: 4px; width: 8px; transform: translateX(-50%);
+  background: var(--fader-slot); border-radius: 2px; box-shadow: var(--shadow-inset); overflow: hidden;
+}
+.fader-fill {          /* value light: bottom of travel up to the cap */
+  position: absolute; left: 50%; bottom: 5px; width: 2px; transform: translateX(-50%);
+  height: calc(var(--pos) * var(--h));
+  background: var(--value); box-shadow: 0 0 4px var(--value-glow);
+  transition: background 300ms ease-out;
+}
+/* Modulation: white bar between value and value+mod (min/max keep height positive). */
+.fader-mod {
+  --a: var(--pos); --b: clamp(0, calc(var(--pos) + var(--mod, 0)), 1);
+  position: absolute; left: 50%; width: 4px; transform: translateX(-50%);
+  bottom: calc(5px + min(var(--a), var(--b)) * var(--h));
+  height: calc(max(var(--a), var(--b)) * var(--h) - min(var(--a), var(--b)) * var(--h));
+  background: var(--mod); border-radius: 2px; box-shadow: 0 0 5px var(--mod-glow);
+  opacity: 0; transition: opacity 200ms;
+}
+.fader.modded .fader-mod { opacity: 0.9; }
+.jt-ctl.hot .fader-fill, .jt-ctl.dragging .fader-fill { background: var(--value-hot); transition-duration: 40ms; }
+.fader-cap {
+  position: absolute; left: 50%; width: 22px; height: 18px;
+  top: calc((1 - var(--pos)) * var(--h));
+  transform: translateX(-50%); border-radius: 2px;
+  background: linear-gradient(180deg, var(--fader-cap-1), var(--fader-cap-2) 48%, var(--fader-cap-1) 52%, var(--fader-cap-2));
+  box-shadow: var(--shadow-raised), inset 0 1px 0 rgba(255,255,255,0.15);
+}
+.fader-line { position: absolute; left: 2px; right: 2px; top: 50%; height: 2px; margin-top: -1px; background: var(--fader-line); }
+
+/* --- LED ------------------------------------------------------------------ */
+jt-led {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none;
+  background: radial-gradient(circle at 35% 30%, #4a4f58, var(--led-off) 70%);
+  box-shadow: inset 0 1px 1px rgba(0,0,0,0.8), 0 0 0 1px rgba(0,0,0,0.5);
+  transition: background 120ms, box-shadow 120ms;
+}
+jt-led[on] {
+  background: radial-gradient(circle at 40% 35%, #ffffff, var(--led-on) 55%, #d9c38a);
+  box-shadow: 0 0 6px 1px var(--led-glow), 0 0 0 1px rgba(0,0,0,0.4);
+}
+
+/* --- Buttons ---------------------------------------------------------------- */
+.switch-body { display: flex; align-items: center; gap: 8px; }
+.switch-stack { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.rubber {
+  width: 40px; height: 22px; border: 0; padding: 0; cursor: pointer; border-radius: 2px;
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
+  box-shadow: var(--shadow-raised), inset 0 1px 0 rgba(255,255,255,0.10), 0 0 0 1.5px #07080a;
+  transition: transform 40ms;
+}
+.rubber:active { transform: translateY(1px); box-shadow: 0 0 0 1px #0b0c0e, inset 0 1px 3px rgba(0,0,0,0.7); }
+.led-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(var(--cols, 1), auto); gap: 4px 10px; cursor: pointer; }
+.led-list li { display: flex; align-items: center; gap: 5px; white-space: nowrap; font: 700 9px/1 var(--font-print); color: var(--print); text-transform: uppercase; text-shadow: 0 1px 1px rgba(0,0,0,0.5); }
+.led-list svg.icon { width: 22px; height: 12px; fill: none; stroke: var(--print); stroke-width: 1.6; stroke-linejoin: round; }
+
+/* --- Combo (small display window) --------------------------------------- */
+.combo { display: flex; align-items: center; gap: 2px; }
+.combo-window {
+  width: var(--combo-w, 80px); height: 20px; padding: 0 6px; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  background: var(--lcd-glass); border-radius: 2px;
+  box-shadow: var(--shadow-inset), 0 0 0 1px #0b0c0e;
+  font: 600 11px/1 var(--font-lcd); color: var(--lcd-ink); text-shadow: 0 0 6px rgba(143,233,255,0.4);
+  overflow: hidden; white-space: nowrap;
+}
+.combo-step { width: 14px; height: 20px; border: 0; padding: 0; cursor: pointer; color: var(--print-dim); background: transparent; font-size: 10px; }
+.combo-step:hover { color: var(--print); }
+jt-combo.noarrows .combo-step { display: none; }
+.combo-popup {
+  position: absolute; z-index: 100; margin: 0; padding: 4px 0; list-style: none;
+  max-height: 260px; overflow-y: auto; background: #0b111a; border-radius: 4px;
+  box-shadow: 0 10px 28px rgba(0,0,0,0.6), 0 0 0 1px #2a3d57;
+  font: 600 12px/1 var(--font-lcd); color: var(--print);
+}
+.combo-popup li { padding: 8px 14px; cursor: pointer; }
+.combo-popup li:hover { background: #18253a; }
+.combo-popup li.current { color: var(--value); }
+
+/* --- Main display (v2): full-width trace, text overlaid -------------------- */
+jt-lcd { display: block; }
+.lcd {
+  position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 3px;
+  background: radial-gradient(ellipse at 50% 120%, #0b1a22, var(--lcd-glass) 70%);
+  box-shadow: inset 0 2px 6px rgba(0,0,0,0.9), 0 0 0 1.5px #070a0e, 0 0 0 2.5px rgba(255,255,255,0.08);
+}
+.lcd::after {               /* glass reflection */
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(160deg, rgba(255,255,255,0.07), transparent 40%);
+}
+.lcd canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lcd-top { position: absolute; left: 9px; top: 6px; display: flex; gap: 8px; align-items: baseline; }
+.lcd-mode { font: 700 8.5px/1 var(--font-lcd); letter-spacing: 0.1em; color: var(--lcd-trace); }
+.lcd-patch { font: 600 8.5px/1 var(--font-lcd); letter-spacing: 0.06em; color: var(--lcd-dim); text-transform: uppercase; }
+.lcd-waves {
+  position: absolute; right: 26px; top: 6px;
+  font: 600 9px/1 var(--font-lcd); letter-spacing: 0.06em; color: var(--lcd-ink); opacity: 0.8;
+}
+jt-lcd.osc-view .lcd-waves { font-size: 13px; opacity: 1; text-shadow: 0 0 6px rgba(143,233,255,0.45); }
+/* Readout along the bottom, only while a control is being touched. */
+.lcd-readout {
+  position: absolute; left: 9px; right: 26px; bottom: 6px;
+  display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px;
+  opacity: 0; transition: opacity 150ms;
+}
+.lcd-readout.on { opacity: 1; }
+.lcd-name { font: 600 8.5px/1 var(--font-lcd); letter-spacing: 0.08em; color: var(--lcd-trace); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lcd-value { font: 500 14px/1 var(--font-lcd); color: var(--lcd-ink); text-shadow: 0 0 8px rgba(143,233,255,0.45); white-space: nowrap; }
+.lcd-bar { grid-column: 1 / -1; height: 2px; background: rgba(57,208,230,0.15); border-radius: 2px; overflow: hidden; }
+.lcd-bar i { display: block; height: 100%; background: var(--lcd-trace); box-shadow: 0 0 4px var(--lcd-trace); }
+.lcd-arrows { position: absolute; right: 4px; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; }
+.lcd-arrows button { width: 18px; height: 18px; padding: 0; border: 0; background: transparent; color: var(--lcd-dim); font-size: 10px; cursor: pointer; }
+.lcd-arrows button:hover, .lcd-arrows button:active { color: var(--lcd-ink); }
+
+/* Status line under the patch (system column, HOME): perf mode · edit target,
+   where the patches live, voice dots. Hidden while an osc is in view. */
+.lcd-sys {
+  position: absolute; left: 9px; right: 26px; top: 19px;
+  display: flex; gap: 8px; align-items: baseline;
+  font: 600 7.5px/1 var(--font-lcd); letter-spacing: 0.08em; color: var(--lcd-dim);
+}
+.lcd-link { color: var(--lcd-trace); }
+.lcd-dots { margin-left: auto; letter-spacing: 0.12em; color: var(--lcd-ink); }
+jt-lcd.osc-view .lcd-sys { display: none; }
+
+/* Menu (system column): replaces the trace while open. */
+.lcd-menu {
+  position: absolute; inset: 0; padding: 7px 26px 6px 9px;
+  background: var(--lcd-glass); display: flex; flex-direction: column; gap: 4px;
+}
+.lcd-menu[hidden] { display: none; }
+.lcd-menu-title { font: 700 8.5px/1 var(--font-lcd); letter-spacing: 0.1em; color: var(--lcd-trace); }
+.lcd-menu-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.lcd-menu-list li {
+  display: flex; justify-content: space-between; gap: 8px; padding: 3px 5px; border-radius: 2px; cursor: pointer;
+  font: 600 10px/1.15 var(--font-lcd); letter-spacing: 0.05em; color: var(--lcd-ink);
+}
+.lcd-menu-list li b { font-weight: 600; color: var(--lcd-dim); white-space: nowrap; }
+.lcd-menu-list li span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lcd-menu-list li.sel { background: rgba(57,208,230,0.16); box-shadow: inset 2px 0 0 var(--lcd-trace); }
+.lcd-menu-list li.sel b { color: var(--lcd-ink); }
+jt-lcd.menu-on .lcd-top, jt-lcd.menu-on .lcd-waves, jt-lcd.menu-on .lcd-sys, jt-lcd.menu-on .lcd-readout { visibility: hidden; }
+
+/* --- Pitch bend / mod wheels (system column, S2a) ------------------------- */
+jt-wheel { display: flex; flex-direction: column-reverse; align-items: center; gap: 4px; }
+jt-wheel .jt-legend { margin-bottom: 0; }
+.wheel {
+  position: relative; width: 34px; height: 108px; border-radius: 4px; cursor: ns-resize; touch-action: none;
+  background: #07090c; overflow: hidden;
+  box-shadow: inset 0 0 0 1.5px #000, 0 0 0 1px rgba(255,255,255,0.06);
+}
+.wheel:focus-visible { outline: 1px solid var(--value); outline-offset: 2px; }
+.wheel-ribs {
+  position: absolute; inset: 3px 5px; border-radius: 3px;
+  background: repeating-linear-gradient(180deg, #34373e 0 2px, #15171b 2px 6px);
+}
+.wheel-ribs::after {          /* the cylinder's shading: dark top and bottom */
+  content: ""; position: absolute; inset: 0; border-radius: 3px;
+  background: linear-gradient(180deg, rgba(0,0,0,0.85), rgba(0,0,0,0) 30%, rgba(0,0,0,0) 70%, rgba(0,0,0,0.85));
+}
+.wheel-mark {
+  position: absolute; left: 5px; right: 5px; height: 6px; border-radius: 1px;
+  background: var(--value); box-shadow: 0 0 6px var(--value-glow);
+}
+jt-wheel[kind="bend"] .wheel::after {   /* centre detent printed on the slot */
+  content: ""; position: absolute; left: 0; width: 3px; top: calc(50% - 1px); height: 2px; background: var(--print-dim);
+}
+
+/* --- Envelope display (gallery) ------------------------------------------- */
+jt-env { display: block; }
+.env { width: 100%; height: 100%; display: block; background: var(--lcd-glass); border-radius: 3px;
+       box-shadow: var(--shadow-inset), 0 0 0 1px #070a0e; }
+.env-grid { stroke: rgba(57,208,230,0.08); stroke-width: 1; fill: none; vector-effect: non-scaling-stroke; }
+.env-line { stroke: var(--lcd-trace); stroke-width: 1.6; fill: none; vector-effect: non-scaling-stroke;
+            filter: drop-shadow(0 0 3px var(--value-glow)); }
+.env-fill { fill: rgba(57,208,230,0.10); stroke: none; }
+
+/* --- Printed ADSR outline above envelope faders --------------------------- */
+.adsr-print { display: block; width: calc(100% - 8px); height: 14px; margin: 0 4px -2px; }
+.adsr-print path { fill: none; stroke: var(--print); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+.adsr-print text { fill: var(--print); font: 700 9px var(--font-print); }
+
+/* =============================================================================
+   jt-write — WRITE: the 64 slots (patch store Phase 3a, P5). An overlay on the
+   window (not the scaled canvas), so it stays readable at any window size.
+   ============================================================================= */
+jt-write[hidden] { display: none; }
+jt-write { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
+.jw-back { position: absolute; inset: 0; background: rgba(4, 6, 10, 0.72); }
+.jw-box {
+  position: relative; width: min(860px, 94vw); max-height: 92vh; display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 16px; border-radius: 3px; background: linear-gradient(180deg, var(--panel-hi), var(--panel-lo));
+  box-shadow: 0 0 0 var(--border-w) var(--panel-line), 0 18px 50px rgba(0,0,0,0.6);
+}
+.jw-title {
+  align-self: flex-start; margin: 0; padding: 4px 14px 3px; background: var(--tab); color: var(--tab-ink);
+  font: 800 11px/1 var(--font-print); letter-spacing: 0.16em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 8px 100%);
+}
+.jw-name { display: flex; align-items: center; gap: 10px; font: 700 10px/1 var(--font-print); letter-spacing: 0.08em; color: var(--print); }
+.jw-name input {
+  width: 17ch; padding: 6px 8px; border: 0; border-radius: 2px; outline: none;
+  background: var(--lcd-glass); color: var(--lcd-ink); font: 600 13px/1 var(--font-lcd); letter-spacing: 0.08em;
+  box-shadow: inset 0 1px 3px rgba(0,0,0,0.8), 0 0 0 1.5px #07080a;
+}
+.jw-name input:focus { box-shadow: inset 0 1px 3px rgba(0,0,0,0.8), 0 0 0 1.5px var(--value); }
+.jw-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; overflow-y: auto; padding: 2px;
+  background: var(--lcd-glass); border-radius: 2px; box-shadow: inset 0 1px 4px rgba(0,0,0,0.9);
+}
+.jw-slot {
+  display: flex; gap: 8px; align-items: baseline; padding: 5px 7px; border: 0; border-radius: 2px; cursor: pointer;
+  background: transparent; color: var(--lcd-ink); text-align: left; font: 500 11px/1.1 var(--font-lcd); letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden;
+}
+.jw-slot b { color: var(--lcd-dim); font-weight: 700; min-width: 2ch; }
+.jw-slot span { overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+.jw-slot:hover { background: rgba(57, 208, 230, 0.10); }
+.jw-slot.cur b { color: var(--tab-ink); }
+.jw-slot.sel { background: rgba(57, 208, 230, 0.22); box-shadow: inset 0 0 0 1px var(--value); }
+.jw-foot { display: flex; align-items: center; gap: 8px; }
+.jw-msg { flex: 1; font: 700 10px/1.2 var(--font-print); letter-spacing: 0.06em; color: var(--tab-ink); }
+.jw-foot .hw-btn { min-width: 84px; padding: 8px 12px; }
+.jw-foot .hw-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* ---- Web MIDI strip (GitHub Pages, H-1: js/bridge/webmidi.js) ----------------
+   The plugin's native strip, in HTML: MIDI ports, CONNECT, what happened. */
+.wm-strip {
+  display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 12px;
+  background: var(--tab); color: var(--print-dim); border-bottom: 1px solid var(--panel-line);
+  font: 700 11px/1 var(--font-print); letter-spacing: 0.06em;
+}
+.wm-strip .wm-title { color: var(--tab-ink); letter-spacing: 0.14em; }
+.wm-strip label { display: flex; align-items: center; gap: 6px; }
+.wm-strip select {
+  max-width: 220px; padding: 3px 6px; border: 1px solid var(--panel-line); border-radius: 2px;
+  background: #05080c; color: var(--print); font: 600 12px/1.2 var(--font-print);
+}
+.wm-strip .wm-conn {
+  padding: 5px 12px; border: 0; border-radius: 2px; cursor: pointer;
+  background: var(--tab-ink); color: var(--tab); font: 800 11px/1 var(--font-print); letter-spacing: 0.08em;
+}
+.wm-strip .wm-status { color: var(--print); font-weight: 600; letter-spacing: 0.02em; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+/* ---- ARP / SEQ / BASS step grids (seq pages, 3 Dec 2026: jt-steps.js, jt-bass-roll.js, jt-step-editor.js) ---- */
+.grid-full { flex: 1 1 100% !important; }
+.jts { display: flex; flex-direction: column; gap: 6px; }
+.jts-tools { display: flex; gap: 6px; align-items: center; }
+.jts-hint { flex: 1; min-width: 0; font: 600 11px/1.3 var(--font-print); color: var(--print-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jts .jts-tool, .jse-head .jse-close { padding: 6px 12px; font-size: 10.5px; white-space: nowrap; }
+.jts-tool:disabled { opacity: 0.4; cursor: default; }
+.jts-expand { color: var(--tab-ink); }
+.jts-grid { display: grid; grid-template-columns: 64px repeat(var(--n), minmax(0, 1fr)); gap: 3px 3px; user-select: none; touch-action: none; }
+.jts-lab { font: 800 10px/1.25 var(--font-print); letter-spacing: 0.08em; color: var(--print-dim); align-self: center; }
+.jts-lab small { display: block; font: 600 9.5px/1.25 var(--font-print); letter-spacing: 0.02em; }
+.jts-c { position: relative; border-radius: 2px; background: #141c29; box-shadow: inset 0 0 0 1px var(--panel-line); cursor: pointer; }
+.jts-c.off { opacity: 0.35; }
+.jts-c.ph { box-shadow: inset 0 0 0 2px var(--tab-ink); }
+.jts-row-step { background: none; box-shadow: none; text-align: center; font: 600 10px/14px var(--font-print); color: var(--print-dim); cursor: default; height: 14px; }
+.jts-row-step.ph { color: var(--tab-ink); box-shadow: none; }
+.jts-row-on { height: 22px; }
+.jts-row-on.on { background: var(--value); }
+.jts-row-accent, .jts-row-main, .jts-row-aux { height: 40px; overflow: hidden; }
+.jts-row-main, .jts-row-aux { height: 56px; }
+.jts-fill { position: absolute; left: 2px; right: 2px; bottom: 0; background: var(--tab-ink); border-radius: 1px; pointer-events: none; }
+.jts-row-main .jts-fill { background: var(--value); bottom: auto; }
+.jts-row-aux .jts-fill { bottom: auto; }
+.jts-c.bip::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: #5d6f86; }
+.jts-row-ratchet { height: 20px; display: flex; gap: 2px; align-items: center; justify-content: center; }
+.jts-row-ratchet i { width: 4px; height: 11px; border-radius: 1px; background: #2b3648; pointer-events: none; }
+.jts-row-ratchet i.on { background: var(--print); }
+.jts-row-note { height: 40px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  border-top: 3px solid transparent; }
+.jts-row-note.gate { background: #123a44; }
+.jts-row-note.user { border-top-color: var(--print); }
+.jts-nm { font: 700 11.5px/1 var(--font-print); color: #5d6f86; pointer-events: none; }
+.jts-row-note.gate .jts-nm { color: var(--print); }
+.jts-fl { display: flex; gap: 3px; font: 800 9px/1 var(--font-print); color: #2b3648; pointer-events: none; }
+.jts-row-note.acc .jts-fl .a { color: var(--tab-ink); }
+.jts-row-note.sld .jts-fl .s { color: var(--value); }
+/* large (EXPAND) */
+.jts.big .jts-grid { grid-template-columns: 76px repeat(var(--n), minmax(0, 1fr)); gap: 4px; }
+.jts.big .jts-row-on { height: 40px; }
+.jts.big .jts-row-accent { height: 140px; }
+.jts.big .jts-row-ratchet { height: 36px; }
+.jts.big .jts-row-ratchet i { width: 7px; height: 20px; }
+.jts.big .jts-row-main, .jts.big .jts-row-aux { height: 170px; }
+.jts.big .jts-row-step { font-size: 12px; }
+
+/* the EXPAND overlay */
+jt-step-editor[hidden] { display: none; }
+jt-step-editor { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; }
+.jse-back { position: absolute; inset: 0; background: rgba(5, 8, 12, 0.72); }
+.jse-box { position: relative; width: min(1400px, 96vw); max-height: 94vh; overflow: auto; display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 14px 14px; background: linear-gradient(180deg, var(--panel-hi), var(--panel-lo)); box-shadow: 0 0 0 3px var(--panel-line), 0 20px 60px #000a; }
+.jse-head { display: flex; align-items: center; gap: 12px; }
+.jse-title { margin: 0; padding: 4px 16px 3px; background: var(--tab); color: var(--tab-ink); font: 800 12px/1.2 var(--font-print); letter-spacing: 0.14em;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 8px 100%); }
+.jse-sub { font: 600 12px/1.2 var(--font-print); color: var(--print-dim); }
+.jse-sp { flex: 1; }
+.jse-close { padding: 6px 12px; }
+.jse-body { display: flex; flex-direction: column; gap: 10px; }
+
+/* the bass piano roll */
+.jbr { display: flex; flex-direction: column; gap: 4px; padding: 8px; background: #0b111a; box-shadow: 0 0 0 3px var(--panel-line); }
+.jbr-head, .jbr-row { display: grid; grid-template-columns: 56px repeat(32, minmax(0, 1fr)); }
+.jbr-scroll { max-height: 52vh; overflow-y: auto; }
+.jbr-key { font: 600 10.5px/1 var(--font-print); color: var(--print-dim); padding-left: 4px; align-self: center; }
+.jbr-n { text-align: center; font: 600 10.5px/16px var(--font-print); color: var(--print-dim); }
+.jbr-n.ph { color: var(--tab-ink); }
+.jbr-n.off, .jbr-cell.off, .jbr-flag.off { opacity: 0.35; }
+.jbr-row { height: 20px; background: #16202f; border-bottom: 1px solid #0c121b; }
+.jbr-row.root { background: #1c2a3f; }
+.jbr-cell { position: relative; border-left: 1px solid #0c121b; cursor: pointer; }
+.jbr-cell.bar { border-left-color: #3b4f6e; }
+.jbr-cell.ph { background: rgba(242, 168, 59, 0.12); }
+.jbr-cell:hover { background: rgba(56, 214, 232, 0.12); }
+.jbr-note { position: absolute; inset: 2px 2px 2px 2px; background: var(--value); border-radius: 2px; pointer-events: none; }
+.jbr-note.acc { background: var(--tab-ink); }
+.jbr-note.sld { right: -3px; border-radius: 2px 0 0 2px; }
+.jbr-note.user { box-shadow: 0 0 0 2px var(--print); }
+.jbr-flags .jbr-row { background: none; border: 0; height: 22px; gap: 2px; }
+.jbr-flag { border-radius: 2px; background: #141c29; box-shadow: inset 0 0 0 1px var(--panel-line); cursor: pointer; margin: 2px 0; }
+.jbr-flag.ph { box-shadow: inset 0 0 0 2px var(--tab-ink); }
+.jbr-flag.gate.on { background: var(--value); }
+.jbr-flag.acc.on { background: var(--tab-ink); }
+.jbr-flag.slide.on { background: var(--print); }
+.jbr-msg { font: 600 11.5px/1.3 var(--font-print); color: var(--tab-ink); }
+.jbr-msg:empty { display: none; }
+

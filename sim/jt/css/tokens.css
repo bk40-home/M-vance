@@ -1,0 +1,78 @@
+/* From JT8000_Controller web/css/tokens.css (MIT, Kris, 19 Dec 2026), unchanged: the JT-80x0 web panel's look. */
+/* =============================================================================
+   tokens.css — JT-8000 design tokens (v3: navy fascia, black borders and
+   tabs with orange titles, light knob caps, cyan value light). Every colour, size and shadow in the UI comes from here,
+   so the whole look can be retuned in one file.
+
+   Light model: one light source, top-left. Raised parts get a light top edge
+   and a shadow down-right; recesses the opposite.
+   ============================================================================= */
+:root {
+  /* --- Fascia ------------------------------------------------------------- */
+  --panel:            #34496a;   /* navy-slate fascia */
+  --panel-hi:         #3d5478;   /* lit top of the fascia gradient */
+  --panel-lo:         #2b3d59;   /* bottom of the fascia gradient */
+  --panel-line:       #10141b;   /* black section borders */
+  --panel-line-hi:    rgba(255,255,255,0.10); /* light edge beside each border */
+  --case:             #24344d;   /* end cheeks / outer case */
+
+  /* --- Print -------------------------------------------------------------- */
+  --print:            #eef1f6;   /* white silkscreen legends */
+  --print-dim:        #a8b4c7;   /* scale numbers, ticks */
+  --tab:              #12161d;   /* section title tab (black) */
+  --tab-ink:          #f2a83b;   /* orange title text */
+
+  /* --- Value light (the "live" colour) ----------------------------------- */
+  --value:            #38d6e8;   /* cyan value arc / fader fill */
+  --value-hot:        #b8f6ff;   /* brighter while being changed */
+  --value-glow:       rgba(56,214,232,0.55);
+  --mod:              #ffffff;   /* modulation sweep */
+  --mod-glow:         rgba(180,246,255,0.8);
+  --arc-track:        rgba(10,18,30,0.55);
+
+  /* --- Controls ----------------------------------------------------------- */
+  --knob-1:           #3a3c41;   /* knurled skirt highlight */
+  --knob-2:           #0d0e10;   /* knurled skirt shade */
+  --knob-edge:        #0b0c0e;
+  --cap-1:            #eceef0;   /* light knob cap, lit top-left */
+  --cap-2:            #a3a7ad;
+  --border-w:         4px;       /* section border thickness */
+  --knob-pointer:     #ffffff;
+
+  --fader-slot:       #0c121c;
+  --fader-cap-1:      #2c2f35;
+  --fader-cap-2:      #0e0f12;
+  --fader-line:       #ffffff;
+
+  --button-1:         #26292f;
+  --button-2:         #121418;
+
+  /* --- Indicators -------------------------------------------------------- */
+  --led-on:           #fff1c2;   /* warm white */
+  --led-glow:         rgba(255,236,170,0.65);
+  --led-off:          #22262d;
+
+  --lcd-glass:        #05080c;
+  --lcd-ink:          #8fe9ff;   /* text on the display */
+  --lcd-trace:        #39d0e6;   /* waveform trace */
+  --lcd-dim:          #2a4b57;
+
+  /* --- Type --------------------------------------------------------------- */
+  --font-print:  "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+  --font-lcd:    "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --legend-size: 10px;
+  --legend-track: 0.04em;
+  --title-size:  11px;
+
+  /* --- Geometry (8 px grid) --------------------------------------------- */
+  --grid: 8px;
+  --knob-l: 46px;
+  --knob-m: 38px;
+  --knob-s: 30px;
+  --fader-h: 96px;
+
+  /* --- Shadows ------------------------------------------------------------ */
+  --shadow-raised: 1px 2px 3px rgba(0,0,0,0.55), 0 1px 1px rgba(0,0,0,0.7);
+  --shadow-knob:   2px 4px 6px rgba(0,0,0,0.55), 1px 1px 2px rgba(0,0,0,0.8);
+  --shadow-inset:  inset 1px 2px 3px rgba(0,0,0,0.85), inset -1px -1px 0 rgba(255,255,255,0.06);
+}

@@ -40,7 +40,7 @@ export class FM1 {
   // onProgram(n, ch): a Program Change from the FM-1 (PRESETS turned)
   // onSeq(msg): a DT1 of the sequencer's area 04 (a track, a clip, a head: ../seq-model.js; Kris 20 Nov)
   // onLive(msg): what the FM-1 plays: its MIDI clock, START / CONTINUE / STOP (CLK OUT on) and its keys' notes
-  //   (../mirror.js; Kris 22 Nov)
+  //   (../mirror.js; Kris 22 Nov), its pitch bend and mod wheel (CC 1: the page's wheels, Kris 19 Dec)
   constructor({ gapMs = GAP_MS, quietMs = QUIET_MS, onProgress = () => {}, onPorts = () => {},
                 onTemp = () => {}, onProgram = () => {}, onSeq = () => {}, onLive = () => {},
                 sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
@@ -111,7 +111,10 @@ export class FM1 {
   // from the FM-1: a Program Change (onProgram), a DT1 to what plays (onTemp), or the performance messages
   // (03 pp 00 / 40 / 42 / 70) of a read (kept here)
   onMidi(m) {
-    if (m[0] === 0xf8 || m[0] === 0xfa || m[0] === 0xfb || m[0] === 0xfc || ((m[0] & 0xe0) === 0x80 && m.length >= 3)) {
+    if (m[0] === 0xf8 || m[0] === 0xfa || m[0] === 0xfb || m[0] === 0xfc
+        || (m[0] >= 0x80 && m[0] < 0xf0 && (m[0] & 0xf0) !== 0xc0 && m.length >= ((m[0] & 0xf0) === 0xd0 ? 2 : 3))) {
+                                          // (+ every channel message but Program Change: notes, CCs, bend, pressure.
+                                          // The JT-80x0 page plays the sim with them when not linked, Kris 19 Dec)
       this.onLive(m); return;
     }
     if ((m[0] & 0xf0) === 0xc0 && m.length >= 2) { this.onProgram(m[1], m[0] & 15); return; }

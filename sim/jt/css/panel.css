@@ -1,0 +1,131 @@
+/* From JT8000_Controller web/css/panel.css (MIT, Kris, 19 Dec 2026), unchanged: the JT-80x0 web panel's look. */
+/* =============================================================================
+   panel.css — front panel arrangement (v4, system column 10 Dec 2026).
+   Fixed 1700×490 design canvas, scaled to the window by panel.js (decision 7).
+
+   The SYSTEM column (260) runs the full height on the left (S1a); the two
+   rows keep their 1408 px:
+     top     317 | 240 | 1fr (≈469) | 96 | 286     (the old 240 brand cell shared out)
+     bottom  226 | 468 | 300 | 150 | 1fr (≈264)    (unchanged)
+   ============================================================================= */
+html, body { margin: 0; background: #0f1520; }
+/* overflow-x on <html> only: on <body> it would make the BODY its own scroll
+   box (overflow-y becomes auto), whose scrollbar the guards below can't see. */
+html { overflow-x: hidden; }
+.stage { width: 100%; overflow: hidden; }
+.canvas {
+  width: 1700px; height: 490px; box-sizing: border-box; transform-origin: 0 0;
+  padding: 16px;
+  display: grid; grid-template-columns: 260px 1fr; grid-template-rows: 300px 1fr;
+  border-radius: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), inset 0 0 0 8px var(--case), 0 20px 40px rgba(0,0,0,0.5);
+}
+.row { display: grid; min-height: 0; }
+.row-top    { grid-column: 2; grid-row: 1; grid-template-columns: 317px 240px 1fr 96px 286px; }
+.row-bottom { grid-column: 2; grid-row: 2; grid-template-columns: 226px 468px 300px 150px 1fr; }
+
+/* Printed panel: neighbouring sections share one border line. */
+.row > .jt-section { margin: 0 calc(-1 * var(--border-w)) calc(-1 * var(--border-w)) 0; min-width: 0; }
+/* Outer frame: the whole panel sits inside one black border, like the hardware. */
+.canvas { outline: var(--border-w) solid var(--panel-line); outline-offset: -16px; }
+.row-bottom > .jt-section { padding-top: 28px; }
+.row-bottom jt-fader { --fader-h: 64px; }      /* short faders in the lower row, as on the hardware */
+
+/* Shared helpers */
+.jt-row.nowrap { flex-wrap: nowrap; gap: 8px; }
+.jt-row.spread { justify-content: space-between; flex-wrap: nowrap; }
+.jt-row.tight  { gap: 4px; flex-wrap: nowrap; }
+.stack { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.env-block { display: flex; flex-direction: column; width: max-content; }
+.env-block.wide { width: 100%; }
+
+/* --- SYSTEM column (S1a): screen, menu keys, patch/edit, wheels ----------- */
+.cell-sys {
+  grid-column: 1; grid-row: 1 / span 2; min-width: 0;
+  margin: 0 calc(-1 * var(--border-w)) calc(-1 * var(--border-w)) 0;   /* shares the rows' border line */
+  padding: 12px 14px 12px; gap: 8px;
+}
+.sys-brand { font: 800 22px/1 var(--font-print); letter-spacing: 0.08em; color: var(--print); opacity: 0.92;
+             text-shadow: 0 1px 1px rgba(0,0,0,0.5); }
+.sys-brand span { color: var(--tab-ink); }
+.sys-lcd { height: 150px; width: 100%; flex: none; }
+.sys-nav { display: grid; grid-template-columns: 1.25fr 1fr 0.7fr 0.7fr 1.25fr; gap: 5px; }
+.sys-nav .hw-btn { padding: 6px 0; font-size: 9px; }
+.sys-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 4px; }
+.sys-grid .ext-toggle { margin: 0; align-self: stretch; justify-content: center; padding: 7px 0; }
+.sys-perf { margin-top: auto; display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.sys-oct { display: flex; flex-direction: column; align-items: stretch; gap: 6px; width: 64px; padding-bottom: 16px; }
+.sys-oct .hw-btn { padding: 7px 0; }
+.sys-oct-val { text-align: center; font: 600 12px/1 var(--font-lcd); color: var(--lcd-ink);
+               background: var(--lcd-glass); border-radius: 2px; padding: 5px 0;
+               box-shadow: inset 0 1px 3px rgba(0,0,0,0.9); }
+.hw-btn {
+  padding: 7px 0; border: 0; border-radius: 2px; cursor: pointer;
+  font: 700 10px/1 var(--font-print); letter-spacing: 0.06em; color: var(--print);
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
+  box-shadow: var(--shadow-raised), 0 0 0 1.5px #07080a;
+}
+.hw-btn:active { transform: translateY(1px); box-shadow: 0 0 0 1.5px #07080a, inset 0 1px 3px rgba(0,0,0,0.7); }
+.ext-toggle {
+  margin-top: auto; align-self: flex-start; display: flex; align-items: center; gap: 8px;
+  padding: 7px 12px; border: 0; border-radius: 2px; cursor: pointer;
+  font: 700 10px/1 var(--font-print); letter-spacing: 0.06em; color: var(--print);
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
+  box-shadow: var(--shadow-raised), 0 0 0 1.5px #07080a;
+}
+
+/* --- Extended panel: same style, sections flow and wrap ------------------ */
+.ext-stage { margin-top: 10px; }
+.canvas.ext { width: 1700px; height: auto; transform-origin: 0 0; display: flex; flex-direction: column; }
+.ext-row { display: flex; }
+/* Tab strip: black hardware-style buttons with an LED, like the EXTENDED button. */
+.ext-tabs { display: flex; gap: 6px; padding: 0 0 12px; }
+.ext-tab {
+  display: flex; align-items: center; gap: 7px; padding: 6px 12px; border: 0; border-radius: 2px; cursor: pointer;
+  font: 700 10px/1 var(--font-print); letter-spacing: 0.06em; color: var(--print);
+  background: linear-gradient(180deg, var(--button-1), var(--button-2));
+  box-shadow: var(--shadow-raised), 0 0 0 1.5px #07080a;
+}
+.ext-tab[aria-selected="true"] { color: var(--tab-ink); }
+.ext-page[hidden] { display: none; }
+.ext-page > .ext-row > .jt-section { padding-top: 28px; }
+.ext jt-fader { --fader-h: 64px; }          /* short faders on the extended panel */
+.ext-row > .jt-section { margin: 0 calc(-1 * var(--border-w)) calc(-1 * var(--border-w)) 0; flex: 1 1 auto; }
+
+/* --- Top row: two fixed tiers per section --------------------------------
+   tier1 = display / first knob row, fixed height; tier2 starts on the same
+   line in every section, so all second-row legends and fader slots align. */
+.row-top .tier1 { height: 104px; flex: none; align-items: flex-start; }
+.row-top .tier2 { margin-top: 12px; align-items: flex-start; }
+/* OSC 1 without the screen: CTRL 1 / CTRL 2 spread under the first tier. */
+.s-osc1 .osc1-ctrls { justify-content: space-around; }
+
+/* Filter selectors: TYPE over ENGINE in one narrow column. */
+.sel-stack { gap: 8px; align-items: flex-start; }
+
+/* ADSR outline is printed just above the A/D/S/R legends, so those legends
+   stay on the same baseline as every other fader legend. */
+.env-block { position: relative; }
+.env-block > .adsr-print { position: absolute; left: 0; right: 0; top: -12px; width: auto; margin: 0 4px; }
+
+/* --- Drive column --------------------------------------------------------- */
+.s-drive { padding-left: 6px; padding-right: 6px; }
+
+/* --- Amp ------------------------------------------------------------------ */
+.s-amp .jt-row.spread { padding: 0 4px; }
+
+
+.s-fx, .s-tone { padding-left: 6px; padding-right: 6px; }
+.ext .jt-row.tight { gap: 10px; }
+body.in-plugin .hint { display: none; }
+/* Scrollbar feedback guard: the canvas scales to the page width, and a
+   scrollbar appearing narrows the page, which shrinks the canvas, which
+   removes the scrollbar ... = the panel "shakes". So:
+   - in the plugin with EXTENDED closed the panel fits the window exactly
+     (the editor keeps the aspect), so no scrollbar at all;
+   - whenever scrolling is possible the gutter is always reserved, so the
+     width never changes when the scrollbar comes and goes. */
+html.in-plugin:not(.ext-open) { overflow-y: hidden; }
+html.ext-open, html:not(.in-plugin) { scrollbar-gutter: stable; }
+.hint { margin: 10px 16px; font: 12px/1.4 var(--font-print); color: #8b97aa; }
+.hint a { color: var(--value); }

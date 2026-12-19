@@ -27,6 +27,13 @@ static uint32_t xf_dt1(uint8_t *out, uint32_t addr, const uint8_t *d, uint32_t l
 
 uint32_t mv_xfer_dt1(uint8_t *out, uint32_t addr, const uint8_t *d, uint32_t len) { return xf_dt1(out, addr, d, len); }
 
+void mv_xfer_settings(const mv_engine_t *e, uint8_t *out)
+{
+    uint32_t k;
+    for (k = 0; k < MV_RV_N; k++) out[k] = e->rvb[k];
+    out[MV_RV_N] = e->outg;
+}
+
 int mv_xfer_check(const uint8_t *body, uint32_t n)
 {
     uint32_t i;
@@ -123,7 +130,10 @@ uint32_t mv_xfer_rx(mv_xfer_t *x, mv_prog_t *g, mv_engine_t *e, const uint8_t *b
     if (cmd < 0) return MV_XF_BAD;
     if (body[4] == 0x11u) {                     /* RQ1: a dump to send (one at a time: a new one replaces it) */
         if (n != 14u) return MV_XF_BAD;
-        if (a[0] == A_PERF && a[1] < MV_NPROG) {
+        x->dump_set = 0;
+        if (a[0] == A_TEMP && a[1] == 0x00u && a[2] == MV_XF_AREA_SET) {   /* the settings: one DT1 (no link) */
+            x->dump_pp = 0; x->dump_n = 1; x->dump_temp = 0; x->dump_set = 1;
+        } else if (a[0] == A_PERF && a[1] < MV_NPROG) {
             uint32_t nn = body[10] ? body[10] : 1u;   /* the size's pp digit: how many performances */
             if (a[1] + nn > MV_NPROG) nn = MV_NPROG - a[1];
             x->dump_pp = a[1]; x->dump_n = (uint8_t)nn; x->dump_temp = 0;
@@ -136,6 +146,16 @@ uint32_t mv_xfer_rx(mv_xfer_t *x, mv_prog_t *g, mv_engine_t *e, const uint8_t *b
     }
     if (body[4] != 0x12u) return MV_XF_NONE;    /* DT1 only from here */
     len = n - 10u;                              /* 41 dev 00 06 12 + 4 address .. data .. sum */
+    if (a[0] == A_TEMP && a[1] == 0x00u && a[2] == MV_XF_AREA_SET) {   /* the settings, in range as the panel has them
+                                                   (REVERB 0..127, FREEZE 0 / 1, OUT GAIN 0..2); bytes past 07 ignored */
+        for (i = 0; i < len && a[3] + i < MV_XF_SET_N; i++) {
+            uint32_t k = a[3] + i, v = body[9u + i];
+            if (k < MV_RV_N) e->rvb[k] = (uint8_t)(k == MV_RV_FREEZE ? (v ? 1u : 0u) : v);
+            else e->outg = (uint8_t)(v < MV_OUTG_N ? v : MV_OUTG_N - 1u);
+        }
+        x->rx_n++;
+        return MV_XF_SET;
+    }
     if (a[0] == A_TEMP && a[1] == 0x00u) {      /* what plays: the engine's own copies */
         mv_patch_t up = e->patch, lo = e->lower;
         uint8_t pf[MV_PROG_PERF];
@@ -172,6 +192,12 @@ uint32_t mv_xfer_next(mv_xfer_t *x, const mv_prog_t *g, const mv_engine_t *e, ui
     uint8_t pf[MV_PROG_PERF], com[20];
     uint32_t base, i, len;
     if (!x->dump_n || cap < MV_XF_MSG_MAX) return 0;
+    if (x->dump_set) {                          /* the settings (area 72): one message */
+        uint8_t st[MV_XF_SET_N];
+        mv_xfer_settings(e, st);
+        x->dump_set = 0; x->dump_n = 0; x->tx_n++;
+        return xf_dt1(out, (uint32_t)A_TEMP << 24 | (uint32_t)MV_XF_AREA_SET << 8, st, MV_XF_SET_N);
+    }
     if (x->dump_temp) {
         up = &e->patch; lo = &e->lower; base = (uint32_t)A_TEMP << 24;
         for (i = 0; i < MV_PROG_PERF; i++) pf[i] = e->perf[i];

@@ -554,7 +554,7 @@ static int bank_ask;
  * lost, USB holds only one) */
 #if MV_XFER
 #define XFER_HOLD 1500u
-static mv_xfer_t xfer = {0, 0, 0xFF, 0, 0, 0, 0, 0};
+static mv_xfer_t xfer = {0, 0, 0xFF, 0, 0, 0, 0, 0, 0};
 static uint32_t xfer_t, xfer_slots;             /* xfer_slots: a slot (or a dump) is in this transfer: the screen */
 static int xfer_busy(void) { return xfer_t && fm1_ms - xfer_t < XFER_HOLD; }
 static void prog_to_engine(uint32_t n);
@@ -566,17 +566,21 @@ static void prog_to_engine(uint32_t n);
  *   link_up / link_lo / link_pf  what the page has (the sound as last sent to it, or as it last wrote it)
  *   link_report (main loop)      the first region that differs from the engine: one DT1 from its first changed byte
  *                                to its last, a pass (the upper patch 01 00 40.., the lower 01 00 42.., the 16
- *                                performance bytes 01 00 70..: the addresses the page writes with, mv_xfer.h)
+ *                                performance bytes 01 00 70..: the addresses the page writes with, mv_xfer.h; and
+ *                                the settings 01 00 72.., REVERB and OUT GAIN: Kris 19 Dec 2026, F2. The page reads
+ *                                those itself, RQ1 01 00 72, so a new link counts it as having them as they are)
  * Not linked (no page, or it went quiet): one test a pass, nothing sent, the CCs as always. Nothing kept in flash, no
  * panel setting: a DAW that never reads what plays never sees these messages */
 #define LINK_HOLD 30000u                        /* ms after the last read of what plays: the link lapses */
 static uint32_t link_t;                         /* fm1_ms of that read (0: not linked) */
-static uint8_t link_up[MV_PATCH_BYTES], link_lo[MV_PATCH_BYTES], link_pf[MV_PROG_PERF];
+static uint8_t link_up[MV_PATCH_BYTES], link_lo[MV_PATCH_BYTES], link_pf[MV_PROG_PERF], link_st[MV_XF_SET_N];
+static uint32_t set_dirty;                      /* the page wrote the settings (area 72): the main loop keeps them */
 static void link_sync(void)                     /* the page has what plays now */
 {
     uint32_t i;
     for (i = 0; i < MV_PATCH_BYTES; i++) { link_up[i] = eng.patch.b[i]; link_lo[i] = eng.lower.b[i]; }
     for (i = 0; i < MV_PROG_PERF; i++) link_pf[i] = eng.perf[i];
+    mv_xfer_settings(&eng, link_st);
 }
 /* the page wrote what plays (DT1 01 00, body: the bytes between F0 and F7): it has the bytes it wrote, as the engine
  * took them (in range). Only those: a change of the panel's not reported yet stays to report */
@@ -589,6 +593,10 @@ static void link_took(const uint8_t *body, uint32_t n)
         for (i = (area & 1u) * 128u + off; i < MV_PATCH_BYTES && len; i++, len--) have[i] = now[i];
     } else if (area == MV_XF_AREA_EXT) {
         for (i = off; i < MV_PROG_PERF && len; i++, len--) link_pf[i] = eng.perf[i];
+    } else if (area == MV_XF_AREA_SET) {        /* the settings, as the engine took them */
+        uint8_t st[MV_XF_SET_N];
+        mv_xfer_settings(&eng, st);
+        for (i = off; i < MV_XF_SET_N && len; i++, len--) link_st[i] = st[i];
     } else if (area == 0x00u) {                 /* common: the name (the upper's 0..15), KEY MODE, SPLIT, BALANCE */
         for (i = off; i < off + len; i++) {
             if (i < 16u) link_up[i] = eng.patch.b[i];
@@ -610,13 +618,15 @@ static void link_open(void)                     /* (the dump that follows brings
 /* one DT1 for the changed bytes of the first region that differs, if any; the page then has them */
 static void link_report(void)
 {
-    static const struct { uint8_t area; uint8_t *have; uint32_t n; } R[3] = {
-        {0x40u, link_up, MV_PATCH_BYTES}, {0x42u, link_lo, MV_PATCH_BYTES}, {MV_XF_AREA_EXT, link_pf, MV_PROG_PERF}};
+    static const struct { uint8_t area; uint8_t *have; uint32_t n; } R[4] = {
+        {0x40u, link_up, MV_PATCH_BYTES}, {0x42u, link_lo, MV_PATCH_BYTES}, {MV_XF_AREA_EXT, link_pf, MV_PROG_PERF},
+        {MV_XF_AREA_SET, link_st, MV_XF_SET_N}};
     static uint8_t msg[MV_XF_MSG_MAX], now[MV_PATCH_BYTES];
     uint32_t k, i, lo, hi;
     if (fm1_ms - link_t >= LINK_HOLD) { link_t = 0; return; }   /* the page went quiet: unlinked */
-    for (k = 0; k < 3u; k++) {
-        for (i = 0; i < R[k].n; i++)            /* the region as it is (perf is volatile: read once, here) */
+    for (k = 0; k < 4u; k++) {
+        if (k == 3u) mv_xfer_settings(&eng, now);   /* the settings (REVERB, OUT GAIN) */
+        else for (i = 0; i < R[k].n; i++)            /* the region as it is (perf is volatile: read once, here) */
             now[i] = k == 0u ? eng.patch.b[i] : k == 1u ? eng.lower.b[i] : eng.perf[i];
         for (lo = 0; lo < R[k].n && now[lo] == R[k].have[lo]; lo++) {}
         if (lo == R[k].n) continue;             /* this region: the same */
@@ -649,6 +659,12 @@ static void app_sysex(const uint8_t *p, uint32_t n)   /* platform_poll: main loo
     }
 #endif
     r = mv_xfer_rx(&xfer, &prog, &eng, p, n);
+    if (r & MV_XF_SET) {                        /* the settings written (area 72): heard now, kept in flash as a
+                                                   panel change is (the main loop); a linked page has what it wrote */
+        set_dirty = 1;
+        if (link_t) link_took(p, n);
+        return;
+    }
     if (!(r & (MV_XF_SLOT | MV_XF_TEMP | MV_XF_REQ))) return;   /* (not ours, or refused: nothing changed) */
     if (!xfer_busy()) {                         /* a new transfer: its counts from here */
         xfer.rx_n = (uint16_t)(r & MV_XF_REQ ? 0u : 1u);
@@ -658,7 +674,7 @@ static void app_sysex(const uint8_t *p, uint32_t n)   /* platform_poll: main loo
     xfer_t = fm1_ms;
     /* the transfer screen: a slot written or read. An audition alone keeps the screen as it is, and so does a read of
      * what plays (Kris 13 Nov, Part B 3a: the bank editor's link reads it every 20 s; it must not flash the screen) */
-    if ((r & MV_XF_SLOT) || ((r & MV_XF_REQ) && !xfer.dump_temp)) xfer_slots = 1;
+    if ((r & MV_XF_SLOT) || ((r & MV_XF_REQ) && !xfer.dump_temp && !xfer.dump_set)) xfer_slots = 1;
     if ((r & MV_XF_REQ) && xfer.dump_temp) link_open();   /* a read of what plays: the page links (or renews) */
     if ((r & MV_XF_TEMP) && link_t) link_took(p, n);   /* the page wrote what plays: it has those bytes (no echo) */
     if ((r & MV_XF_SLOT) && xfer.last_slot == ui.cur) prog_to_engine(ui.cur);   /* the program playing: heard now */
@@ -1287,6 +1303,14 @@ pass:
             }
             b = 0;                              /* (nothing else reaches the panel this pass) */
         }
+#if MV_XFER
+        if (set_dirty) {                        /* the page wrote REVERB / OUT GAIN (area 72): kept in flash */
+            set_dirty = 0;
+            for (k = 0; k < MV_RV_N; k++) set.rv[k] = eng.rvb[k];
+            set.outg = (uint8_t)(eng.outg + 1u);   /* (stored + 1) */
+            dirty = 1; t_change = fm1_ms;
+        }
+#endif
         if (bank_dirty || seqf_dirty) { bank_dirty = 0; seqf_dirty = 0; dirty = 1; t_change = fm1_ms; }   /* the
                                                    bank's id, LENGTH's conversion: kept in flash */
         ui.clk_ext = clk_bpm != 0u;             /* SELECT: TEMPO unless a MIDI clock sets the tempo (mv_ui_input) */

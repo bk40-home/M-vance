@@ -66,3 +66,38 @@ EMSCRIPTEN_KEEPALIVE int wsim_goto(int i)
     if (r > 0) wsim_page_moved = 1;             /* mvance.c's loop: the screen cleared and the page drawn */
     return r;
 }
+
+#if MV_UI_KIT
+/* ---- a page's knob cell, as the kit draws it (Kris 19 Dec 2026: the JT-80x0 page's GLOBALS tab shows the FM-1's
+ * settings as knobs and selectors with their values, sim/globals-panel.js). mv_kui.c kui_knob fills the cell the
+ * screen draws for page i, column col: what kind of control (KIT_W_*), its angle (0..3840 along the sweep), the
+ * centre of a centred one, a choice's count and the one chosen, the label and the value as text. JS edits it as a tile
+ * does: wsim_goto(i), then wsim_enc(KNOB1 + col, detents). Read only: nothing in the app changes.
+ * Returns the cell (layout below: five int32, then lab[16], val[16]), or 0 (no such page or column). */
+typedef struct {
+    int32_t w, n, idx, v, c;                    /* KIT_W_*, choices, the one chosen, angle, centre angle */
+    char lab[16], val[16];                      /* the label and the value as the screen shows them (0-terminated) */
+} wsim_cell_t;
+static wsim_cell_t wsim_cell_buf;
+static void cell_text(char *d, const char *s)   /* s into d[16], cut to 15, 0-terminated (d was cleared) */
+{
+    uint32_t i;
+    for (i = 0; s && s[i] && i < 15u; i++) d[i] = s[i];
+}
+EMSCRIPTEN_KEEPALIVE wsim_cell_t *wsim_cell(int i, int col)
+{
+    kit_knob_t k;
+    const mv_ui_t *was = KU.u;
+    if (i < 0 || (uint32_t)i >= mv_ui_npages() || col < 0 || col > 3) return 0;
+    KU.u = &ui;                                 /* (the live panel: kui_choice reads its settings through KU.u) */
+    kui_knob(PAGES[i].p[col], 0, 0, &k);
+    KU.u = was;
+    wsim_cell_buf.w = k.w; wsim_cell_buf.n = k.n; wsim_cell_buf.idx = k.idx;
+    wsim_cell_buf.v = k.v; wsim_cell_buf.c = k.c;
+    memset(wsim_cell_buf.lab, 0, sizeof wsim_cell_buf.lab);
+    memset(wsim_cell_buf.val, 0, sizeof wsim_cell_buf.val);
+    cell_text(wsim_cell_buf.lab, k.lab);
+    cell_text(wsim_cell_buf.val, k.val);
+    return &wsim_cell_buf;
+}
+#endif

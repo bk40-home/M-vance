@@ -116,6 +116,32 @@ def main():
             check(dump == ident, f"the identity reply to device {dev:02X}h ({dump.hex()})")
         _, dump = run(exe, tmp, "idother", "100 syx $T/i.syx\n1000 end\n", {"i.syx": bytes([0xF0, 0x7E, 0x05, 0x06, 0x01, 0xF7])})
         check(dump == b"", "another device id: no answer")
+        # 6. the settings, area 72 (Kris 19 Dec 2026, F2): a read is one DT1 of 8 bytes (no link: nothing reported
+        # after it); a write is held in range (FREEZE 5 -> 1, OUT GAIN 7 -> 2), heard, kept in flash 2 s on; linked,
+        # a panel turn of REVERB is reported (01 00 72), and the page's own write is not echoed
+        rqs = rq1([0x01, 0, 0x72, 0], [0, 0, 0, 8])
+        st_of = lambda m: list(m[10:-2]) if m[6:10] == bytes([1, 0, 0x72, 0]) else None
+        _, dump = run(exe, tmp, "st0", "100 syx $T/r.syx\n2000 end\n", {"r.syx": rqs})
+        d = msgs(dump)
+        check(len(d) == 1 and st_of(d[0]) is not None and len(st_of(d[0])) == 8,
+              f"a settings read: one DT1 to 01 00 72 of 8 bytes ({[m.hex() for m in d]})")
+        w = dt1([0x01, 0, 0x72, 0], [100, 10, 20, 30, 40, 50, 5, 7])
+        out, dump = run(exe, tmp, "st1", "100 syx $T/w.syx\n500 syx $T/r.syx\n4000 end\n", {"w.syx": w, "r.syx": rqs})
+        d = msgs(dump)
+        check(len(d) == 1 and st_of(d[0]) == [100, 10, 20, 30, 40, 50, 1, 2],
+              f"a settings write, held in range, reads back ({[st_of(m) for m in d]})")
+        check(any("settings" in ln and "saved" in ln and int(ln.split()[0]) >= 2100 for ln in out.splitlines()),
+              "the settings written are kept in flash (2 s after)")
+        check(not any("blob" in ln for ln in out.splitlines()), "a settings write saves no program")
+        link = rq1([0x01, 0, 0, 0], [0, 0, 0x10, 0])
+        _, dump = run(exe, tmp, "st2", "100 syx $T/l.syx\n1000 enc 5 3\n2000 syx $T/w.syx\n3000 end\n",
+                      {"l.syx": link, "w.syx": w})
+        d = msgs(dump)
+        reps = [st_of(m) for m in d[4:] if st_of(m) is not None]
+        check(len(d) >= 5 and len(reps) == 1, f"linked: a REVERB turn on the panel is reported once, the page's write "
+              f"is not echoed ({[m[6:10].hex() for m in d]})")
+        _, dump = run(exe, tmp, "st3", "100 syx $T/r.syx\n1000 enc 5 3\n2000 end\n", {"r.syx": rqs})
+        check(len(msgs(dump)) == 1, "a settings read does not link: a turn after it is not reported")
         # the factory dump for tests/library_test.js: the library page's adapter reads the firmware's own bytes
         out = ROOT / "build/unit/host_factory_dump.syx"
         out.parent.mkdir(parents=True, exist_ok=True)
