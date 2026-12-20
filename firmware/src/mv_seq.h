@@ -42,6 +42,8 @@
  *            MV_SEQ_PT_GAP ticks while a knob turns (the last value of a turn still lands). Touch to replace: while
  *            a CC's knob turns (MV_SEQ_NTOUCH at once; let go after MV_SEQ_PT_HOLD ticks without a move) its old
  *            points are erased as the playhead reaches them. CLEAR takes ALL, NOTES or AUTO (MV_SQC_*)
+ *            RAMPS (Kris 19 Dec, mv_ramp.h): a point's tick offset inside its grid step is its SHAPE (0 STEP, as
+ *            every point before; 1 LIN, 2 EXP, 3 LOG). Here it is only a tick: the point plays there, as any point
  *   EVENTS   4 bytes: tick, note, velocity (0 = note-off; MV_SEQ_PT set: a point). Kept sorted by tick (at the same
  *            tick, in the order they were written). MV_SEQ_NEV a track (512: 2 KB); a note-on is only written when there is room for it and
  *            for the note-offs still to come, so the cap never leaves a note hanging

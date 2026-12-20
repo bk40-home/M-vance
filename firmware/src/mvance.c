@@ -81,6 +81,7 @@ static int fk_ble_state(void) { return FK_BLE_OFF; }
 #include "mv_clip.c"                           /* the sequencer's clips (Kris 6 Nov, phase 3): saves with platform.c */
 #include "mv_sedit.c"                          /* SEQ EDIT: a track's notes edited (Kris 16 Dec) */
 #include "mv_link.c"                           /* the programs' sequence links (Kris 16 Dec): flash slot 2 */
+#include "mv_ramp.c"                           /* the automation's ramps between points (Kris 19 Dec) */
 #endif
 #define MV_SEQX (MV_XFER && MV_SEQ)            /* the editor page's sequence transfer (mv_seqx.h, Kris 20 Nov) */
 #if MV_SEQX
@@ -495,11 +496,50 @@ static uint32_t seqx_dirty;                     /* a track it wrote: its LENGTH 
 static mv_patch_t au_snap[2] __attribute__((section(".pool")));   /* both parts' sound at PLAY (main loop only) */
 static uint8_t au_moved[2][16];                 /* a bit a CC: a point moved it this run */
 static uint8_t au_run;                          /* the transport as last seen here */
+/* RAMPS (Kris 19 Dec: claude/jt80x0-seq-cc-ramps-proposal-2026-12-19.md, 2a, the recommendations; mv_ramp.h): a
+ * shaped point lands as a STEP point does, then opens a ramp to its CC's next point. The ramp moves its CC here, a
+ * main-loop pass at a time, through the same path as a point. Its end is found again whenever the events change
+ * (seq.ver: a CLEAR, an edit, a recording, a LOAD), and the ramp goes when its start point has. STOP, a program
+ * change, MUTE, a live knob's takeover and the CC's next point end it */
+static mv_ramp_tb_t au_rmp[2];                  /* each part's ramps */
+static uint32_t au_rver;                        /* seq.ver their ends were found at */
+static const uint8_t au_part[2] = {0, 1};       /* (mv_ramp_run's ctx: the part) */
 static void auto_forget(void)                   /* the sound as it is now: the one STOP goes back to */
 {
     uint32_t i;
     for (i = 0; i < 16u; i++) au_moved[0][i] = au_moved[1][i] = 0;
     au_snap[0] = eng.patch; au_snap[1] = eng.lower;
+    mv_ramp_clear(&au_rmp[0]); mv_ramp_clear(&au_rmp[1]);   /* (a ramp of the old sound ends) */
+}
+/* a CC into part p's sound, as a point plays it (STOP puts it back) */
+static void au_apply(uint32_t p, uint32_t cc, uint32_t v)
+{
+    au_moved[p][cc >> 3] |= (uint8_t)(1u << (cc & 7u));
+    (void)mv_cc_apply(p ? &eng.lower : &eng.patch, cc, v);
+}
+static void au_ramp_apply(void *ctx, uint32_t cc, uint32_t v) { au_apply(*(const uint8_t *)ctx, cc, v); }
+/* part p's ramps: ended by MUTE or a takeover; their ends found (again, when the events moved); then moved on */
+static void au_ramps(uint32_t p, uint32_t verchg)
+{
+    const mv_seq_track_t *T = &eng.seq.t[p];
+    mv_ramp_tb_t *b = &au_rmp[p];
+    uint32_t k, len = *(const volatile uint16_t *)&T->len, now = *(const volatile uint16_t *)&T->tick;
+    if (eng.seqb[MV_SQ_MUTE(p)]) { mv_ramp_clear(b); return; }
+    for (k = 0; k < MV_RAMP_N; k++) {
+        mv_ramp_t *r = &b->r[k];
+        uint32_t v = eng.seq.ver, t1 = 0, v1 = 0, ok;
+        if (!r->used) continue;
+        if (eng.au_take[p][r->cc >> 3] >> (r->cc & 7u) & 1u) { r->used = 0; continue; }   /* (the knob has it) */
+        if (verchg) r->need = 1;
+        if (!r->need) continue;
+        ok = T->rom ? (uint32_t)mv_ramp_find(0, 0, T->rom, T->rom_bytes, len, r->tick, r->cc, &t1, &v1)
+                    : (uint32_t)mv_ramp_find(T->ev, T->n < MV_SEQ_NEV ? T->n : MV_SEQ_NEV, 0, 0, len, r->tick, r->cc,
+                                             &t1, &v1);
+        if (eng.seq.ver != v) continue;         /* (the ISR wrote meanwhile: the next pass) */
+        if (!ok) r->used = 0;                   /* (its start point gone, or the CC's only one) */
+        else (void)mv_ramp_end(r, t1, v1, len);
+    }
+    if (len) mv_ramp_run(b, (now + len - 1u) % len, len, au_ramp_apply, (void *)&au_part[p]);
 }
 static void auto_play(void)
 {
@@ -522,13 +562,14 @@ static void auto_play(void)
             for (i = 0; i < 16u; i++) eng.au_take[p][i] = 0;
     while ((m = mv_engine_point(&eng)) >= 0) {
         uint32_t cc = (uint32_t)m >> 7 & 127u, v = (uint32_t)m & 127u, id = MV_CC_PARAM[cc];
-        mv_patch_t *t;
         p = (uint32_t)m >> 14 & 1u;
         if (eng.au_take[p][cc >> 3] >> (cc & 7u) & 1u || id == MV_NONE) continue;
-        t = p ? &eng.lower : &eng.patch;
-        au_moved[p][cc >> 3] |= (uint8_t)(1u << (cc & 7u));   /* (STOP puts it back) */
-        (void)mv_cc_apply(t, cc, v);
+        au_apply(p, cc, v);                     /* (every point lands: a shaped one too, then ramps from there) */
+        (void)mv_ramp_open(&au_rmp[p], cc, (uint32_t)m >> 17, v);   /* (a STEP point: only ends the CC's ramp) */
     }
+    i = eng.seq.ver != au_rver;
+    au_rver = eng.seq.ver;
+    for (p = 0; p < 2u; p++) au_ramps(p, i);
 }
 #else
 static void auto_forget(void) {}

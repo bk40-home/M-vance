@@ -18,8 +18,8 @@
 //   the list     tools/clips/clips.txt as the tool reads it (Kris 21 Nov: mvance-factory-clip-picker-proposal-
 //                2026-11-21.md, 2a 3a 4a): parseList / writeList, #!only, a part's name (nameOf: the tool's name_of),
 //                the folder's path order (toolOrder) and selectParts: which parts the tool builds, in F order (collect)
-import { PPQN, BAR, MAXBAR, QGRID, PT, PT_GRID, eventsOf, withPoints, pointsOf, notesOf as clipNotes } from './seq-model.js?v=20261219204027';
-import { SOUND_CCS } from './seq-ccs.js?v=20261219204027';
+import { PPQN, BAR, MAXBAR, QGRID, PT, PT_GRID, eventsOf, withPoints, pointsOf, rampValue, notesOf as clipNotes } from './seq-model.js?v=20261220193356';
+import { SOUND_CCS } from './seq-ccs.js?v=20261220193356';
 const PT_GAP = 8;                          // one point a CC per this many ticks at most (MV_SEQ_PT_GAP)
 
 // ---- reading (mid2clip.py read_mid + notes_of) ----
@@ -104,6 +104,42 @@ export function pointsOfMid(ccs, div, sound = SOUND_CCS) {
   return out.filter((x) => n.get(x[1]) > 1).sort(cmpTuple);
 }
 
+// ---- ramps (Kris 20 Dec: claude/jt80x0-fclips-cc-reduce-proposal-2026-12-20.md; mid2clip.py ramps): a CC's dense run
+// of points (each within RAMP_GAP ticks of the last) becomes shaped points: from each point the LIN / EXP / LOG ramp
+// that reaches furthest with every point it replaces within RAMP_TOL; points further apart stay ----
+export const RAMP_GAP = 32, RAMP_TOL = 2;
+// one CC's points [[tick on the grid, value]] in order -> [[tick + shape, value]]
+export function ramps(points) {
+  const out = [], n = points.length;
+  let i = 0;
+  while (i < n) {
+    let best = i + 1, shape = 0;
+    const [t0, v0] = points[i];
+    let end = i + 1;                       // (the dense run from i: its points RAMP_GAP apart at most)
+    while (end < n && points[end][0] - points[end - 1][0] <= RAMP_GAP) end++;
+    for (const s of [1, 2, 3]) {           // LIN, EXP, LOG: the furthest (the first on a tie); every end in the run
+      let last = -1;                       // tried (a short span can miss where a long one fits)
+      for (let j = i + 2; j < end; j++) {
+        const [tj, vj] = points[j];
+        let ok = true;
+        for (let k = i + 1; k < j && ok; k++) ok = Math.abs(rampValue(v0, vj, points[k][0] - t0, tj - t0, s) - points[k][1]) <= RAMP_TOL;
+        if (ok) last = j;
+      }
+      if (last > best) { best = last; shape = s; }
+    }
+    out.push([t0 + shape, v0]);
+    i = shape ? best : i + 1;
+  }
+  return out;
+}
+// events [[tick, kind, n, v]] with each CC's points (kind 1) made ramps
+function rampEvents(ev) {
+  const pts = ev.filter((e) => e[1] === 1), rest = ev.filter((e) => e[1] !== 1);
+  for (const c of [...new Set(pts.map((e) => e[2]))].sort((a, b) => a - b))
+    for (const [t, v] of ramps(pts.filter((e) => e[2] === c).map((e) => [e[0], e[3] & 127]).sort(cmpTuple))) rest.push([t, 1, c, PT | v]);
+  return rest;
+}
+
 // ---- the loop (mid2clip.py period + clip_of, no override) ----
 export function period(notes, start, nbars) {
   const bars = Array.from({ length: nbars }, () => []);
@@ -120,8 +156,9 @@ export function autoLoop(notes) {
   if (bars > MAXBAR) { bars = MAXBAR; how = `first ${MAXBAR}`; }
   return { start, bars, how, span };
 }
-// the tool's events for a part: [[tick, note, vel]] (over: { start, bars } folds, as a clips.txt line; else autoLoop)
-export function clipOf(notes, over = null, points = []) {
+// the tool's events for a part: [[tick, note, vel]] (over: { start, bars } folds, as a clips.txt line; else autoLoop;
+// ramp false: the points as before, mid2clip.py --no-ramps)
+export function clipOf(notes, over = null, points = [], ramp = true) {
   let start, bars, kept;
   if (over) {
     start = over.start * BAR; bars = over.bars;
@@ -146,8 +183,9 @@ export function clipOf(notes, over = null, points = []) {
     seen.add(`${tp}:${c}`);
     ev.push([tp, 1, c, PT | v]);
   }
-  ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);   // note-offs, points, note-ons (stable: as Python's sort)
-  return { bars, events: ev.map(([t, , n, v]) => [t, n, v]), kept: kept.length };
+  const all = ramp ? rampEvents(ev) : ev;
+  all.sort((x, y) => x[0] - y[0] || x[1] - y[1]);   // note-offs, points, note-ons (stable: as Python's sort)
+  return { bars, events: all.map(([t, , n, v]) => [t, n, v]), kept: kept.length };
 }
 
 // ---- the page's cut ----
@@ -165,11 +203,17 @@ export function trim(notes, opts, points = []) {
     const len = Math.max(1, Math.min(b - a, loop - 1 - t));   // (cut at the loop's end, as the tool: no wrap)
     out.push({ t, len, n, v });
   }
-  const pts = [];                          // the automation, cut as the notes (not transposed, not quantized)
+  const cut = [];                          // the automation, cut as the notes (not transposed, not quantized) ..
   for (const [a, c, v] of points) {
     let t = a - s;
     if (t < 0 || t >= loop) { if (!fold) continue; t = ((t % loop) + loop) % loop; }
-    pts.push({ t, cc: c, v });
+    cut.push([idiv(t, PT_GRID) * PT_GRID, c, v]);
+  }
+  const pts = [];                          // .. one a CC a grid step (the later wins), then its dense runs made ramps
+  for (const c of [...new Set(cut.map((x) => x[1]))]) {   // (Kris 20 Dec)
+    const m = new Map();
+    for (const [t, cc, v] of cut) if (cc === c) m.set(t, v);
+    for (const [t, v] of ramps([...m].sort(cmpTuple))) pts.push({ t: t - (t % PT_GRID), cc: c, v, s: t % PT_GRID });
   }
   const events = withPoints(eventsOf(out, bars), pts, bars);
   const first = events.find((e) => e.v && !(e.v & PT));
@@ -194,7 +238,21 @@ export function writeMid(clip, name = '') {
   const flat = [];
   const notes = clipNotes(clip);
   for (const x of notes) { flat.push([x.t, 1, x.n, x.v]); flat.push([Math.min(x.t + x.len, len), 0, x.n, 0]); }
-  for (const p of pointsOf(clip)) flat.push([p.t, 0.5, p.cc, p.v]);   // (points as CCs: after the offs, before the ons)
+  const pts = pointsOf(clip);
+  for (const p of pts) flat.push([p.t, 0.5, p.cc, p.v]);   // (points as CCs: after the offs, before the ons)
+  for (const cc of new Set(pts.map((p) => p.cc))) {          // ramps (Kris 19 Dec): their CCs every grid step, as played
+    const mine = pts.filter((p) => p.cc === cc);
+    mine.forEach((p, k) => {
+      const q = mine[(k + 1) % mine.length], dur = (q.t - p.t + len) % len;
+      if (!p.s || mine.length < 2 || !dur) return;
+      let was = p.v;
+      for (let el = PT_GRID; el < dur; el += PT_GRID) {
+        const t = p.t + el, v = rampValue(p.v, q.v, el, dur, p.s);
+        if (t >= len) break;               // (one round the loop's end: the file stops there, as the notes do)
+        if (v !== was) { flat.push([t, 0.5, cc, v]); was = v; }
+      }
+    });
+  }
   flat.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   for (const [t, on, n, v] of flat) put(t, on === 0.5 ? [0xb0, n, v] : [on ? 0x90 : 0x80, n, on ? v : 0]);
   put(len, [0xff, 0x2f, 0]);

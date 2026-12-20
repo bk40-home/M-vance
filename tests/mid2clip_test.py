@@ -157,5 +157,35 @@ check(sorted(t for w, t in notes if w == 'unlisted') == ['artist - song.mid [3: 
 check(m.collect(D, lst('#!only\n')) == [], '#!only and no lines: nothing')
 check([x['src'] for x in m.collect(D, lst('#!only\nartist - song.mid |  |  |\n'))] == [x['src'] for x in every[:3]], '#!only, a file with blank track: its every part, in its order')
 
+# ramps (Kris 20 Dec: claude/jt80x0-fclips-cc-reduce-proposal-2026-12-20.md): a dense sweep becomes shaped points
+# within RAMP_TOL of every point it replaces; steps a beat apart stay; --no-ramps (RAMPS False) keeps them all
+lin = [(t, 10 + t * 100 // 384) for t in range(0, 385, 8)]           # 0..384 every 8 ticks: a straight line
+r = m.ramps(lin)
+check(r == [(1, lin[0][1]), lin[-1]], f'a dense straight sweep: one LIN point (tick 0 + 1) and its end ({r})')
+exp = [(t, 120 - m.ramp_value(0, 100, t, 384, 3)) for t in range(0, 385, 8)]   # (a mirrored LOG: a fast fall)
+r = m.ramps(exp)
+check(len(r) <= 3 and all(t % 4 in (0, 1, 2, 3) for t, _ in r), f'a dense curve: a shaped point or two ({r[:3]})')
+def worst(orig, red):                   # the largest gap between the points and what the reduced ones play there
+    g = [(t - t % 4, v, t % 4) for t, v in red]
+    w = 0
+    for t, v in orig:
+        k = max(i for i, x in enumerate(g) if x[0] <= t)
+        t0, v0, s = g[k]
+        val = m.ramp_value(v0, g[k + 1][1], t - t0, g[k + 1][0] - t0, s) if s and k + 1 < len(g) else v0
+        w = max(w, abs(val - v))
+    return w
+check(worst(lin, m.ramps(lin)) <= m.RAMP_TOL and worst(exp, m.ramps(exp)) <= m.RAMP_TOL, 'every replaced point within RAMP_TOL')
+steps = [(t, 60 - t // 16) for t in range(0, 768, 96)]                # a value a beat: steps, never a ramp
+check(m.ramps(steps) == steps, 'steps a beat apart: untouched')
+pts = [(t, 74, v) for t, v in lin] + [(t, 71, v) for t, v in steps]
+_, ev_r, *_ = m.clip_of([(0, 96, 48, 100), (BAR, BAR + 96, 50, 100)], None, pts)
+m.RAMPS = False
+_, ev_n, *_ = m.clip_of([(0, 96, 48, 100), (BAR, BAR + 96, 50, 100)], None, pts)
+m.RAMPS = True
+pr = [e for e in ev_r if e[2] & 0x80 and e[1] == 74]
+check(len(pr) == 2 and pr[0][0] == 1 and len([e for e in ev_n if e[2] & 0x80]) == len(pts), f'clip_of: the sweep as 2 points ({len(pr)}); --no-ramps: all {len(pts)}')
+check([e for e in ev_r if e[1] == 71] == [e for e in ev_n if e[1] == 71], 'clip_of: the steps the same either way')
+check(ev_r == sorted(ev_r, key=lambda e: e[0]), 'clip_of: still in tick order')
+
 print(f'mid2clip_test: {checks} checks, {fails} failed')
 sys.exit(1 if fails else 0)

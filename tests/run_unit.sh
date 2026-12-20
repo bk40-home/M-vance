@@ -20,6 +20,8 @@ for t in mv_fixed_test mv_patch_test mv_pitch_test mv_env_test mv_lfo_test mv_jv
     cc $CF -o "$OUT/$t" "tests/$t.c" -lm
     "$OUT/$t"
 done
+# the automation's ramps between points (Kris 19 Dec, mv_ramp.h): shapes, ends, the table, a track played
+cc $CF -Wdouble-promotion -o "$OUT/mv_ramp_test" tests/mv_ramp_test.c -lm && "$OUT/mv_ramp_test"
 # the filter's cutoff -> g to the ceiling (Kris 25 Nov: the P1 finding), as the FM-1 and at the VIBE's 48 kHz
 cc $CF -o "$OUT/mv_flt_g_test" tests/mv_flt_g_test.c -lm && "$OUT/mv_flt_g_test"
 cc $CF -DMV_RATE_RT -o "$OUT/mv_flt_g_test48" tests/mv_flt_g_test.c -lm && "$OUT/mv_flt_g_test48"
@@ -54,6 +56,7 @@ python3 tests/xfer_test.py                     # the program transfer (mv_xfer.h
 python3 tests/panel_lower_test.py              # SINGLE + PANEL SELECT LOWER imports swapped (Kris 28 Nov)
 python3 tests/seq_xfer_test.py                 # the tracks and clips over SysEx (mv_seqx.h, Kris 20 Nov) on the host build
 python3 tests/seq_auto_host_test.py            # the sequencer's automation: recorded, played, takeover, STOP (Kris 20 Nov)
+python3 tests/seq_ramp_host_test.py            # its ramps between points: the shape map, played, takeover, STOP (Kris 19 Dec)
 # the patch library page (docs/library.html, Kris 15 Nov): fm1-kit's model, and M-vance's adapter against the firmware's
 # factory bank and clamps, the pretend FM-1, and the host build's own dump (xfer_test.py writes it). Needs Node
 if command -v node >/dev/null 2>&1; then
@@ -65,6 +68,8 @@ if command -v node >/dev/null 2>&1; then
     node sim/seq-model-test.mjs build/host/mvance-seqx   # the Sequences panel's SysEx, and against the host build (Kris 20 Nov)
     node sim/seq-midi-test.mjs                    # its MIDI import: the same loops and events as tools/mid2clip.py
     node sim/seq-roll-test.mjs                    # its roll's edit commands (the buttons, S: SLIDE as the FM-1's)
+    node sim/seq-auto-test.mjs                    # its automation lane: a line, a point's shape (1-4), the ramps drawn (Kris 19 Dec)
+    node sim/seq-panel-start-test.mjs             # the panel's reads one at a time, a new lane editable at once (Kris 19 Dec; needs jsdom, else skipped)
     node sim/mirror-test.mjs build/host/mvance-seqx   # Link FM-1: what it plays, mirrored into the sim (Kris 22 Nov)
     python3 tools/gen_web_params.py >/dev/null && node sim/params-test.mjs   # the JT-80x0 page's panel parameters (Kris 19 Dec)
 else

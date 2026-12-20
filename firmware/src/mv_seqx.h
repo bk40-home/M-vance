@@ -16,9 +16,16 @@
  *   point (4 bytes)   an automation point (mv_seq.h, Kris 20 Nov): 60 | tick >> 9, (tick >> 2) & 7F, CC, value. A
  *                     note's first byte is at most 5F (tick 12287 >> 7), so 60..7F marks a point; its tick is on the
  *                     4-tick grid (MV_SEQ_PT_GRID) and needs 12 bits
+ *   shape map         (Kris 19 Dec: claude/jt80x0-seq-cc-ramps-proposal-2026-12-19.md, 3a) a point's SHAPE (mv_ramp.h:
+ *                     its tick's offset in the grid, which the point's 4 bytes cannot carry): at offset MV_SX_SHAPE + b,
+ *                     byte b holds events 2b (bits 0-1) and 2b + 1 (bits 2-3), the first MV_SEQ_NEV events only. Sent
+ *                     only when there is a shaped point: a track or clip with none goes as it always has. Firmware from
+ *                     before it ignores a map (its points play as STEP) or refuses the write, by the map's length; old
+ *                     pages ignore one in a read
  *
- * Write (DT1) a track or a user clip: its events first, in order from event 0 (32 a message: 128 bytes), then its head,
- * which commits them: n in the head must be the events written. Put together in mv_clip's rec (no RAM of its own), then
+ * Write (DT1) a track or a user clip: its events first, in order from event 0 (32 a message: 128 bytes), then its shape
+ * map if it has one (after the events it names), then its head, which commits them: n in the head must be the events
+ * written. Put together in mv_clip's rec (no RAM of its own), then
  *   a live track   played as a LOAD: its notes end, the playhead runs on, its LENGTH set (a setting, kept)
  *   a user clip    kept as a SAVE: written to flash once nothing sounds
  * Refused (nothing changes): a factory clip; a SAVE still waiting for silence (busy); events out of order; a head
@@ -26,7 +33,8 @@
  * loop: a note held over the loop's end has its note-off first, as a recording makes it). DT1 has no answer: the page
  * reads the head back to see it was taken.
  * Read (RQ1 04 tt 00 00, size 00 00 00 20: the head only, as a directory; any other size: the lot): the head, then the
- * events, 32 a message, one message a main-loop pass. A live
+ * events, 32 a message, one message a main-loop pass, then (head flag MV_SXF_SHAPED) the shape map, (n + 1) / 2 bytes
+ * of the first MV_SEQ_NEV events, 128 a message. A live
  * track that changes meanwhile (seq.ver, its LENGTH) starts again from the head, so what arrives is one state.
  * Linked (the page reads what plays: mvance.c link_*): when a track changes (seq.ver, LENGTH, QUANT), at most every
  * MV_SX_REPORT_MS, the two live tracks' heads go out unasked; the page reads the track when it wants it.
@@ -47,8 +55,11 @@
 #define MV_SX_CHUNK 32u                         /* events a message (128 bytes of data) */
 #define MV_SX_MAXEV 4000u                       /* the most events a read sends (offset 14 bits: 32 + 4 x 4000) */
 #define MV_SX_REPORT_MS 500u                    /* linked: a track's change reported at most this often */
-enum { MV_SXF_FLASH = 1, MV_SXF_RO = 2, MV_SXF_EMPTY = 4, MV_SXF_PAT = 8 };   /* head flags: plays from flash, read
-                                                   only, nothing there, a PATTERN clip (P: Kris 13 Dec; else F) */
+#define MV_SX_SHAPE (MV_SX_HEAD + 4u * MV_SX_MAXEV)   /* the shape map's offset (16032: above every event's) */
+#define MV_SX_SHAPEB (MV_SEQ_NEV / 2u)          /* its bytes at most (256: the first MV_SEQ_NEV events) */
+enum { MV_SXF_FLASH = 1, MV_SXF_RO = 2, MV_SXF_EMPTY = 4, MV_SXF_PAT = 8, MV_SXF_SHAPED = 16 };   /* head flags: plays
+                                                   from flash, read only, nothing there, a PATTERN clip (P: Kris 13
+                                                   Dec; else F), a shape map follows the events (Kris 19 Dec) */
 
 /* what mv_seqx_rx did */
 enum { MV_SX_NONE = 0,                          /* not area 04: for mv_xfer_rx */
@@ -70,6 +81,8 @@ typedef struct {
     uint8_t d_bars;                             /* a live track's LENGTH when it began */
     uint8_t d_then;                             /* a report: the LOWER head after the UPPER's */
     uint16_t d_i, d_n;                          /* the next event; how many */
+    uint8_t d_shp;                              /* the head said MV_SXF_SHAPED: the shape map after the events .. */
+    uint16_t d_sb;                              /* .. its next byte */
     uint32_t d_ver;                             /* a live track: seq.ver when it began */
     mv_seq_rd_t d_rd;                           /* a flash clip's reader at event d_i */
     /* the link's reports */

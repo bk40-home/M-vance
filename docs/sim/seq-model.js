@@ -15,6 +15,10 @@
 //              On the 4-tick grid (PT_GRID); never a note (notesOf, noteCount, ROOT leave it out); shares the 512.
 //              The roll edits notes, the automation lane points (pointsOf / withPoints convert); on the wire a point
 //              is 60 | t >> 9, (t >> 2) & 7F, CC, value
+//   a shape    (Kris 19 Dec: claude/jt80x0-seq-cc-ramps-proposal-2026-12-19.md, mv_ramp.h) a point's tick offset in its
+//              grid step: 0 STEP, 1 LIN, 2 EXP, 3 LOG (a ramp to the CC's next point). The 4 wire bytes cannot carry
+//              it: the shape map does, after the events (SHAPE + b: events 2b and 2b + 1 in bits 0-1 / 2-3), sent only
+//              when a point has a shape; a read's head says one follows (FL.SHAPED)
 //   tt         what an address names: 00 / 01 the live track UPPER / LOWER, 10 + k user clip k + 1, 20 + k factory
 //              F(k + 1)
 // Writes are events first (32 a message), then the head, which commits them: a message is 140 bytes, under the
@@ -27,13 +31,34 @@ export const MAXEV = 512;                 // events a track or a user clip holds
 export const NUSER = 16;                  // user clips (mv_clip.h MV_CLIP_N)
 export const HEAD = 32;                   // the head's bytes; events start at this offset
 export const CHUNK = 32;                  // events a message
-export const FL = { FLASH: 1, RO: 2, EMPTY: 4, PAT: 8 };   // head flags (PAT: a PATTERN clip, P1 ..: Kris 13 Dec)
+export const FL = { FLASH: 1, RO: 2, EMPTY: 4, PAT: 8, SHAPED: 16 };   // head flags (PAT: a PATTERN clip, P1 ..: Kris 13
+//                                                   Dec; SHAPED: a shape map follows the events, Kris 19 Dec)
 export const QUANTS = ['OFF', '1/16', '1/8', '1/16T', '1/8T'];   // QUANT (MV_SQQ_*)
 export const QGRID = [0, PPQN / 4, PPQN / 2, PPQN / 6, PPQN / 3]; // their grids in ticks
 export const NOROOT = 0x7f;               // a head's ROOT: none
 export const PT = 0x80;                   // an event's velocity flag: an automation point (mv_seq.h MV_SEQ_PT)
 export const PT_GRID = 4;                 // a point's tick: a multiple of this
 export const isPoint = (e) => (e.v & PT) !== 0;
+export const SHAPE = HEAD + 4 * 4000;     // the shape map's offset (mv_seqx.h MV_SX_SHAPE: above every event's)
+export const SHAPES = ['STEP', 'LIN', 'EXP', 'LOG'];   // a point's shape (its tick % PT_GRID; mv_ramp.h)
+export const shapeOf = (e) => (isPoint(e) ? e.t % PT_GRID : 0);
+// a ramp's value el ticks into dur, from v0 to v1, as the FM-1 works it out (mv_ramp.c mv_ramp_value: Q15, rounded)
+export function rampValue(v0, v1, el, dur, shape) {
+  if (!shape || dur <= 0) return v0;
+  const f = Math.floor((el * 32768) / dur);
+  if (f >= 32768) return v1;
+  const g = shape === 2 ? Math.floor((f * f) / 32768) : shape === 3 ? 32768 - Math.floor(((32768 - f) * (32768 - f)) / 32768) : f;
+  return Math.floor((v0 * 32768 + (v1 - v0) * g + 16384) / 32768);
+}
+// one CC's value at tick t (0 .. len - 1) from its points (pointsOf's, that CC only, sorted by t): the point at or
+// before t (round the loop) holds, or ramps to the next by its shape (mv_ramp.h); null when there are none
+export function ccValueAt(pts, t, len) {
+  if (!pts.length) return null;
+  let k = pts.length - 1;
+  for (let i = 0; i < pts.length; i++) if (pts[i].t <= t) k = i;
+  const p = pts[k], q = pts[(k + 1) % pts.length], dur = (q.t - p.t + len) % len;
+  return p.s && pts.length > 1 && dur ? rampValue(p.v, q.v, (t - p.t + len) % len, dur, p.s) : p.v;
+}
 
 export const TT = {
   track: (part) => part & 1,              // 0 UPPER, 1 LOWER
@@ -97,8 +122,19 @@ export function writeMsgs(tt, c) {
     }
     out.push(dt1(addrOf(tt, HEAD + 4 * i), data));
   }
+  const map = shapeMap(c.events);
+  for (let b = 0; b < map.length; b += 4 * CHUNK) out.push(dt1(addrOf(tt, SHAPE + b), map.slice(b, b + 4 * CHUNK)));
   out.push(dt1(addrOf(tt, 0), headBytes(c)));
   return out;
+}
+// the shape map of events: [] when no point has a shape, else (n + 1) / 2 bytes for the first MAXEV events (as the
+// FM-1 sends it)
+export function shapeMap(events) {
+  const ev = events.slice(0, MAXEV);
+  if (!ev.some(shapeOf)) return [];
+  const map = new Array((ev.length + 1) >> 1).fill(0);
+  ev.forEach((e, i) => { map[i >> 1] |= shapeOf(e) << (2 * (i & 1)); });
+  return map;
 }
 
 // why the FM-1 would refuse clip c (as mv_seqx.c sx_events_ok and the head's checks), or null: it is good
@@ -114,7 +150,7 @@ export function validate(c) {
     if (e.t < last) return 'the events are not in time order';
     if (!(e.n >= 0 && e.n <= 127 && e.v >= 0 && e.v <= 255)) return 'a note or velocity out of range';
     last = e.t;
-    if (e.v & PT) { if (e.t % PT_GRID) return 'an automation point off the 4-tick grid'; continue; }
+    if (e.v & PT) continue;                // (a point: off the grid by its shape, 0..3)
     const s = on.get(e.n);
     if (s && s.on === !!e.v) return `note ${e.n}: two ${e.v ? 'note-ons' : 'note-offs'} in a row`;
     on.set(e.n, { on: !!e.v, k: (s ? s.k : 0) + 1 });
@@ -163,15 +199,16 @@ export function eventsOf(notes, bars) {
 }
 
 // ---- points <-> events ----
-// a clip's automation: [{ t, cc, v (0..127) }] in order
-export const pointsOf = (c) => c.events.filter(isPoint).map((e) => ({ t: e.t, cc: e.n, v: e.v & 0x7f }));
+// a clip's automation: [{ t (on the grid), cc, v (0..127), s (its shape) }] in order
+export const pointsOf = (c) => c.events.filter(isPoint).map((e) => ({ t: e.t - shapeOf(e), cc: e.n, v: e.v & 0x7f, s: shapeOf(e) }));
 // note events (eventsOf's) and points merged in the track's order: at a tick, note-offs, then points, then note-ons;
-// points snapped down onto the grid and inside the loop, one a CC a tick (the later wins)
+// points snapped down onto the grid and inside the loop, one a CC a grid step (the later wins), each at its grid
+// line plus its shape (p.s, 0..3)
 export function withPoints(noteEvents, points, bars) {
   const len = bars * BAR, m = new Map();
   for (const p of points) {
     const t = Math.floor((((Math.round(p.t) % len) + len) % len) / PT_GRID) * PT_GRID;
-    m.set(`${t}:${p.cc}`, { t, n: p.cc & 0x7f, v: PT | Math.max(0, Math.min(127, p.v | 0)) });
+    m.set(`${t}:${p.cc}`, { t: t + ((p.s | 0) & 3), n: p.cc & 0x7f, v: PT | Math.max(0, Math.min(127, p.v | 0)) });
   }
   const rank = (e) => (e.v & PT ? 1 : e.v ? 2 : 0);
   return [...noteEvents.filter((e) => !(e.v & PT)), ...m.values()].sort((a, b) => a.t - b.t || rank(a) - rank(b) || a.n - b.n);
@@ -183,9 +220,9 @@ export function withPoints(noteEvents, points, bars) {
 export class SeqReader {
   constructor({ onClip = () => {}, onHead = () => {} } = {}) {
     Object.assign(this, { onClip, onHead });
-    this.want = new Map();                // tt -> { head, events } of a whole read in progress (head null: not yet)
+    this.want = new Map();                // tt -> { head, events, map } of a whole read in progress (head null: not yet)
   }
-  expect(tt) { this.want.set(tt, { head: null, events: [] }); }
+  expect(tt) { this.want.set(tt, { head: null, events: [], map: [] }); }
   pending(tt) { return this.want.has(tt); }
   feed(m) {
     const s = seqMsg(m);
@@ -193,8 +230,13 @@ export class SeqReader {
     const w = this.want.get(s.tt);
     if (s.off === 0) {
       const h = parseHead(s.data);
-      if (w) { w.head = h; w.events = []; if (h.n === 0) this.done(s.tt, w); }   // (a new head: the read began again)
+      if (w) { w.head = h; w.events = []; w.map = []; if (h.n === 0) this.done(s.tt, w); }   // (a new head: the read began again)
       else this.onHead(s.tt, h);
+      return true;
+    }
+    if (w && w.head && (w.head.flags & FL.SHAPED) && s.off === SHAPE + w.map.length && w.events.length >= w.head.n) {
+      w.map.push(...s.data);                // the shape map, after the events (Kris 19 Dec)
+      if (2 * w.map.length >= Math.min(w.head.n, MAXEV)) this.done(s.tt, w);
       return true;
     }
     if (!w || !w.head || s.off !== HEAD + 4 * w.events.length) return true;   // (not ours, or out of step: ignored)
@@ -203,12 +245,13 @@ export class SeqReader {
       if (d[i] >= 0x60) w.events.push({ t: ((d[i] & 0x1f) << 9) | (d[i + 1] << 2), n: d[i + 2], v: PT | d[i + 3] });   // a point
       else w.events.push({ t: (d[i] << 7) | d[i + 1], n: d[i + 2], v: d[i + 3] });
     }
-    if (w.events.length >= w.head.n) this.done(s.tt, w);
+    if (w.events.length >= w.head.n && !(w.head.flags & FL.SHAPED)) this.done(s.tt, w);   // (SHAPED: its map next)
     return true;
   }
   done(tt, w) {
     this.want.delete(tt);
     const h = w.head;
+    w.events.forEach((e, i) => { if ((e.v & PT) && i >> 1 < w.map.length) e.t += (w.map[i >> 1] >> (2 * (i & 1))) & 3; });
     this.onClip(tt, { bars: h.bars, root: h.root, quant: h.quant, name: h.name, events: w.events.slice(0, h.n) }, h);
   }
 }

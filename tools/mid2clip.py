@@ -4,6 +4,7 @@
 
     python3 tools/mid2clip.py DIR [-o firmware/gen/mv_fclips_local.h] [--list tools/clips/clips.txt]
     python3 tools/mid2clip.py --check DIR          (the table only: what each track becomes, nothing written)
+    python3 tools/mid2clip.py --no-ramps DIR ...   (points as before: no ramps, for a comparison)
 
 Every track with notes in every .mid under DIR becomes one read-only clip, in path order. The firmware shows them after
 the 12 user clips on SEQ 3/3 (F1, F2 ..): LOAD puts one into the selected track, as a user clip.
@@ -32,6 +33,11 @@ the 12 user clips on SEQ 3/3 (F1, F2 ..): LOAD puts one into the selected track,
            first tick of those 8 it was moved in), a repeated value dropped, a CC that never moves dropped (a setting,
            as a file's volume at its start); inside the loop as the notes are (folded
            by an override). Coded as a note-on whose velocity byte has bit 7 set (velocity | 128 always follows)
+  ramps    (Kris 20 Dec: claude/jt80x0-fclips-cc-reduce-proposal-2026-12-20.md, 1a-5a) a dense run of a CC's points
+           (each within RAMP_GAP ticks of the last: a recorded or drawn sweep) becomes shaped points (mv_ramp.h): from
+           each point, the LIN / EXP / LOG ramp that reaches furthest with every point it replaces within RAMP_TOL,
+           the shape in the point's tick (its offset in the grid). Points further apart (steps a beat apart) stay
+           as they are. --no-ramps: none (the points as before)
   name     16 characters: the song (the part after " - " in the file name, else the folder, else the file) and the
            track's name (its index when the name is a DAW's "MIDI Out")
 
@@ -52,6 +58,9 @@ NAME = 16
 PT_GRID = 4                                     # an automation point's tick: a multiple of this (MV_SEQ_PT_GRID)
 PT_GAP = 8                                      # one point a CC per this many ticks at most (MV_SEQ_PT_GAP)
 PT = 0x80                                       # a point's velocity flag (MV_SEQ_PT)
+RAMP_GAP = 32                                   # ramps: points this close (ticks) are a dense run, one a ramp may replace
+RAMP_TOL = 2                                    # ramps: a replaced point within this of the ramp's value (of 127)
+RAMPS = True                                    # (--no-ramps: False)
 
 
 def vlq(b, i):
@@ -213,6 +222,38 @@ def period(notes, start, nbars):
     return nbars
 
 
+def ramp_value(v0, v1, el, dur, shape):
+    """a ramp's value el ticks into dur from v0 to v1, as the firmware (mv_ramp.c mv_ramp_value: Q15, rounded)"""
+    f = el * 32768 // dur
+    if f >= 32768:
+        return v1
+    g = f if shape == 1 else f * f >> 15 if shape == 2 else 32768 - ((32768 - f) * (32768 - f) >> 15)
+    return (v0 * 32768 + (v1 - v0) * g + 16384) >> 15
+
+
+def ramps(points):
+    """one CC's points [(tick on the grid, value)] in order, its dense runs made ramps: [(tick + shape, value)]"""
+    out, i, n = [], 0, len(points)
+    while i < n:
+        best, shape = i + 1, 0                  # (a ramp must replace one point at least)
+        t0, v0 = points[i]
+        end = i + 1                             # (the dense run from i: its points RAMP_GAP apart at most)
+        while end < n and points[end][0] - points[end - 1][0] <= RAMP_GAP:
+            end += 1
+        for s in (1, 2, 3):                     # LIN, EXP, LOG: the one that reaches furthest (the first on a tie);
+            last = -1                           # every end in the run tried (a short span can miss where a long fits)
+            for j in range(i + 2, end):
+                tj, vj = points[j]
+                if all(abs(ramp_value(v0, vj, points[k][0] - t0, tj - t0, s) - points[k][1]) <= RAMP_TOL
+                       for k in range(i + 1, j)):
+                    last = j
+            if last > best:
+                best, shape = last, s
+        out.append((t0 + shape, v0))
+        i = best if shape else i + 1
+    return out
+
+
 def clip_of(notes, over=None, points=()):
     """(bars, events [(tick, note, vel)], notes kept, bars of the part, how) for one track's notes; over: an
     override (start bar 0-based, bars): its notes fold into the loop. points: its automation (points_of), kept
@@ -250,6 +291,11 @@ def clip_of(notes, over=None, points=()):
             continue
         seen.add((tp, c))
         ev.append((tp, 1, c, PT | v))
+    if RAMPS:                                   # each CC's dense runs made ramps (Kris 20 Dec)
+        pts = [e for e in ev if e[1] == 1]
+        ev = [e for e in ev if e[1] != 1]
+        for c in sorted({e[2] for e in pts}):
+            ev += [(t, 1, c, PT | v) for t, v in ramps(sorted((e[0], e[3] & 127) for e in pts if e[2] == c))]
     ev.sort(key=lambda e: (e[0], e[1]))         # note-offs (0), points (1), note-ons (2) at a tick
     return bars, [(t, n, v) for t, _k, n, v in ev], len(kept), span_bars, how
 
@@ -460,8 +506,10 @@ def emit(clips, out):
 
 
 def main(argv):
+    global RAMPS
     check = '--check' in argv
-    args = [a for a in argv if a != '--check']
+    RAMPS = '--no-ramps' not in argv
+    args = [a for a in argv if a not in ('--check', '--no-ramps')]
     out = 'firmware/gen/mv_fclips_local.h'
     lst = 'tools/clips/clips.txt'
     for flag in ('-o', '--list'):

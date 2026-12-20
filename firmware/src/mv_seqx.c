@@ -83,6 +83,21 @@ uint32_t mv_seqx_rx(mv_seqx_t *s, mv_clip_t *c, mv_engine_t *e, const uint8_t *b
     len = n - 10u;                              /* 41 dev 00 06 12 + 4 address .. data .. sum */
     r = mv_clip_stage(c);
     if (!r || s->play_pend) { s->stg_tt = 0xFFu; return MV_SX_BAD; }   /* (busy: a SAVE waits; a LOAD waits) */
+    if (off >= MV_SX_SHAPE) {                   /* the shape map (Kris 19 Dec): after the events it names */
+        uint32_t b0 = off - MV_SX_SHAPE;
+        if (s->stg_tt != tt || s->stg_gen != c->wgen || b0 + len > MV_SX_SHAPEB) { s->stg_tt = 0xFFu; return MV_SX_BAD; }
+        for (i = 0; i < 2u * len; i++) {
+            uint32_t sh = d[i >> 1] >> (2u * (i & 1u)) & 3u, j = 2u * b0 + i;
+            uint8_t *p = r + MV_CLIP_HEAD + 4u * j;
+            if (d[i >> 1] > 15u || (sh && (j >= s->stg_next || !(p[3] & MV_SEQ_PT)))) {   /* (a shape on no point) */
+                s->stg_tt = 0xFFu;
+                return MV_SX_BAD;
+            }
+            if (j < s->stg_next && (p[3] & MV_SEQ_PT)) p[0] = (uint8_t)((p[0] & ~3u) | sh);   /* (a point's tick: on
+                                                   the grid, as the wire carried it, plus its SHAPE) */
+        }
+        return MV_SX_STAGED;
+    }
     if (off >= MV_SX_HEAD) {                    /* events: in order, 4 bytes each */
         uint32_t i0 = (off - MV_SX_HEAD) >> 2, m = len >> 2;
         uint8_t *p;
@@ -151,6 +166,40 @@ static uint32_t sx_track_n(const mv_seq_track_t *T, uint32_t len)
     return m;
 }
 
+/* the shapes of the events a read sends (as it sends them: those in the loop), from event j0 on, into the map bytes
+ * out (2 events a byte; nb bytes, events 2 nb at most): 1 when any is shaped, 0 none; -1 the track changed meanwhile */
+static int sx_shapes(const mv_seqx_t *s, mv_clip_t *c, const mv_engine_t *e, uint32_t j0, uint8_t *out, uint32_t nb)
+{
+    uint32_t k = 0, i, j = 0, t, nt, v, any = 0, lim = s->d_n < MV_SEQ_NEV ? s->d_n : MV_SEQ_NEV, ver = e->seq.ver;
+    uint32_t len = (uint32_t)s->d_bars * MV_SEQ_BAR;
+    int what = sx_what(s->d_tt, &k);
+    mv_seq_rd_t rd;
+    const volatile mv_seq_ev_t *ev = 0;
+    const uint8_t *r = 0;
+    uint32_t n = 0;
+    for (i = 0; i < nb; i++) out[i] = 0;
+    if (what == 1 && !e->seq.t[k].rom) { ev = e->seq.t[k].ev; n = e->seq.t[k].n < MV_SEQ_NEV ? e->seq.t[k].n : MV_SEQ_NEV; }
+    else if (what == 2) { r = mv_clip_rec(c, k) + MV_CLIP_HEAD; n = lim; len = 0xFFFFFFFFu; }
+    else {
+        mv_seq_rd_start(&rd, what == 1 ? e->seq.t[k].rom : mv_clip_factory(MV_CLIP_N + k)->ev,
+                        what == 1 ? e->seq.t[k].rom_bytes : mv_clip_factory(MV_CLIP_N + k)->bytes);
+        if (what != 1) len = 0xFFFFFFFFu;
+    }
+    for (i = 0; j < lim; i++) {                 /* (j: the event's number in the read) */
+        if (ev) { if (i >= n) break; t = ev[i].tick; v = ev[i].vel; }
+        else if (r) { if (i >= n) break; t = (uint32_t)r[4u * i] | (uint32_t)r[4u * i + 1u] << 8; v = r[4u * i + 3u]; }
+        else if (!mv_seq_rd_next(&rd, &t, &nt, &v)) break;
+        if (t >= len) continue;                 /* (past a live track's LENGTH: not sent) */
+        if ((v & MV_SEQ_PT) && (t & 3u)) {
+            any = 1;
+            if (j >= j0 && j - j0 < 2u * nb) out[(j - j0) >> 1] |= (uint8_t)((t & 3u) << (2u * ((j - j0) & 1u)));
+        }
+        j++;
+    }
+    if (ev && e->seq.ver != ver) return -1;
+    return (int)any;
+}
+
 /* the head of what s->d_tt names into h (MV_SX_HEAD bytes); s->d_n set; the read's state from event 0 */
 static void sx_head(mv_seqx_t *s, mv_clip_t *c, const mv_engine_t *e, uint8_t *h)
 {
@@ -185,7 +234,12 @@ static void sx_head(mv_seqx_t *s, mv_clip_t *c, const mv_engine_t *e, uint8_t *h
     }
     if (nn > MV_SX_MAXEV) nn = MV_SX_MAXEV;
     if (!nn && what != 2) flags |= MV_SXF_EMPTY;
-    s->d_n = (uint16_t)nn; s->d_i = 0;
+    s->d_n = (uint16_t)nn; s->d_i = 0; s->d_sb = 0;
+    if (nn && !s->d_headonly) {                 /* (a whole read: is there a shape map to send after the events?) */
+        uint8_t tmp[1];
+        s->d_shp = (uint8_t)(sx_shapes(s, c, e, 0, tmp, 0) > 0);   /* (-1, changed: the read starts again anyway) */
+        if (s->d_shp) flags |= MV_SXF_SHAPED;
+    } else s->d_shp = 0;
     h[0] = 'C'; h[1] = 2; h[2] = (uint8_t)bars; h[3] = (uint8_t)(root <= 127u ? root : 0x7Fu);
     h[4] = (uint8_t)quant; h[5] = (uint8_t)flags; h[6] = (uint8_t)(nn & 0x7Fu); h[7] = (uint8_t)(nn >> 7 & 0x7Fu);
     for (i = 0; i < 16u; i++) {
@@ -214,6 +268,14 @@ uint32_t mv_seqx_next(mv_seqx_t *s, mv_clip_t *c, const mv_engine_t *e, uint8_t 
             if (s->d_then) { s->d_on = 1; s->d_tt = s->d_then; s->d_then = 0; s->d_head = 1; s->d_headonly = 1; }
         }
         return mv_xfer_dt1(out, sx_addr(tt, 0u), buf, MV_SX_HEAD);
+    }
+    if (s->d_i >= s->d_n) {                     /* the events sent: the shape map (MV_SXF_SHAPED) */
+        uint32_t nb = ((s->d_n < MV_SEQ_NEV ? s->d_n : MV_SEQ_NEV) + 1u) / 2u - s->d_sb, b0 = s->d_sb;
+        if (nb > 4u * MV_SX_CHUNK) nb = 4u * MV_SX_CHUNK;
+        if (sx_shapes(s, c, e, 2u * b0, buf, nb) < 0) { s->d_head = 1; return mv_seqx_next(s, c, e, out, cap); }
+        s->d_sb = (uint16_t)(b0 + nb);
+        if (2u * s->d_sb >= (s->d_n < MV_SEQ_NEV ? s->d_n : MV_SEQ_NEV)) s->d_on = 0;
+        return mv_xfer_dt1(out, sx_addr(s->d_tt, MV_SX_SHAPE + b0), buf, nb);
     }
     m = s->d_n - s->d_i;
     if (m > MV_SX_CHUNK) m = MV_SX_CHUNK;
@@ -244,7 +306,7 @@ uint32_t mv_seqx_next(mv_seqx_t *s, mv_clip_t *c, const mv_engine_t *e, uint8_t 
     }
     i = s->d_i;
     s->d_i = (uint16_t)(s->d_i + m);
-    if (s->d_i >= s->d_n) s->d_on = 0;
+    if (s->d_i >= s->d_n && !s->d_shp) s->d_on = 0;   /* (shaped: its map comes next) */
     return mv_xfer_dt1(out, sx_addr(s->d_tt, MV_SX_HEAD + 4u * i), buf, 4u * m);
 }
 

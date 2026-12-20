@@ -635,7 +635,8 @@ static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
         }
         uint32_t w = e->au_out_w;
         if (w - e->au_out_r < MV_AUQ) {         /* (full: dropped) */
-            e->au_out[w & (MV_AUQ - 1u)] = (uint16_t)((part & 1u) << 14 | (note & 127u) << 7 | (vel & 127u));
+            uint32_t t = e->seq.t[part & 1u].tick;   /* (the tick it plays at: its own, offset and so SHAPE in it) */
+            e->au_out[w & (MV_AUQ - 1u)] = t << 17 | (part & 1u) << 14 | (note & 127u) << 7 | (vel & 127u);
             e->au_out_w = w + 1u;               /* published after the slot is written */
         }
         return;

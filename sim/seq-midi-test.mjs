@@ -153,6 +153,18 @@ check(back.length === 1 && back[0].name === 'X' && same(back[0].notes, S.notesOf
   check(same(canon(M.clipOf(back[0].notes, { start: 0, bars: 8 }, back[0].points).events.map(([t, n, v]) => ({ t, n, v }))), W.events), "writeMid -> the tool's override: the same clip");
 }
 
+// ---- writeMid with ramps (Kris 19 Dec): a LIN point's ramp as CCs every grid step, as the FM-1 plays it ----
+{
+  const R = { bars: 1, root: null, quant: 1, name: '', events: S.withPoints(S.eventsOf([{ t: 0, len: 48, n: 60, v: 100 }], 1), [{ t: 0, cc: 74, v: 0, s: 1 }, { t: 96, cc: 74, v: 96, s: 0 }], 1) };
+  const ccs = (b) => { const o = []; for (let i = 0; i + 2 < b.length; i++) if (b[i] === 0xb0 && b[i + 1] === 74) o.push(b[i + 2]); return o; };
+  const v = ccs(M.writeMid(R, 'R'));
+  check(v.length === 25 && v[0] === 0 && v.at(-1) === 96 && v[12] === S.rampValue(0, 96, 48, 96, 1) && v.every((x, i) => !i || x > v[i - 1]),
+        `writeMid: a LIN ramp rendered every 4 ticks to its next point (${v.length} CCs)`);
+  check(M.readMid(M.writeMid(R, 'R'))[0].points.at(-1)[2] === 96, 'writeMid -> readMid: the ramp comes back as points (thinned, as an import)');
+  const st = ccs(M.writeMid({ ...R, events: S.withPoints(S.eventsOf([{ t: 0, len: 48, n: 60, v: 100 }], 1), [{ t: 0, cc: 74, v: 0, s: 0 }, { t: 96, cc: 74, v: 96, s: 0 }], 1) }, 'S'));
+  check(st.length === 2, 'writeMid: STEP points as before (two CCs)');
+}
+
 // ---- the list: the page's selectParts against the tool's collect (Kris 21 Nov) ----
 {
   const root = mkdtempSync(join(tmpdir(), 'seqlist-'));

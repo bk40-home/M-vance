@@ -26,6 +26,10 @@
 //              when the panel starts and when the device changes. Linked, a change made on the device itself (a
 //              recording, a CLIP LOAD on the panel) is reported (6a): a lane with no unsent change follows it, one with
 //              a change asks Take / Keep mine
+//   reads      (Kris 19 Dec: claude/jt80x0-seq-panel-start-proposal-2026-12-19.md, 1a 2a 2b) one at a time: the
+//              firmware serves one read and a new request replaces it (mv_seqx.c), so each waits for the last to be
+//              whole (or READ_MS with nothing from it). A lane starts as a new, empty clip (editable at once); the
+//              device's track takes its place when it is read, unless it was edited meanwhile. Open has "new (empty)"
 // The editor (editor.js) passes the device and forwards area-04 messages to feed(). No DOM outside root.
 import * as S from './seq-model.js?v=__BUILD__';
 import * as M from './seq-midi.js?v=__BUILD__';
@@ -34,7 +38,8 @@ import { AutoLane } from './seq-auto.js?v=__BUILD__';
 import { SOUND_CCS } from './seq-ccs.js?v=__BUILD__';
 import { mountPicker } from './seq-picker.js?v=__BUILD__';
 
-const PROBE_MS = 600;                      // a factory clip's head not answered in this long: no more of them
+const READ_MS = 600;                       // a read with nothing from it this long: over (a factory clip's head not
+                                           // answered: no more of them)
 const NFAC_MAX = 96;                       // factory clips the address can name (tt 20..7F)
 const UNDO_MAX = 100;                      // undo steps a lane keeps
 const SHELF_KEY = 'mvance-seq-shelf';      // the shelf in this browser's storage
@@ -89,7 +94,7 @@ export function mountSeq(root, opts) {
         <button data-a="shelve" title="keep it in this browser's shelf">Shelve&hellip;</button>
         <button data-a="mid" title="download as a MIDI file">.mid</button>
         <button data-a="factory" title="a .mid and its clips.txt line: mid2clip bakes it into the firmware (no 256-note limit)">Factory clip&hellip;</button>
-        <button data-a="clear" title="no notes (Send to empty the track)">Clear</button>
+        <button data-a="clear" title="an empty lane: new (Send to empty the track)">Clear</button>
         <button data-a="revert" title="back to the track as the device has it">Revert</button>
         <button data-a="undo" title="Ctrl+Z">Undo</button><button data-a="redo" title="Ctrl+Y">Redo</button>
         <button data-a="fit" title="the rows fitted to the notes again">Fit</button>
@@ -110,7 +115,7 @@ export function mountSeq(root, opts) {
         <span class="lane-autoinfo"></span>
         <button data-a="ccclear" title="this CC's points off the lane">Clear CC</button>
       </div>
-      <canvas class="auto" title="click: a point · drag on nothing: draw · drag a point: move · alt+click / Delete: delete"></canvas>
+      <canvas class="auto" title="click: a point · drag on nothing: draw · shift+drag: a line · drag a point: move · 1-4: its shape (STEP / LIN / EXP / LOG) · alt+click / Delete: delete"></canvas>
     </div>`).join('')}
     <div class="shelf"><span class="seq-title">Shelf</span> <span class="shelf-list"></span></div>`;
   const q = (sel, el = root) => el.querySelector(sel);
@@ -119,7 +124,11 @@ export function mountSeq(root, opts) {
 
   // lanes: clip (shown), dev (the track as last read: Revert, "not sent"), from (where clip came from), ver (the
   // track's seq.ver as last read), file (a MIDI file being cut: { name, parts, part, start, bars, fold, xpose, quant })
-  const lanes = [0, 1].map(() => ({ clip: null, dev: null, from: '', ver: -1, ask: false, file: null, hist: [], fut: [], cc: 74 }));
+  // blank: the lane holds the new, empty clip it started with, untouched (the device's track replaces it as it is
+  // read); take: the next read of the track replaces the lane whatever it holds (Read from device, Take, read again)
+  const blankClip = () => S.emptyClip(2);
+  const lanes = [0, 1].map(() => ({ clip: blankClip(), blank: true, take: false, dev: null, from: 'new (empty)', ver: -1, ask: false,
+    file: null, hist: [], fut: [], cc: 74 }));
   const ccName = (c) => SOUND_CCS[c] || `CC ${c}`;
   lanes.forEach((L, p) => {
     L.roll = new Roll(q('canvas.roll', laneEl(p)), {   // (notes edited: the lane's points kept as they are)
@@ -135,7 +144,7 @@ export function mountSeq(root, opts) {
   });
   const dir = { user: new Array(S.NUSER).fill(null), fac: [] };   // the clips' heads (names, sizes)
   const opening = new Map();               // tt of a clip being read -> the lane it goes into
-  let probe = null;                         // the factory clips' heads being asked for: { k, timer }
+  let readGen = 0;                          // readAll's run (a new one ends the old one's factory heads)
   let shelf = [];                           // the shelf (7a): [{ name, clip }]
   try { shelf = JSON.parse(localStorage.getItem(SHELF_KEY) || '[]'); } catch { shelf = []; }
 
@@ -143,7 +152,7 @@ export function mountSeq(root, opts) {
   function edit(p, clip, what) {
     const L = lanes[p];
     if (L.clip) { L.hist.push(L.clip); if (L.hist.length > UNDO_MAX) L.hist.shift(); }
-    L.fut = []; L.clip = clip; L.lastEdit = what;
+    L.fut = []; L.clip = clip; L.lastEdit = what; L.blank = false;
     draw();
   }
   function undo(p) { const L = lanes[p]; if (!L.hist.length) return; L.fut.push(L.clip); L.clip = L.hist.pop(); draw(); }
@@ -154,10 +163,12 @@ export function mountSeq(root, opts) {
     onClip: (tt, c, h) => {
       if (tt < 2) {                         // a live track: the lane follows it (unless it holds an unsent change)
         if (opts.onTrack) opts.onTrack(tt, c, h);
-        const L = lanes[tt], keep = L.clip && L.dev && modified(tt);   // (judged against the track as it was)
-        L.dev = c; L.ver = h.ver; L.ask = false;
-        if (!keep && !S.clipEqual(L.clip, c)) {
-          if (L.clip) edit(tt, S.clipCopy(c), 'the device'); else L.clip = S.clipCopy(c);
+        const L = lanes[tt], keep = !L.blank && !L.take && (!L.dev || modified(tt));   // (judged against the track as it
+                                           // was; no track read yet: a lane edited from new is kept)
+        L.dev = c; L.ver = h.ver; L.ask = false; L.take = false;
+        if (keep) L.ask = !S.clipEqual(L.clip, c);   // (the user decides: Take / Keep mine)
+        else if (!S.clipEqual(L.clip, c) || L.blank) {
+          if (!L.blank) edit(tt, S.clipCopy(c), 'the device'); else { L.clip = S.clipCopy(c); L.blank = false; }
           L.file = null;
           L.from = `the ${PART[tt]} track` + (h.flags & S.FL.FLASH ? ' (a factory clip)' : '');
         }
@@ -168,45 +179,66 @@ export function mountSeq(root, opts) {
         status(`${S.ttName(tt)} is in the ${PART[p]} lane: Send to track to hear it.`, 'ok');
       }
       draw();
+      done(tt);
     },
     onHead: (tt, h) => {
       if (tt >= S.TT.user(0) && tt < S.TT.user(S.NUSER)) { dir.user[tt - S.TT.user(0)] = h.flags & S.FL.EMPTY ? null : h; fillOpen(); }
       else if (tt >= S.TT.fac(0)) {         // a factory clip's head: kept, then the next one asked for
         dir.fac[tt - S.TT.fac(0)] = h; fillOpen();
-        if (probe && tt - S.TT.fac(0) === probe.k) nextProbe();
       } else if (tt < 2) {                  // a report: the device's track changed (a recording, a CLIP LOAD, a Send)
         const L = lanes[tt];
         if (h.ver === L.ver) return;
         if (modified(tt)) { L.ask = true; draw(); }   // (an unsent change here: the user decides)
         else readTrack(tt);
       }
+      done(tt);
     },
   });
+  // ---- reads, one at a time (1a): request(tt, head) resolves true when the read is whole, false when nothing came
+  // from it for READ_MS (or the reads were dropped: readAll) ----
+  const queue = [];
+  let cur = null;                           // the read the device is serving: { tt, head, resolve, timer }
+  function request(tt, head = false) {
+    if (!head) reader.expect(tt);
+    return new Promise((resolve) => { queue.push({ tt, head, resolve }); pump(); });
+  }
+  function pump() {
+    if (cur || !queue.length) return;
+    cur = queue.shift();
+    arm();
+    send([S.readMsg(cur.tt, cur.head)]);
+  }
+  function arm() { clearTimeout(cur.timer); const r = cur; r.timer = setTimeout(() => finish(r, false), READ_MS); }
+  function finish(r, ok) {
+    if (cur !== r) return;
+    clearTimeout(r.timer); cur = null; r.resolve(ok); pump();
+  }
+  const done = (tt) => { if (cur && cur.tt === tt) finish(cur, true); };   // (onClip / onHead: that read is whole)
+  function dropReads() {
+    for (const r of queue.splice(0)) r.resolve(false);
+    if (cur) { const r = cur; clearTimeout(r.timer); cur = null; r.resolve(false); }
+  }
 
   const modified = (p) => !!lanes[p].clip && (!lanes[p].dev || !S.clipEqual(lanes[p].clip, lanes[p].dev));
   const send = (msgs) => opts.dev().send(msgs);
-  function readTrack(p) { reader.expect(S.TT.track(p)); return send([S.readMsg(S.TT.track(p))]); }
-  function nextProbe() {                    // the factory clips' heads, one after another until one does not answer
-    clearTimeout(probe.timer);
-    probe.k++;
-    if (probe.k >= NFAC_MAX) { probe = null; return; }
-    probe.timer = setTimeout(() => { probe = null; }, PROBE_MS);
-    send([S.readMsg(S.TT.fac(probe.k), true)]);
-  }
+  const readTrack = (p) => request(S.TT.track(p));
   async function readAll() {
+    const gen = ++readGen;
+    dropReads();
     dir.user.fill(null); dir.fac = []; opening.clear(); fillOpen();
-    for (const p of [0, 1]) { lanes[p].dev = null; lanes[p].ver = -1; }
-    await readTrack(0); await readTrack(1);
-    await send(Array.from({ length: S.NUSER }, (_, k) => S.readMsg(S.TT.user(k), true)));
-    if (probe) clearTimeout(probe.timer);
-    probe = { k: -1, timer: 0 }; nextProbe();
+    for (const p of [0, 1]) { lanes[p].dev = null; lanes[p].ver = -1; lanes[p].take = true; }
+    const tracks = [readTrack(0), readTrack(1)];
+    for (let k = 0; k < S.NUSER; k++) request(S.TT.user(k), true);
+    await Promise.all(tracks);
+    for (let k = 0; k < NFAC_MAX && gen === readGen; k++)   // the read-only clips' heads, until one does not answer
+      if (!(await request(S.TT.fac(k), true))) break;
   }
 
   // ---- Open: the track, the user clips, the factory clips, the shelf ----
   function fillOpen() {
     for (const p of [0, 1]) {
       const sel = q('select[data-a="open"]', laneEl(p));
-      const o = [`<option value="">— choose —</option><option value="t">the ${PART[p]} track (read again)</option>`];
+      const o = [`<option value="">— choose —</option><option value="n">new (empty)</option><option value="t">the ${PART[p]} track (read again)</option>`];
       o.push('<optgroup label="user clips">' + dir.user.map((h, k) => `<option value="${S.TT.user(k)}"${h ? '' : ' disabled'}>${k + 1} ${h ? esc(h.name || '(no name)') + ` · ${h.bars} bar` : '(empty)'}</option>`).join('') + '</optgroup>');
       if (dir.fac.length) {                 // the read-only clips: PATTERN (P1 ..: Kris 13 Dec), then factory (F1 ..)
         const np = dir.fac.filter((h) => h && h.flags & S.FL.PAT).length;
@@ -220,11 +252,12 @@ export function mountSeq(root, opts) {
   function open(p, v) {
     if (v === '') return;
     if (modified(p) && !confirm('Drop the change in this lane (not sent)? (Undo brings it back.)')) return;
-    if (v === 't') { lanes[p].dev = null; readTrack(p); return; }
+    if (v === 'n') { lanes[p].file = null; show(p, blankClip(), 'new (empty)'); return; }   // (2b)
+    if (v === 't') { lanes[p].take = true; readTrack(p); return; }
     if (v[0] === 's') { const s = shelf[+v.slice(1)]; if (s) { lanes[p].file = null; show(p, S.clipCopy(s.clip), `the shelf: ${s.name}`); } return; }
     const tt = +v;
-    opening.set(tt, p); reader.expect(tt);
-    send([S.readMsg(tt)]);
+    opening.set(tt, p);
+    request(tt);
   }
 
   // ---- a MIDI file into a lane (4a) ----
@@ -276,12 +309,10 @@ export function mountSeq(root, opts) {
     if (dir.user[k] && !confirm(`User clip ${k + 1} holds "${dir.user[k].name}". Replace it?`)) return;
     const c = { ...S.clipCopy(L.clip), name: name.toUpperCase().slice(0, 6) };
     await send(S.writeMsgs(S.TT.user(k), c));
-    await send([S.readMsg(S.TT.user(k), true)]);   // (its head back: the list shows it; refused = the old one)
-    setTimeout(() => {
-      const h = dir.user[k];
-      if (h && h.n === c.events.length && h.name === c.name.trim()) status(`Saved as user clip ${k + 1} "${c.name}". It goes to flash once the sequencer is stopped and nothing sounds.`, 'ok');
-      else status(`User clip ${k + 1} was not taken: the ${opts.dev().label} is still saving the last clip. Stop the sequencer, wait a moment and Save again.`, true);
-    }, 400);
+    await request(S.TT.user(k), true);      // (its head back: the list shows it; refused = the old one)
+    const h = dir.user[k];
+    if (h && h.n === c.events.length && h.name === c.name.trim()) status(`Saved as user clip ${k + 1} "${c.name}". It goes to flash once the sequencer is stopped and nothing sounds.`, 'ok');
+    else status(`User clip ${k + 1} was not taken: the ${opts.dev().label} is still saving the last clip. Stop the sequencer, wait a moment and Save again.`, true);
   }
   function download(bytes, name) {
     if (typeof URL === 'undefined' || !URL.createObjectURL) return;   // (no browser: tests)
@@ -322,7 +353,7 @@ export function mountSeq(root, opts) {
     q('.seq-dev').textContent = `on the ${opts.dev().label}`;
     for (const p of [0, 1]) {
       const L = lanes[p], el = laneEl(p), c = L.clip, why = c && S.validate(c), m = modified(p), F = L.file;
-      q('.lane-src', el).textContent = c ? `from ${L.from || `the ${PART[p]} track`}` : 'reading…';
+      q('.lane-src', el).textContent = L.blank && !L.dev ? 'new (empty) · reading the track…' : `from ${L.from || `the ${PART[p]} track`}`;
       q('.lane-mod', el).textContent = m ? '● not sent' : '';
       q('.lane-ask', el).hidden = !L.ask;
       const val = (sel, v) => { const x = q(sel, el); if (document.activeElement !== x) x.value = v; };
@@ -393,7 +424,7 @@ export function mountSeq(root, opts) {
     else if (a === 'fit') L.roll.refit();
     else if (a === 'auto' && L.file) autoLoop(p);
     else if (a === 'ccclear' && L.clip) edit(p, { ...S.clipCopy(L.clip), events: L.clip.events.filter((x) => !(S.isPoint(x) && x.n === L.cc)) }, 'clear a CC');
-    else if (a === 'take') { L.dev = null; readTrack(p); }
+    else if (a === 'take') { L.take = true; readTrack(p); }
     else if (a === 'mine') { L.ask = false; draw(); }
     else if (a.startsWith('sh-')) {
       const k = +b.dataset.k, s = shelf[k];
@@ -431,6 +462,7 @@ export function mountSeq(root, opts) {
     el.addEventListener('drop', (e) => { e.preventDefault(); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) openFile(p, f); });
   }
   if (typeof addEventListener === 'function') addEventListener('resize', draw);
+  draw();                                  // (the lanes at once: new and empty until their tracks are read)
   paintShelf();
 
   // ---- the Factory clips dialog (Kris 21 Nov): a part heard in a lane (6a) ----
@@ -448,7 +480,11 @@ export function mountSeq(root, opts) {
   const picker = mountPicker(q('.picker'), { status, audition });
 
   return {
-    feed: (m) => reader.feed(m),            // an area-04 message from the device: true when it was one
+    feed: (m) => {                          // an area-04 message from the device: true when it was one
+      const x = S.seqMsg(m);
+      if (x && cur && x.tt === cur.tt) arm();   // (the read being served is moving: its timeout starts again)
+      return reader.feed(m);
+    },
     readAll,                                // the device changed (linked / unlinked), or the sim is ready
     modified: () => modified(0) || modified(1),
     openFile,                               // (tests: a File-like { name, arrayBuffer() })

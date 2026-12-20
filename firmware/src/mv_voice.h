@@ -261,7 +261,8 @@ typedef struct {
      * In: knob moves to record (main loop writes, the ISR takes them into an armed track); out: points played (the
      * ISR writes, the main loop applies them as CCs: mvance.c). A full ring drops the newest (a point's next one,
      * MV_SEQ_PT_GAP ticks on, carries the knob on) */
-    volatile uint16_t au_in[MV_AUQ], au_out[MV_AUQ];
+    volatile uint16_t au_in[MV_AUQ];
+    volatile uint32_t au_out[MV_AUQ];           /* (a point: its tick too, for its SHAPE: mv_engine_point) */
     volatile uint32_t au_in_w, au_in_r, au_out_w, au_out_r;
     uint8_t au_take[2][16];                     /* main loop: CCs a live knob took over from a part's playback (a bit a
                                                    CC: its points are not applied) .. */
@@ -290,7 +291,8 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n);        /* ISR: 
  * recorded (an automation point, mv_seq_point on the ISR); returns 1 then. Running, not armed: the knob takes that
  * CC over from the track's playback until its loop goes round (au_take); 0 */
 int mv_engine_knob(mv_engine_t *e, uint32_t part, uint32_t cc, uint32_t val);
-/* main loop: the next automation point played (part << 14 | cc << 7 | value), or -1 when none waits */
+/* main loop: the next automation point played (tick << 17 | part << 14 | cc << 7 | value; its tick's offset in the
+ * 4-tick grid is its SHAPE, mv_ramp.h), or -1 when none waits */
 int32_t mv_engine_point(mv_engine_t *e);
 /* main loop, after arp_beat or a program / perf byte may have moved: each part's synced LFO1 step from its LFO1 SYNC
  * byte and arp_beat. A divide only when the byte changes or the beat moves more than 1/512 (0.2 %) from the one the
