@@ -1,0 +1,106 @@
+# JT-80x0 as an .rfm1 (WebAssembly, for RemoteFM1 on iOS/Mac and other RemoteFM1 hosts), attached to the release.
+#
+# How: FM1VST (Quixotic7) already carries JT-80x0's glue (core-glue/dinghy/core_mvance.cmake, id "mvance") and its
+# fm1_add_rfm1 line. This checks out FM1VST at the commit tested, puts this repository at the tag where the glue
+# expects it (cores/M-vance), sets the glue's version to the tag's (the glue pins an old one), builds, checks, and
+# uploads mvance-<version>.rfm1 to the tag's release. Format: RemoteFM1IOS docs/RFM1-FORMAT.md; build: FM1VST
+# docs/RFM1.md.
+#
+# Why on the tag and not on "release: published": release.yml publishes with GITHUB_TOKEN, and a release made by
+# GITHUB_TOKEN never starts another workflow. So this runs beside release.yml and waits for its release.
+#
+# GPL: the file's manifest gives this repo at the tag's commit (source_url) and FM1VST at FM1VST_REF (built_by). The
+# only change to FM1VST's glue is the version line below; it is in this public file.
+name: rfm1
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'An existing release tag to build and attach (e.g. v4.4)'
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  FM1VST_REF: b76c291adecb616d6e66bad3b4e080fc0e947db2   # FM1VST main, 14 Dec 2026 (0.8.0): glue tested with v4.4
+  CORE_DIR: M-vance                                     # the submodule path FM1VST's glue expects
+  CORE_ID: mvance                                       # the glue's id (kept: RemoteFM1 users' saved states use it)
+  GLUE: core-glue/dinghy/core_mvance.cmake
+  VER_VAR: _mva_ver
+
+jobs:
+  rfm1:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: The tag
+        id: tag
+        run: |
+          T="${{ github.event.inputs.tag || github.ref_name }}"
+          V="${T#v}"; V="${V#V}"
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+          echo "ver=$V" >> "$GITHUB_OUTPUT"
+
+      - name: FM1VST (the glue and the tools)
+        uses: actions/checkout@v4
+        with:
+          repository: Quixotic7/FM1VST
+          ref: ${{ env.FM1VST_REF }}
+          path: fm1vst
+
+      - name: This firmware at the tag, where the glue expects it
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          path: fm1vst/cores/${{ env.CORE_DIR }}
+          submodules: true          # third_party/fm1-kit (not recursive)
+
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 6.0.13
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: python -m pip install Pillow fonttools
+
+      - name: The glue's version = the tag's
+        working-directory: fm1vst
+        run: |
+          perl -pi -e 's/^set\(${{ env.VER_VAR }} [^)]*\)/set(${{ env.VER_VAR }} ${{ steps.tag.outputs.ver }})/' "$GLUE"
+          grep -n "^set(${{ env.VER_VAR }} " "$GLUE"
+          grep -q "^set(${{ env.VER_VAR }} ${{ steps.tag.outputs.ver }})" "$GLUE"
+
+      - name: Build and check the .rfm1
+        working-directory: fm1vst
+        run: |
+          cmake -S . -B build -DFM1_RFM1_ONLY=ON -DFM1_PUBLIC_BUILD=ON -DFM1_ONLY_CORES=$CORE_ID \
+                -DCR_PYTHON="$(which python)"
+          cmake --build build --target rfm1_$CORE_ID rfm1_run
+          ctest --test-dir build -R "^rfm1_(rd_)?$CORE_ID\$" --output-on-failure
+          cd build/rfm1
+          F="$CORE_ID-${{ steps.tag.outputs.ver }}.rfm1"
+          test -f "$F"
+          sha256sum "$F" > "$F.sha256"
+          cat "$F.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rfm1
+          path: fm1vst/build/rfm1/*.rfm1*
+
+      - name: Attach it to the release (waits for release.yml's)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="${{ steps.tag.outputs.tag }}"
+          for i in $(seq 1 60); do
+            gh release view "$T" --repo "${{ github.repository }}" >/dev/null 2>&1 && break
+            echo "waiting for release $T ($i/60)"; sleep 30
+          done
+          gh release upload "$T" fm1vst/build/rfm1/*.rfm1 fm1vst/build/rfm1/*.rfm1.sha256 --clobber \
+            --repo "${{ github.repository }}"
