@@ -1,7 +1,7 @@
 # Sequencer phase 2 (Kris 6 Nov): the piano roll (SEQ 2/2) and TRANSPOSE. FM-1 ids: OCT- 0, OCT+ 1, GLO 7, HOME 8,
 # SEQ 11, PLAY 12, REC 13; KNOB1..4 enc 2..5. SPLIT at C4; LOWER records a bass line, UPPER a line over it (as
 # seq.txt); SEQ twice: the roll of UPPER, running; PART SELECT BOTH: both tracks (LOWER blue); PART SELECT LOWER;
-# KNOB3 TRANSPOSE -> LOWER; key 5 (A#3, 58): LOWER +5 from its ROOT F3, the line a fourth up; PLAY: stop;
+# KNOB3 TRANSPOSE -> LOWER; key 5 (A#3, 58): LOWER -7 (ROOT F3: F4 plays it as written), a fifth down; PLAY: stop;
 # KNOB1: bar 2 of LOWER, stopped.
 # tests/run_host.sh tests/scripts/roll.txt -> build/host/mvance.wav and the screens
 100 btn 7

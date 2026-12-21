@@ -14,8 +14,10 @@
  *   PLAY     each tick, the events at that tick into the part; a note the track started is remembered (sound[]),
  *            so STOP, MUTE and CLEAR end exactly what it started
  *   TRANSPOSE (phase 2, Kris 6 Nov: fm1-port/mvance-sequencer-phase2-proposal-2026-11-06.md) a track with TRANSPOSE
- *            on, running and not empty, takes its part's keys: a key sets the track's offset (key - ROOT, -24..+24),
- *            which stays after the key goes up (latched). It applies from the next note-on: a note sounding keeps its
+ *            on, running and not empty, takes its part's keys: a key sets the track's offset, which stays after the
+ *            key goes up (latched). ROOT's note in the octave from C4 plays the line as written; every other key,
+ *            on the whole keyboard and at any OCT, moves it by its distance from there (MV_SEQ_XREF, Kris 21 Dec;
+ *            was key - ROOT held to +-24). Each note played is held to 0..127. It applies from the next note-on: a note sounding keeps its
  *            pitch, and its note-off ends the pitch it started at (played[]). ROOT: the first note-on written to an
  *            empty track; the panel may set it; CLEAR forgets it (and the offset). A track armed for REC is never
  *            transposed: its keys record and play (Kris 7 Nov), so TRANSPOSE left on cannot swallow a recording
@@ -78,7 +80,9 @@ enum { MV_SQ_LENUP, MV_SQ_LENLO, MV_SQ_QUANT, MV_SQ_MUTEUP, MV_SQ_MUTELO, MV_SQ_
 #define MV_SQ_MUTE(part) (MV_SQ_MUTEUP + (part))
 enum { MV_SQQ_OFF, MV_SQQ_16, MV_SQQ_8, MV_SQQ_16T, MV_SQQ_8T, MV_SQQ_N };   /* QUANT */
 enum { MV_SQX_OFF, MV_SQX_LO, MV_SQX_UP, MV_SQX_BOTH, MV_SQX_N };              /* TRANSPOSE: the tracks it is on for */
-#define MV_SEQ_XMAX 24                          /* the offset's range: -24 .. +24 semitones */
+#define MV_SEQ_XREF 60                          /* TRANSPOSE: the key that plays the line as written is ROOT's note in
+                                                   the octave from here (C4 .. B4); the whole keyboard transposes from
+                                                   it, OCT by octaves (Kris 21 Dec; was key - ROOT held to +-24) */
 #define MV_SEQ_NOROOT 0xFFu                     /* root: none yet (an empty track) */
 /* ranges and defaults (the panel and the settings load). LENGTH in bars, 1..32: 0 is never valid, so a settings
  * record from before the sequencer (its spare bytes 0) is seen and given the defaults (mvance.c converts the 1 / 2 /
@@ -117,7 +121,7 @@ typedef struct {
                                                    0xFF: its note-off ends that pitch, whatever the offset is now */
     uint8_t root;                               /* TRANSPOSE's reference note (MV_SEQ_NOROOT: none). The ISR sets it
                                                    (the first note-on, CLEAR); the panel may set it (a byte store) */
-    int8_t xpose;                               /* the offset the keys set (-24 .. +24) */
+    int8_t xpose;                               /* the offset the keys set (-71 .. +67: key - MV_SEQ_XREF - ROOT % 12) */
     uint8_t rec_note[MV_SEQ_NHELD];             /* keys being recorded: the note .. */
     int16_t rec_shift[MV_SEQ_NHELD];            /* .. how far QUANT moved its note-on (ticks, + later) .. */
     uint16_t rec_on[MV_SEQ_NHELD];              /* .. and the tick it was written at */
@@ -180,7 +184,8 @@ void mv_seq_clear(mv_seq_t *s, uint32_t part, uint32_t what, mv_seq_emit_t emit,
 void mv_seq_point(mv_seq_t *s, uint32_t part, uint32_t cc, uint32_t val);
 /* TRANSPOSE on for part's track (the setting), and the track has a ROOT (it is not empty) */
 int mv_seq_xpose_on(const mv_seq_t *s, const volatile uint8_t *set, uint32_t part);
-/* a key for a transposing track: its offset (key - ROOT, held to +-MV_SEQ_XMAX), from the next note-on */
+/* a key for a transposing track: its offset (key - (MV_SEQ_XREF + ROOT % 12)), from the next note-on; each note
+ * played is held to 0..127 */
 void mv_seq_transpose(mv_seq_t *s, uint32_t part, uint32_t key);
 /* a factory clip into part's track, played from flash (bytes of coded events, n of them): its notes end first */
 void mv_seq_load_rom(mv_seq_t *s, uint32_t part, const uint8_t *rom, uint32_t bytes, uint32_t n, uint32_t root,

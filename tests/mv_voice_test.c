@@ -15,6 +15,7 @@
 #include "mv_reverb.c"
 #include "mv_arp.c"
 #include "mv_seq.c"
+#include "mv_ramp.c"
 #include "mv_lim.c"
 #include "mv_voice.c"
 
@@ -703,31 +704,93 @@ int main(void)
         e.seq_arm = 0; run(20, 0);
         CHECK(e.seq.t[1].root == 48u, "ROOT C3 (%u)", e.seq.t[1].root);
         e.seqb[MV_SQ_XPOSE] = MV_SQX_LO;
-        mv_engine_note_on(&e, 53, 100); run(20, 0);   /* F3 below the split: +5, not played */
+        mv_engine_note_on(&e, 53, 100); run(20, 0);   /* F3 below the split: -7 (C4 plays as written), not played */
         for (v = 0, k = 0; v < MV_NV; v++) k += e.v[v].gate && e.v[v].note == 53u;
-        CHECK(e.seq.t[1].xpose == 5 && k == 0u, "F3: offset +5 (%d), no voice of its own (%u)", e.seq.t[1].xpose, k);
+        CHECK(e.seq.t[1].xpose == -7 && k == 0u, "F3: offset -7 (%d), no voice of its own (%u)", e.seq.t[1].xpose, k);
         mv_engine_note_off(&e, 53);
         mv_engine_note_on(&e, 72, 100); run(20, 0);   /* C5: UPPER plays as ever */
         for (v = 0, k = 0; v < MV_NV; v++) k += e.v[v].gate && e.v[v].note == 72u && e.v[v].part == MV_PART_UP;
         CHECK(k == 1u, "C5 still plays UPPER (%u)", k);
         mv_engine_note_off(&e, 72);
         for (k = 0, lo_on = 0, up_on = 0; k < 400u; k++) {   /* round to the next pass (400 x 2 buffers, 4.6 s):
-                                                               LOWER plays F3, not C3 */
+                                                               LOWER plays F2, not C3 */
             run(12, 0);
             for (v = 0; v < MV_NV; v++)
-                if (e.v[v].gate && e.v[v].part == MV_PART_LO) { if (e.v[v].note == 53u) lo_on++; if (e.v[v].note == 48u) up_on++; }
+                if (e.v[v].gate && e.v[v].part == MV_PART_LO) { if (e.v[v].note == 41u) lo_on++; if (e.v[v].note == 48u) up_on++; }
         }
-        CHECK(lo_on > 0u && up_on == 0u, "next pass: the line at +5 (F3 %u, C3 %u)", lo_on, up_on);
+        CHECK(lo_on > 0u && up_on == 0u, "next pass: the line at -7 (F2 %u, C3 %u)", lo_on, up_on);
+        /* a transposing key's key-up leaves the line's note alone (Kris 21 Dec: a fast jump between two keys skipped a
+           note): wait for the line's F2, then press and release the F2 key (a new offset, -19: the F2 sounding keeps
+           its pitch, and the key-up must not end it) */
+        for (k = 0, lo_on = 0; k < 2000u && !lo_on; k++) {
+            run(6, 0);
+            for (v = 0; v < MV_NV; v++) lo_on += e.v[v].gate && e.v[v].part == MV_PART_LO && e.v[v].note == 41u;
+        }
+        mv_engine_note_on(&e, 41, 100); run(6, 0); mv_engine_note_off(&e, 41); run(6, 0);   /* (6 ms: one buffer) */
+        for (v = 0, k = 0; v < MV_NV; v++) k += e.v[v].gate && e.v[v].part == MV_PART_LO && e.v[v].note == 41u;
+        CHECK(lo_on > 0u && k == 1u && e.seq.t[1].xpose == -19, "TRANSPOSE key F2 up: the line's F2 still sounds (%u)", k);
+        /* a key held from before (stopped: it played LOWER) still ends on its key-up once the transport runs */
+        e.seq_run = 0; run(500, 0);
+        mv_engine_note_on(&e, 52, 100); run(20, 0);
+        for (v = 0, lo_on = 0; v < MV_NV; v++) lo_on += e.v[v].gate && e.v[v].part == MV_PART_LO && e.v[v].note == 52u;
+        e.seq_run = 1; run(20, 0); mv_engine_note_off(&e, 52); run(20, 0);
+        for (v = 0, k = 0; v < MV_NV; v++) k += e.v[v].gate && e.v[v].part == MV_PART_LO && e.v[v].note == 52u;
+        CHECK(lo_on == 1u && k == 0u, "E3 held from before PLAY: played (%u), ended on its key-up (%u)", lo_on, k);
         /* armed, TRANSPOSE on: the keys record and sound (Kris 7 Nov: only the first did) */
         e.seq_arm = MV_TO_LO; run(20, 0);
         k = e.seq.t[1].n;
         mv_engine_note_on(&e, 50, 100); run(20, 0);
         for (v = 0, lo_on = 0; v < MV_NV; v++) lo_on += e.v[v].gate && e.v[v].note == 50u;
         mv_engine_note_off(&e, 50); run(20, 0);
-        CHECK(lo_on == 1u && e.seq.t[1].n == k + 2u && e.seq.t[1].xpose == 5,
+        CHECK(lo_on == 1u && e.seq.t[1].n == k + 2u && e.seq.t[1].xpose == -19,
               "armed with TRANSPOSE on: D3 sounds (%u) and is written (%u events), the offset kept (%d)", lo_on, e.seq.t[1].n - k, e.seq.t[1].xpose);
         e.seq_arm = 0;
         e.seq_run = 0; e.seqb[MV_SQ_XPOSE] = MV_SQX_OFF; e.perf[MV_PF_MODE] = MV_KEY_SINGLE; run(500, 0);
+    }
+    {   /* SEQ GATE ramps (Kris 21 Dec): a shaped gate point moves the level to the next gate point, a block at a time;
+           a STEP point holds until the next. 1 bar: LIN 127 at tick 1 (its grid line 0), STEP 20 at tick 192 */
+        mv_seq_ev_t gev[2] = {{1, MV_SEQ_GATE_CC, MV_SEQ_PT | 127u}, {192, MV_SEQ_GATE_CC, MV_SEQ_PT | 20u}};
+        uint32_t k, t, g, mid = 0, late = 0, nd = 0, lastg = 999, mono = 1, lin_mid, step_mid = 0;
+        mv_engine_init(&e);
+        e.perf[MV_PF_MODE] = MV_KEY_SINGLE; e.seqb[MV_SQ_LENUP] = 1;
+        mv_seq_load(&e.seq, MV_PART_UP, gev, 2, MV_SEQ_NOROOT, seq_emit, &e);
+        e.seq_run = 1; run(20, 0);
+        while (e.seq.t[MV_PART_UP].tick > 4u) run(6, 0);   /* (to the bar's start) */
+        for (k = 0; k < 400u; k++) {
+            run(6, 0);
+            t = e.seq.t[MV_PART_UP].tick; g = e.part[MV_PART_UP].gate_t;
+            if (t >= 2u && t < 190u) {
+                if (g != lastg) { nd++; if (lastg != 999u && g > lastg) mono = 0; lastg = g; }
+                if (t >= 90u && t <= 102u) mid = g;
+            }
+            if (t >= 200u && t < 380u) late = g > late ? g : late;
+            if (t >= 380u) break;
+        }
+        lin_mid = mid;
+        CHECK(lin_mid >= 66u && lin_mid <= 82u && nd >= 20u && mono, "LIN 127 -> 20: half way %u (~73), %u steps, falling", lin_mid, nd);
+        CHECK(late == 20u, "then the STEP point holds 20 (%u)", late);
+        e.seq_run = 0; run(20, 0);
+        CHECK(e.part[MV_PART_UP].gate_t == 127u && !e.part[MV_PART_UP].gramp.used, "STOP: open, no ramp");
+        gev[0].tick = 0;                                /* the same as STEP: 127 held until tick 192 */
+        mv_seq_load(&e.seq, MV_PART_UP, gev, 2, MV_SEQ_NOROOT, seq_emit, &e);
+        e.seq_run = 1; run(20, 0);
+        while (e.seq.t[MV_PART_UP].tick > 4u) run(6, 0);
+        for (k = 0; k < 400u; k++) { run(6, 0); t = e.seq.t[MV_PART_UP].tick; if (t >= 90u && t <= 102u) step_mid = e.part[MV_PART_UP].gate_t; if (t >= 120u) break; }
+        CHECK(step_mid == 127u, "STEP 127: held at half way (%u)", step_mid);
+        mv_engine_gate(&e, MV_PART_UP, 64);
+        CHECK(e.part[MV_PART_UP].gate_t == 64u && !e.part[MV_PART_UP].gramp.used, "CC 85 from outside: taken, no ramp");
+        e.seq_run = 0; run(500, 0);
+        /* GATE DEPTH (Kris 21 Dec): 80 by default; a gate shut (0) at depth 64 is heard at 127 - 64 = 63 (gain ~0.49) */
+        CHECK(e.ckb[MV_CK_GDEPTH] == 80u, "GATE DEPTH: 80 by default (%u)", e.ckb[MV_CK_GDEPTH]);
+        e.patch.b[B_AENV_S] = 127; mv_engine_note_on(&e, 60, 100);   /* (a part's gain moves while it plays) */
+        e.ckb[MV_CK_GDEPTH] = 64; mv_engine_gate(&e, MV_PART_UP, 0); run(100, 0);
+        CHECK(e.part[MV_PART_UP].gate_g > 15800 && e.part[MV_PART_UP].gate_g < 16700, "depth 64, gate 0: gain %d (~16254)", (int)e.part[MV_PART_UP].gate_g);
+        e.ckb[MV_CK_GDEPTH] = 0; run(100, 0);
+        CHECK(e.part[MV_PART_UP].gate_g == 32768, "depth 0: no gating (%d)", (int)e.part[MV_PART_UP].gate_g);
+        e.ckb[MV_CK_GDEPTH] = 127; run(100, 0);
+        CHECK(e.part[MV_PART_UP].gate_g < 300, "depth 127: shut, as written (%d)", (int)e.part[MV_PART_UP].gate_g);
+        mv_engine_gate(&e, MV_PART_UP, 127); e.ckb[MV_CK_GDEPTH] = MV_CK_DEF[MV_CK_GDEPTH];
+        mv_engine_note_off(&e, 60); run(3000, 0);
     }
     {   /* the FM-1's keys straight to a part (Kris 7 Nov, 1a): past the split and the DUAL layer */
         uint32_t v, lo, up;

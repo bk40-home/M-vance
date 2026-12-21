@@ -1,22 +1,25 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # JT-80x0 PATTERN presets (Kris, 13 Dec 2026): our own bass lines and gate patterns, written for this repo
 # (public). tools/patterns/gen_pattern_mids.py turns this file into the firmware's PATTERN clips
-# (firmware/gen/mv_pclips.h: P1, P2 .. in this file's order, after the 12 user clips) and one .mid a pattern
+# (firmware/gen/mv_pclips.h: P1, P2 .. in this file's order: the bass lines together, then the gates; after the 12 user clips) and one .mid a pattern
 # (tools/patterns/mid/). Proposal: claude/jt80x0-seq-bass-gate-proposal-2026-12-13.md (1a, 4a, 6a).
 #
 # BASS name | short | gate | steps
 #   name   up to 16 characters (the FM-1 list); short: up to 6 (the clip name)
 #   gate   a note's length as a fraction of its span (its step and the '_' after it), 0.05 .. 1.0
-#   steps  16ths, 16 a bar (1 or 2 bars); spaces and '|' only separate. Every pattern is written on ROOT C2 (36), so
-#          the sequencer's TRANSPOSE moves it from the key you press
+#   steps  16ths, 16 a bar (1 or 2 bars); spaces and '|' only separate. Every pattern is written on ROOT C4 (60, Kris 21 Dec;
+#          was C2), so it plays where the keys do, and the sequencer's TRANSPOSE moves it from the key you press
 #     .      rest
 #     n      a note n semitones from ROOT (-12 .. 24); suffixes:  !  accent (velocity 127, else 100)
 #                                                              ~  slide: held into the next note (legato / glide)
 #     _      the note before carries on through this step
 #
 # GATE name | short | step | levels
-#   step   1/32, 1/16 or 1/16T: each level lasts this long; the levels repeat to fill one bar
-#   levels X open (127), . shut (0), or a number 0..127 (a step part open)
+#   step   1/32, 1/16 or 1/16T: each level lasts this long
+#   levels X open (127), . shut (0), or a number 0..127 (a step part open); a level ending / ) ( ramps from it to the
+#          next level that is a point (LIN, EXP slow start, LOG fast start: the sequencer's ramp shapes, Kris 21 Dec);
+#          -  no point here (the level held, or a ramp still on its way). A bar's worth of levels repeats to fill the
+#          bar; twice a bar's worth makes a 2-bar gate
 #   The level goes to SEQ GATE (CC 85): the part's gain, smoothed (~1.3 ms edges); never the sound's own level
 
 # ---- bass: the patterns trance and EDM producers reach for first --------------------------------------------------
@@ -33,14 +36,27 @@ BASS Dotted 8ths      | DOTTED | 0.85 | 0 _ _ 0   _ _ 0 _   _ 0 _ _   0 _ _ 0
 BASS Tech House       | TECHHS | 0.70 | . . 0 .   . 0 0 .   . . 0 .   . 10 . 0  | . . 0 .   . 0 0 .   . . 0 .   7 . 5 3
 BASS 2-Step           | TWOSTP | 0.85 | 0 _ . 0   _ . . 0   . . 0 _   . 12 . .  | 0 _ . 0   _ . . 0   . . 7 _   . 5 3 .
 
-# ---- gates: the six from JtMidiController's SEQ GATE family (same names; level = 1 - its step, depth -1), then four --
-GATE Gate 16ths       | G16    | 1/32  | X .
-GATE Gate 8ths        | G8     | 1/32  | X X . .
-GATE Gallop Gate      | GGALOP | 1/32  | X . . .  X . X .  X . . .  X . X .
-GATE Pump             | PUMP   | 1/32  | . . 64 X  X X X X
-GATE Tresillo Gate    | GTRES  | 1/32  | X . . X  . . X .  X . . X  . . X .
-GATE Trance Chop      | CHOP   | 1/16  | X X . X  X . X X  . X . X  X X . X
-GATE Gate 16T         | G16T   | 1/16T | X .
-GATE Offbeat Gate     | GOFFBT | 1/16  | . . X X
-GATE Stutter Fill     | STUTTR | 1/32  | X X . .  X X . .  X X . .  X X . .  X X . .  X X . .  X . X .  X . X .
-GATE Sidechain 4      | SIDE4  | 1/32  | 0 24 56 88  112 X X X
+# ---- bass, sustained (Kris 21 Dec): held and legato lines (P13 .. P22; '~' glides with the patch's PORTA) --------------
+BASS Held Root        | HOLD   | 1.00 | 0 _ _ _   _ _ _ _   _ _ _ _   _ _ _ _
+BASS Quarter Pulse    | QUART  | 0.92 | 0 _ _ _   0 _ _ _   0 _ _ _   0 _ _ _
+BASS Long Offbeat     | LNGOFF | 1.00 | . . 0 _   _ _ 0 _   _ _ 0 _   _ _ 0 _
+BASS Stab Sustain     | STBSUS | 0.95 | 0 . . 0   _ _ _ _   _ . 0 _   _ _ _ _
+BASS 3-3-2 Sustain    | SUS332 | 0.95 | 0 _ _ _   _ _ 0 _   _ _ _ _   0 _ _ _
+BASS Reese Move       | REESE  | 1.00 | 0 _ _ _   _ _ _ _   _ _ _ _   3~ _ _ _  | -2 _ _ _   _ _ _ _   _ _ _ _   0~ _ _ _
+BASS Melodic House    | MELHS  | 1.00 | 0 _ _ _   _ _ _ _   _ _ 0 _   _ _ 7~ _  | 5 _ _ _   _ _ _ _   _ _ 3 _   _ _ 0~ _
+BASS Octave Slide     | OCTSLD | 1.00 | 0 _ _ _   _ _ _ _   12~ _ _ _   0 _ _ _
+BASS Legato 8ths      | LEG8   | 0.98 | 0 _ 0 _   0 _ 0 _   0 _ 0 _   0 _ 12~ _
+BASS Big Room Drop    | BIGRM  | 0.95 | 0 _ _ 0   _ _ 0 _   _ _ _ _   12~ _ 0 _
+
+# ---- gates (Kris 21 Dec): the ten as before, softer: floors 0..60 instead of 0, ramps into and out of them, and in
+#      most a second bar that varies the floors (GDEPTH on SEQ CLICK scales them all again) ---------------------------
+GATE Gate 16ths       | G16    | 1/32  | X/ 30 X/ 30 X/ 30 X/ 30  X/ 30 X/ 30 X/ 30 X/ 30  X/ 30 X/ 30 X/ 30 X/ 30  X/ 30 X/ 30 X/ 30 X/ 30  X/ 30 X/ 45 X/ 25 X/ 40  X/ 30 X/ 20 X X X/ 35  X/ 30 X/ 45 X/ 25 X/ 40  X/ 30 X/ 20 X/ 35 X X
+GATE Gate 8ths        | G8     | 1/32  | X X) 35 - X X) 35 -  X X) 35 - X X) 35 -  X X) 35 - X X) 35 -  X X) 35 - X X) 35 -  X X) 35 - X X) 50 -  X X) 30 - X X) 45 -  X X) 35 - X X) 25 -  X X) 40 - X X) 55 -
+GATE Gallop Gate      | GGALOP | 1/32  | X( 30 - - X( 40 X( 30  X( 30 - - X( 40 X( 30  X( 30 - - X( 40 X( 30  X( 30 - - X( 40 X( 30  X( 30 - - X( 40 X( 30  X( 20 - - X( 35 X( 20  X( 35 - - X( 45 X( 35  X( 25 - - X( 30 X( 25
+GATE Pump             | PUMP   | 1/32  | 25( - - - X - - -  25( - - - X - - -  25( - - - X - - -  25( - - - X - - -  25( - - - X - - -  40( - - - X - - -  20( - - - X - - -  35( - - - X - - -
+GATE Tresillo Gate    | GTRES  | 1/32  | X/ 30 - X/ 30 - X/ 30  X/ 30 - X/ 30 - X/ 30  X/ 30 - X/ 30 - X/ 30  X/ 30 - X/ 30 - X/ 30  X/ 30 - X/ 40 - X/ 25  X/ 35 - X/ 25 - X/ 45  X/ 30 - X/ 40 - X/ 25  X/ 20 - X/ 35 - X/ 30
+GATE Trance Chop      | CHOP   | 1/16  | X X/ 25 X  X/ 40 X X/  30 X/ 35 X  X X/ 20 X  X X/ 35 X  X/ 20 X X/  45 X/ 25 X  X X/ 30 X
+GATE Gate 16T         | G16T   | 1/16T | X/ 35 X/ 35 X/ 35  X/ 35 X/ 35 X/ 35  X/ 35 X/ 35 X/ 35  X/ 35 X/ 35 X/ 35  X/ 35 X/ 50 X/ 25  X/ 45 X/ 35 X/ 30  X/ 50 X/ 25 X/ 40  X/ 35 X/ 55 X/ 30
+GATE Offbeat Gate     | GOFFBT | 1/16  | 35( - X -  35( - X -  35( - X -  35( - X -  35( - X -  25( - X -  45( - X -  20( - X -
+GATE Stutter Fill     | STUTTR | 1/32  | X X 60 - X X 52 -  X X 44 - X X 36 -  X X 28 - X X 20 -  X 14 X 10 X 6 X 0
+GATE Sidechain 4      | SIDE4  | 1/32  | 20( - - - - X - -  20( - - - - X - -  20( - - - - X - -  20( - - - - X - -  20( - - - - X - -  30( - - - - X - -  15( - - - - X - -  25( - - - - X - -

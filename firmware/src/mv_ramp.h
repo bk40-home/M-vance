@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* JT-80x0's automation ramps (Kris 19 Dec: claude/jt80x0-seq-cc-ramps-proposal-2026-12-19.md, 2a with the
- * recommendations 1a 2a 3a 4a 5a). Main loop only: the ISR only says which point played (mv_engine_point).
+ * recommendations 1a 2a 3a 4a 5a). The CCs' ramps: main loop only (the ISR only says which point played,
+ * mv_engine_point). SEQ GATE's ramps (Kris 21 Dec): the ISR, through mv_ramp_find / mv_ramp_end / mv_ramp_value
+ * only (they touch nothing but their arguments), one ramp a part (mv_voice.c gate_point)
  *   SHAPE    a point's tick offset inside its 4-tick grid step (MV_SEQ_PT_GRID) is its shape: 0 STEP (every point
  *            written before this), 1 LIN, 2 EXP (slow start), 3 LOG (fast start). The point plays at its exact tick,
  *            1..3 ticks after its grid line (1a), and its own value lands then, as a STEP point's does

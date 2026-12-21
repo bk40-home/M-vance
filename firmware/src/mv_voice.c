@@ -183,6 +183,7 @@ void mv_engine_init(mv_engine_t *e)
     e->seq_ln = 0; e->seq_lroot = MV_SEQ_NOROOT; e->seq_load = 0; e->seq_lrom = 0; e->seq_lbytes = 0;
     e->seq_lkind = MV_SEQL_CLIP; e->seq_both = 0; e->seq_lwrap = 0; e->seq_llen = 0; e->seq_bnext = 0;
     e->seq_ldrop = 0; e->seq_lhold = 0;
+    for (v = 0; v < 16u; v++) e->seq_xkey[0][v] = e->seq_xkey[1][v] = 0;
     e->lfo1_sync_inc[0] = e->lfo1_sync_inc[1] = 0;   /* free until the main loop says (mv_engine_sync) */
     e->sync_s[0] = e->sync_s[1] = 0;            /* OFF, matching lfo1_sync_inc 0 */
     e->sync_beat[0] = e->sync_beat[1] = 0;
@@ -217,6 +218,7 @@ void mv_engine_init(mv_engine_t *e)
         mv_lfo_init(&P->pwm, 0x2F1C3A5u); P->pwm_u = 0;
         P->nstack = 0; P->uni_note = -1; P->mode = MODE_POLY; P->last_inc = 0; P->bal_g = 32768;
         P->gate_t = 127u; P->gate_g = 32768;   /* SEQ GATE: open */
+        P->gramp.used = 0; P->gramp_trk = (uint8_t)v;
         P->pc_n = P->cc_n = 0; P->pc_used = 0; P->ch_id = 0; P->ch_t = 0; P->g_from = 0;   /* GLIDE CHORD: none yet */
         P->v0 = 0; P->nvp = v ? 0u : MV_NV;
     }
@@ -575,17 +577,27 @@ static void mv_ev_drain(mv_engine_t *e)
         e->ev_r++;
 #if !MV_MELODEE                                 /* (the module: arp_live and seq_live are never set) */
         if (on && e->seq_live) {                /* SEQ TRANSPOSE (phase 2, 5a: transpose > arp > voices): a key for a
-                                                   part whose track transposes sets its offset, and goes nowhere else
-                                                   (its key-up, harmless anywhere, still goes everywhere below). Not
-                                                   while that track is armed: REC records and plays its keys (Kris
-                                                   7 Nov, 1a: TRANSPOSE took every key after the first one recorded) */
+                                                   part whose track transposes sets its offset, and goes nowhere else.
+                                                   Not while that track is armed: REC records and plays its keys (Kris
+                                                   7 Nov, 1a: TRANSPOSE took every key after the first one recorded).
+                                                   The key is marked taken for that part, for its key-up below */
             for (i = 0; i < 2u; i++)
                 if ((t >> i & 1u) && !(e->seq_armed >> i & 1u) && mv_seq_xpose_on(&e->seq, e->seqb, i)) {
                     mv_seq_transpose(&e->seq, i, note);
+                    e->seq_xkey[i][note >> 3] |= (uint8_t)(1u << (note & 7u));
                     t &= ~(1u << i);
                 }
             if (!t) continue;
         }
+        if (!on)                                /* a key-up: not to a part whose TRANSPOSE took its key-down (it would
+                                                   end the line's note at that pitch: Kris 21 Dec, a fast jump skipped
+                                                   a note). Every other key-up still goes everywhere, so a key held
+                                                   from before (PLAY, TRANSPOSE on, a split move) still ends */
+            for (i = 0; i < 2u; i++)
+                if (e->seq_xkey[i][note >> 3] >> (note & 7u) & 1u) {
+                    e->seq_xkey[i][note >> 3] &= (uint8_t)~(1u << (note & 7u));
+                    t &= ~(1u << i);
+                }
         if (t & ap) mv_arp_key(&e->arp, e->arpb, note, (int)on);
         if (e->seq_live && (t & e->seq_armed))  /* SEQ: an armed track writes the key (it still plays below) */
             for (i = 0; i < 2u; i++)
@@ -623,14 +635,53 @@ static void arp_block(mv_engine_t *e, uint32_t n)
 
 /* the sequencer's notes into a part (mv_seq's callback): straight to its voices, not through the arp (5a). An
  * automation point (MV_SEQ_PT) goes to the main loop instead (au_out: it applies the CC) */
+/* a SEQ GATE point of track trk played into part p: its level now; a shaped one (mv_ramp.h SHAPE: its tick offset in
+ * the grid step) opens a ramp to the track's next gate point, run a block at a time (gate_ramp_run). Kris 21 Dec */
+static void gate_point(mv_engine_t *e, uint32_t p, uint32_t trk, uint32_t val)
+{
+    mv_part_t *P = &e->part[p];
+    const mv_seq_track_t *T = &e->seq.t[trk];
+    uint32_t tick = T->tick, shape = MV_RAMP_SHAPE(tick), t1, v1;
+    P->gate_t = (uint8_t)val;
+    P->gramp.used = 0;
+    if (shape == MV_RAMP_STEP) return;
+    P->gramp.shape = (uint8_t)shape; P->gramp.cc = (uint8_t)MV_SEQ_GATE_CC;
+    P->gramp.v0 = P->gramp.v1 = P->gramp.last = (uint8_t)val;
+    P->gramp.tick = (uint16_t)tick; P->gramp.t0 = (uint16_t)(tick - shape); P->gramp.dur = 0;
+    P->gramp_trk = (uint8_t)trk;
+    if (mv_ramp_find(T->ev, T->n, T->rom, T->rom_bytes, T->len, tick, MV_SEQ_GATE_CC, &t1, &v1)) {
+        P->gramp.used = 1;                      /* (mv_ramp_end drops it again when it ramps nowhere) */
+        mv_ramp_end(&P->gramp, t1, v1, T->len);
+    }
+}
+
+#if !MV_MELODEE
+/* each part's gate ramp at its track's tick: gate_t along the shape; at its end the next point lands itself */
+static void gate_ramp_run(mv_engine_t *e)
+{
+    uint32_t i;
+    for (i = 0; i < 2u; i++) {
+        mv_part_t *P = &e->part[i];
+        mv_ramp_t *r = &P->gramp;
+        const mv_seq_track_t *T = &e->seq.t[P->gramp_trk & 1u];
+        uint32_t len = T->len, pos = T->tick, el;
+        if (!r->used) continue;
+        if (!e->seq_live || !len || r->t0 >= len || pos >= len) { r->used = 0; continue; }
+        el = (pos + len - r->t0) % len;
+        if (el >= r->dur) { r->used = 0; continue; }
+        P->gate_t = (uint8_t)mv_ramp_value(r->v0, r->v1, el * MV_RAMP_ONE / r->dur, r->shape);
+    }
+}
+#endif
+
 static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
 {
     mv_engine_t *e = (mv_engine_t *)ctx;
     const int both = e->seq_both >> (part & 1u) & 1u;   /* (TARGET BOTH: the other part too, Kris 16 Dec) */
     if (vel & MV_SEQ_PT) {
         if ((note & 127u) == MV_SEQ_GATE_CC) {   /* SEQ GATE: taken here, at its tick (no main-loop wait) */
-            e->part[part & 1u].gate_t = (uint8_t)(vel & 127u);
-            if (both) e->part[(part & 1u) ^ 1u].gate_t = (uint8_t)(vel & 127u);
+            gate_point(e, part & 1u, part & 1u, vel & 127u);
+            if (both) gate_point(e, (part & 1u) ^ 1u, part & 1u, vel & 127u);
             return;
         }
         uint32_t w = e->au_out_w;
@@ -647,6 +698,7 @@ static void seq_emit(void *ctx, uint32_t part, uint32_t note, uint32_t vel)
 
 void mv_engine_gate(mv_engine_t *e, uint32_t part, uint32_t val)
 {
+    e->part[part & 1u].gramp.used = 0;          /* (a CC 85 from outside: no sequencer ramp under it) */
     e->part[part & 1u].gate_t = (uint8_t)(val > 127u ? 127u : val);
 }
 
@@ -704,7 +756,9 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
         if (e->seq_live) mv_seq_stop(&e->seq, e->seqb, seq_emit, e);   /* its notes end, held recordings close */
         if (run && e->seq_at) mv_seq_locate(&e->seq, e->seqb, e->seq_at - 1u, seq_emit, e);   /* a DAW's position */
         else if (run) mv_seq_start(&e->seq);    /* bar 1 */
-        if (!run) e->part[0].gate_t = e->part[1].gate_t = 127u;   /* stopped: SEQ GATE open */
+        if (!run) {                             /* stopped: SEQ GATE open, its ramps gone */
+            e->part[0].gate_t = e->part[1].gate_t = 127u; e->part[0].gramp.used = e->part[1].gramp.used = 0;
+        }
         e->seq_live = (uint8_t)run;
         e->seq_restart = 0; e->seq_at = 0;
         e->seq_armed = 0;                       /* (stopped: nothing is armed; started: armed again just below) */
@@ -726,7 +780,8 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
                 mv_seq_load(&e->seq, part, e->seq_lbuf, e->seq_ln, e->seq_lroot, seq_emit, e);
                 e->seq.t[part].dirty = (uint8_t)(e->seq_lkind == MV_SEQL_PAGE);
             }
-            e->part[part].gate_t = 127u;            /* (SEQ GATE: open until the clip's next point) */
+            e->part[part].gate_t = 127u; e->part[part].gramp.used = 0;   /* (SEQ GATE: open until the clip's next
+                                                   point) */
             e->seq_lwrap = 0;
             e->seq_load = 0;
         }
@@ -742,10 +797,12 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
             arm &= ~(1u << i);                  /* a flash clip too long for RAM: plays, never records (the panel
                                                    refuses it too: this only guards) */
         if (e->seq_clear[i]) {
-            if (e->seq_clear[i] != MV_SQC_NOTES) e->part[i].gate_t = 127u;   /* (its points gone: SEQ GATE open) */
+            if (e->seq_clear[i] != MV_SQC_NOTES) { e->part[i].gate_t = 127u; e->part[i].gramp.used = 0; }   /* (its
+                                                   points gone: SEQ GATE open) */
             mv_seq_clear(&e->seq, i, e->seq_clear[i], seq_emit, e); e->seq_clear[i] = 0;
         }
-        if (e->seqb[MV_SQ_MUTE(i)]) e->part[i].gate_t = 127u;   /* (muted: its points do not play) */
+        if (e->seqb[MV_SQ_MUTE(i)]) { e->part[i].gate_t = 127u; e->part[i].gramp.used = 0; }   /* (muted: its
+                                                   points do not play) */
         if ((e->seq_armed >> i & 1u) && !(arm >> i & 1u)) mv_seq_disarm(&e->seq, i);   /* held keys: note-offs */
         if (!(e->seq_armed >> i & 1u) && (arm >> i & 1u) && e->seq.t[i].rom)   /* REC on a factory clip: into RAM
                                                    first (the panel armed it only if it fits) */
@@ -1210,6 +1267,7 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
 #if !MV_MELODEE
         arp_block(e, MV_CTL);                   /* the arp's notes for this block (it may start a voice) */
         seq_block(e, MV_CTL, k);                /* the sequencer's likewise (and its STOP's note-offs, the click) */
+        gate_ramp_run(e);                       /* SEQ GATE's ramps at the tick just played (Kris 21 Dec) */
 #endif
         if (!any && (e->arp_live || e->seq_live))   /* (a note either just started) */
             for (v = 0; v < MV_NV; v++) any |= mv_env_active(&e->v[v].aenv);
@@ -1252,7 +1310,9 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
                                                    (1/4 of the way: ~1.3 ms), and the bus gain's ramp below takes
                                                    it across the block: no click. Open (32768): nothing changes */
                 mv_part_t *P = &e->part[i];
-                const uint32_t gt = P->gate_t;
+                const uint32_t gd = e->ckb[MV_CK_GDEPTH] <= 127u ? e->ckb[MV_CK_GDEPTH] : 127u;   /* GATE DEPTH (Kris
+                                                   21 Dec): the gate's dip scaled; 127 as written, 0 none */
+                const uint32_t gt = 127u - (gd * (127u - (P->gate_t <= 127u ? P->gate_t : 127u)) + 63u) / 127u;
                 const int32_t tgt = gt >= 127u ? 32768 : (int32_t)gt * 258;
                 int32_t gg = P->gate_g;
                 if (gg != tgt) {

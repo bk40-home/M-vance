@@ -56,6 +56,8 @@ uint32_t mv_core1_wait_ticks(void) { return 0u; }
 #include "mv_reverb.c"
 #include "mv_arp.c"
 #include "mv_seq.c"
+#include "mv_ramp.c"                            /* the automation's ramps (Kris 19 Dec): the main loop's CCs, and the
+                                                   ISR's SEQ GATE ramps (Kris 21 Dec); every build */
 #include "mv_lim.c"
 #include "mv_voice.c"
 #ifdef MV_RATE_RT

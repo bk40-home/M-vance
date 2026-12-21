@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* JT-80x0's automation ramps: implementation (the rules in mv_ramp.h). Main loop only. */
+/* JT-80x0's automation ramps: implementation (the rules in mv_ramp.h). The table: main loop only; find / end / value
+ * also from the ISR (SEQ GATE). */
 #include "mv_ramp.h"
 
 uint32_t mv_ramp_value(uint32_t v0, uint32_t v1, uint32_t f, uint32_t shape)

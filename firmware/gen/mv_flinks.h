@@ -8,6 +8,6 @@ static const mv_flink_t MV_FLINKS[] = {
     {56, 32, 0, 0},   /* program 57: Bass 01: OFFBEAT */
     {57, 37, 0, 0},   /* program 58: Bass 02: PSY ROLL */
     {58, 39, 0, 0},   /* program 59: Bass 03: ACID 303 */
-    {40, 49, 0, 0},   /* program 41: Pad 01: TRANCE CHOP (a SEQ GATE: play and hold a chord) */
-    {41, 47, 0, 0},   /* program 42: Pad 02: PUMP (a SEQ GATE) */
+    {40, 59, 0, 0},   /* program 41: Pad 01: TRANCE CHOP (a SEQ GATE: play and hold a chord) */
+    {41, 57, 0, 0},   /* program 42: Pad 02: PUMP (a SEQ GATE) */
 };

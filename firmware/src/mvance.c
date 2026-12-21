@@ -81,7 +81,8 @@ static int fk_ble_state(void) { return FK_BLE_OFF; }
 #include "mv_clip.c"                           /* the sequencer's clips (Kris 6 Nov, phase 3): saves with platform.c */
 #include "mv_sedit.c"                          /* SEQ EDIT: a track's notes edited (Kris 16 Dec) */
 #include "mv_link.c"                           /* the programs' sequence links (Kris 16 Dec): flash slot 2 */
-#include "mv_ramp.c"                           /* the automation's ramps between points (Kris 19 Dec) */
+                                                /* (mv_ramp.c, the automation's ramps: in mv_dsp.c, with the engine, whose
+                                                   SEQ GATE ramps use it too: Kris 21 Dec) */
 #endif
 #define MV_SEQX (MV_XFER && MV_SEQ)            /* the editor page's sequence transfer (mv_seqx.h, Kris 20 Nov) */
 #if MV_SEQX
@@ -212,7 +213,7 @@ static mv_roll_t roll __attribute__((section(".pool")));   /* what it shows (mai
 #define SPARE 14u
 static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4], seq[MV_SQ_N], seqf, midi,
                 theme, colour, spare[SPARE - 8u - MV_SQ_N];
-                uint8_t touch; int8_t vcurve, psens; uint8_t pvelo, ck[MV_CK_N], spare2[4u - MV_CK_N];
+                uint8_t touch; int8_t vcurve, psens; uint8_t pvelo, ck[MV_CK_N];
 #if BOARD_SMK37
                 uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
 #endif
@@ -225,7 +226,9 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
  * next ones (take one, keep the size) */
 #define KEYS_OLD __builtin_offsetof(__typeof__(set), touch)
 /* ck (Kris 3 Dec, B3): the metronome's CLICK, LEVEL, COUNT-IN (SEQ 4/4; eng.ckb), three of spare2's four: the record's
- * size is the same. One from before has 0 0 0 there, read as the defaults (OFF, 80, OFF). spare2: 1 left */
+ * size is the same. One from before has 0 0 0 there, read as the defaults (OFF, 80, OFF). GDEPTH (Kris 21 Dec): the
+ * last of spare2, kept as 127 - the depth, so a record from before (0 there) plays its gates as before (127) */
+_Static_assert(MV_CK_N == 4u, "CLICK's settings fill spare2's four bytes: the record's size stays");
 #if BOARD_SMK37
 /* fbank, fad (Kris 28 Nov, #6, the SMK-37 only): FADER BANK's bank and what each fader of each bank edits (mv_fader.h:
  * 0 the bank's default). The record grew again: one from before loads by its old size (FADERS_OLD), with the faders
@@ -1093,11 +1096,15 @@ static void app_main(void)
         fk_touch_set(set.vcurve, set.psens);
         fk_touch_enable(set.touch);
         eng.pvelo = set.pvelo;
-        if (bad || (!set.ck[MV_CK_MODE] && !set.ck[MV_CK_LEVEL] && !set.ck[MV_CK_COUNT]))
+        if (bad || (!set.ck[MV_CK_MODE] && !set.ck[MV_CK_LEVEL] && !set.ck[MV_CK_COUNT])) {
             for (k = 0; k < MV_CK_N; k++) set.ck[k] = MV_CK_DEF[k];   /* CLICK: its defaults (a record from before) */
-        for (k = 0; k < MV_CK_N; k++) {         /* .. each held in range */
-            if (set.ck[k] < MV_CK_MIN[k] || set.ck[k] > MV_CK_MAX[k]) set.ck[k] = MV_CK_DEF[k];
-            eng.ckb[k] = set.ck[k];
+            set.ck[MV_CK_GDEPTH] = (uint8_t)(127u - MV_CK_DEF[MV_CK_GDEPTH]);   /* (kept inverted) */
+        }
+        for (k = 0; k < MV_CK_N; k++) {         /* .. each held in range (GDEPTH: kept as 127 - it) */
+            uint32_t v = set.ck[k];
+            if (k == MV_CK_GDEPTH) v = v <= 127u ? 127u - v : 256u;
+            if (v < MV_CK_MIN[k] || v > MV_CK_MAX[k]) v = MV_CK_DEF[k];
+            eng.ckb[k] = (uint8_t)v;
         }
 #if BOARD_SMK37
         if (bad || set.fbank >= MV_FD_NB) set.fbank = 0;   /* FADERS: bank PERF, and a fader that edits nothing
@@ -1386,7 +1393,8 @@ pass:
                 set.pgmem = ui.pgmem;           /* LAST PG */
                 fk_touch_set(set.vcurve, set.psens);
                 eng.pvelo = set.pvelo;
-                for (k = 0; k < MV_CK_N; k++) set.ck[k] = eng.ckb[k];   /* CLICK (SEQ 4/4) */
+                for (k = 0; k < MV_CK_N; k++)   /* CLICK (SEQ 4/4; GDEPTH kept as 127 - it) */
+                    set.ck[k] = (uint8_t)(k == MV_CK_GDEPTH ? 127u - eng.ckb[k] : eng.ckb[k]);
 #if BOARD_SMK37
                 set.fbank = ui.fbank;           /* FADERS */
                 for (k = 0; k < MV_FD_NB * 4u; k++) set.fad[k] = ui.fad[k];

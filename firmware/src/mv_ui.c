@@ -136,7 +136,7 @@ static const ui_page_t PAGES[] = {
     {"SEQ EDIT", BTN_SEQ, 2, 6, {P_SQE + 0, P_SQE + 1, P_SQE + 2, P_SQE + 3}},   /* the notes edited (Kris 16 Dec) */
     {"SEQ", BTN_SEQ, 3, 6, {P_CL + 0, P_CL + 1, P_CL + 2, P_CL + 3}},          /* the clips (phase 3) */
     {"SEQ LINK", BTN_SEQ, 4, 6, {P_LK + 0, P_LK + 1, P_LK + 2, P_LK + 3}},   /* the program's clips (Kris 16 Dec) */
-    {"CLICK", BTN_SEQ, 5, 6, {P_CK + MV_CK_MODE, P_CK + MV_CK_LEVEL, P_CK + MV_CK_COUNT, P_NONE}},   /* the metronome
+    {"CLICK", BTN_SEQ, 5, 6, {P_CK + MV_CK_MODE, P_CK + MV_CK_LEVEL, P_CK + MV_CK_COUNT, P_CK + MV_CK_GDEPTH}},   /* the metronome
                                                    (Kris 3 Dec, B3) */
 #endif
     {"SAVE", BTN_SAVE, 0, 1, {P_SV + 0, P_SV + 1, P_SV + 2, P_SV + 3}},
@@ -315,6 +315,7 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_CK + MV_CK_MODE: return "CLICK";
     case P_CK + MV_CK_LEVEL: return "LEVEL";
     case P_CK + MV_CK_COUNT: return "COUNT";
+    case P_CK + MV_CK_GDEPTH: return "GDEPTH";
     case P_CL + 0: return "CLIP";
     case P_CL + 1: return "CURSOR";
     case P_CL + 2: return "CHAR";

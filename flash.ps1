@@ -7,7 +7,7 @@
 
 .DESCRIPTION
   Run  .\flash.ps1  with no arguments and pick from a menu. Or drive it directly:
-    -Build firmware (default)  WSL unit tests (only when something they test changed since they last passed:
+    -Build firmware (default)  WSL unit tests (only the groups whose files changed since they last passed:
                                tests/run_unit_changed.sh), WSL `sh build.sh` -> build\jt80x0.fwsc, install over USB-MIDI.
     -Build sim                 WSL `sh sim/build.sh` -> docs\sim (WebAssembly). Needs Emscripten (emsdk) in WSL.
     -Build all                 the firmware flow, then the simulator.

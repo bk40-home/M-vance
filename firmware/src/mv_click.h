@@ -10,18 +10,21 @@
  *   WHEN     the engine's seq_block: a beat the sequencer's ticks cross (CLICK ON: while it runs; REC: while a track is
  *            armed and it runs), and the COUNT-IN's four beats before a REC from stopped (mv_voice.c)
  *   SETTINGS the engine's ckb[] (global, kept in flash beside the KEYS settings; the panel's SEQ 4/4 CLICK page):
- *            MV_CK_MODE OFF / REC / ON, MV_CK_LEVEL 0..127 (127: half of full scale), MV_CK_COUNT OFF / 1 BAR
+ *            MV_CK_MODE OFF / REC / ON, MV_CK_LEVEL 0..127 (127: half of full scale), MV_CK_COUNT OFF / 1 BAR;
+ *            MV_CK_GDEPTH 0..127 (Kris 21 Dec): SEQ GATE's depth, on this page's free slot (mv_voice.c: a gate level g is
+ *            heard as 127 - GDEPTH x (127 - g) / 127; 127 the gates as written, 0 no gating)
  *
  * Header only (static inline: every build that has the engine has it, no file list to change). Integers only (the
  * engine's file is built without the FPU's flags), int64 for the oscillator's products. ISR only. RAM: 20 bytes. */
 #pragma once
 #include <stdint.h>
 
-enum { MV_CK_MODE, MV_CK_LEVEL, MV_CK_COUNT, MV_CK_N };          /* the settings (ckb[]) */
+enum { MV_CK_MODE, MV_CK_LEVEL, MV_CK_COUNT, MV_CK_GDEPTH, MV_CK_N };   /* the settings (ckb[]) */
 enum { MV_CKM_OFF, MV_CKM_REC, MV_CKM_ON, MV_CKM_N };            /* MV_CK_MODE */
-static const uint8_t MV_CK_MIN[MV_CK_N] = {0, 0, 0};
-static const uint8_t MV_CK_MAX[MV_CK_N] = {MV_CKM_N - 1u, 127, 1};
-static const uint8_t MV_CK_DEF[MV_CK_N] = {MV_CKM_OFF, 80, 0};   /* OFF: nothing changes until it is set */
+static const uint8_t MV_CK_MIN[MV_CK_N] = {0, 0, 0, 0};
+static const uint8_t MV_CK_MAX[MV_CK_N] = {MV_CKM_N - 1u, 127, 1, 127};
+static const uint8_t MV_CK_DEF[MV_CK_N] = {MV_CKM_OFF, 80, 0, 80};   /* OFF: nothing changes until it is set; GATE
+                                                                   DEPTH 80 (Kris 21 Dec: the gates were too strong) */
 #define MV_CK_BEATS 4u                                           /* beats a bar (4/4, the sequencer's) and the COUNT-IN's */
 
 typedef struct {

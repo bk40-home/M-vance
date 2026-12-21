@@ -16,6 +16,7 @@
 #include "mv_reverb.c"
 #include "mv_arp.c"
 #include "mv_seq.c"
+#include "mv_ramp.c"
 #include "mv_lim.c"
 #include "mv_voice.c"
 #include "mv_rate.c"

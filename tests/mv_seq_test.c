@@ -205,7 +205,8 @@ int main(void)
         CHECK(got + 16u >= want && got <= want + 16u, "beat 2 of pass 2 at %u (want %u, within a block)", got, want);
     } else CHECK(0, "the note played");
 
-    /* 15. TRANSPOSE (phase 2): ROOT from the first note-on; a key sets the offset (latched, +-24); a note-on plays
+    /* 15. TRANSPOSE (phase 2): ROOT from the first note-on; a key sets the offset (latched; ROOT's note at C4 .. B4
+     *     plays as written, Kris 21 Dec); a note-on plays
      *     at the offset now; a note sounding keeps its pitch and its note-off ends that pitch; CLEAR forgets it */
     start(); set[MV_SQ_QUANT] = MV_SQQ_OFF; set[MV_SQ_LENUP] = 1;   /* 1 bar */
     CHECK(!mv_seq_xpose_on(&s, set, 0), "empty track: no TRANSPOSE (no ROOT)");
@@ -216,20 +217,26 @@ int main(void)
     CHECK(!mv_seq_xpose_on(&s, set, 0), "TRANSPOSE L: not on UPPER");
     set[MV_SQ_XPOSE] = MV_SQX_UP;
     CHECK(mv_seq_xpose_on(&s, set, 0) && !mv_seq_xpose_on(&s, set, 1), "TRANSPOSE U: on UPPER (LOWER empty: off)");
-    mv_seq_transpose(&s, 0, 53);                /* F3: +5 */
+    mv_seq_transpose(&s, 0, 65);                /* F4: +5 (ROOT C3: C4 plays as written) */
     CHECK(s.t[0].xpose == 5, "offset +5 (%d)", s.t[0].xpose);
     nlog = 0; run(T2S(MV_SEQ_BAR) + 2000u);
     CHECK(nlog >= 4u && log_[0].note == 53u && log_[1].note == 53u && !log_[1].vel, "C3 plays as F3, and ends F3");
     CHECK(nlog >= 4u && log_[2].note == 60u, "G3 plays as C4 (%u)", nlog >= 3u ? log_[2].note : 0u);
     /* a change while a note sounds: it keeps its pitch, its note-off ends that pitch */
     while (s.t[0].tick != 20u) run(16);         /* to tick 20 of a pass: C3 (as F3) sounding */
-    nlog = 0; mv_seq_transpose(&s, 0, 36);      /* -12 */
+    nlog = 0; mv_seq_transpose(&s, 0, 48);      /* C3: -12 */
     run_ticks(80);                               /* past its note-off (tick 70) */
     CHECK(nlog == 1u && log_[0].note == 53u && !log_[0].vel, "its note-off ends F3 (the pitch it started at)");
     nlog = 0; run_ticks(150);
     CHECK(nlog >= 1u && log_[0].note == 43u && log_[0].vel, "the next note-on at -12: G3 -> G2 (%u)", nlog ? log_[0].note : 0u);
-    mv_seq_transpose(&s, 0, 127); CHECK(s.t[0].xpose == MV_SEQ_XMAX, "held to +24 (%d)", s.t[0].xpose);
-    mv_seq_transpose(&s, 0, 0);   CHECK(s.t[0].xpose == -MV_SEQ_XMAX, "held to -24 (%d)", s.t[0].xpose);
+    mv_seq_transpose(&s, 0, 79); CHECK(s.t[0].xpose == 19, "G5, the FM-1's top key: +19, no clamp (%d)", s.t[0].xpose);
+    mv_seq_transpose(&s, 0, 53); CHECK(s.t[0].xpose == -7, "F3, its bottom key: -7 (%d)", s.t[0].xpose);
+    mv_seq_transpose(&s, 0, 127); CHECK(s.t[0].xpose == 67, "key 127: +67 (%d)", s.t[0].xpose);
+    mv_seq_transpose(&s, 0, 0);   CHECK(s.t[0].xpose == -60, "key 0: -60 (%d)", s.t[0].xpose);
+    s.t[0].root = 40;                            /* ROOT E2: the key E4 plays it as written, whatever ROOT's octave */
+    mv_seq_transpose(&s, 0, 64); CHECK(s.t[0].xpose == 0, "ROOT E2, key E4: 0, the line as written (%d)", s.t[0].xpose);
+    mv_seq_transpose(&s, 0, 60); CHECK(s.t[0].xpose == -4, "ROOT E2, key C4: -4 (%d)", s.t[0].xpose);
+    s.t[0].root = 48;
     i = s.ver; mv_seq_clear(&s, 0, MV_SQC_ALL, emit, 0);
     CHECK(s.t[0].root == MV_SEQ_NOROOT && s.t[0].xpose == 0 && s.ver != i, "CLEAR: ROOT and offset forgotten, ver moved");
     i = s.ver; mv_seq_key(&s, set, 0, 60, 100);

@@ -154,7 +154,7 @@ WHAT = {
     "SEQ|BAR": "shown (stopped)",
     "SEQ|PITCH": "scroll the roll",
     "SEQ|TRANSP": "keys transpose",
-    "SEQ|ROOT": "transpose's 0",
+    "SEQ|ROOT": "its key from C4: as written",
     "SEQ CLIPS|CLIP": "1-16 yours, P1.. patterns, F1.. factory",
     "SEQ EDIT|CURSOR": "each note, then the next step; SEL: select more",
     "SEQ EDIT|PITCH": "the selected notes; SEL: velocity",
@@ -170,6 +170,7 @@ WHAT = {
     "CLICK|CLICK": "metronome: REC while recording, ON while running",
     "CLICK|LEVEL": "its loudness",
     "CLICK|COUNT": "1 BAR: four clicks before REC starts",
+    "CLICK|GDEPTH": "SEQ GATE's depth: 0 none, 127 as written",
 }
 # the two columns of page 1 (the voice on the left, effects and play on the right; about the same height)
 LEFT = ["LFO", "EDIT", "ENV", "ARP"]
@@ -182,9 +183,9 @@ CHOICE_RANGE = {"LFO|SYNC 1": "OFF, 1/16 .. 8 MEAS",
                 "OSC 1|PHASE": "FREE, 0 .. 357 deg",   # (WT's PHASE, 3 degrees a step: Kris 11 Dec)
                 "OSC 2|PHASE": "FREE, 0 .. 357 deg"}
 # values better said than as the knob's raw range (a clip: yours, then the patterns, then the factory clips; Kris 17 Dec)
-VALUE = {"SEQ CLIPS|CLIP": "1-16, P1-22, F..",
-         "SEQ LINK|UPPER": "-, 1-16, P1-22, F..",
-         "SEQ LINK|LOWER": "-, 1-16, P1-22, F.."}
+VALUE = {"SEQ CLIPS|CLIP": "1-16, P1-32, F..",
+         "SEQ LINK|UPPER": "-, 1-16, P1-32, F..",
+         "SEQ LINK|LOWER": "-, 1-16, P1-32, F.."}
 # a row's name where the page's title is its button's (SEQ 4/6 is the clips: Kris 17 Dec)
 ROW_TITLE = {("SEQ", 4): "SEQ CLIPS"}
 # pages with no knobs: a line on what they show instead of four empty cells

@@ -10,7 +10,7 @@
                                                                # held C3: what the editor page can import
 
 Clips: coded as tools/mid2clip.py codes the factory clips (its code(): mv_seq.h FLASH), played from flash.
-  BASS  the notes on ROOT C2 (36), velocity 100 (127 accented): TRANSPOSE moves them from the key
+  BASS  the notes on ROOT C4 (60), velocity 100 (127 accented): TRANSPOSE moves them from the key
   GATE  points on SEQ GATE (CC 85, mv_seq.h MV_SEQ_GATE_CC) at every level change, on the 4-tick grid; no notes, no
         ROOT (a gate never transposes, and the part's keys play as they would)
 MIDI files: format 0, 96 ticks a quarter, 120 BPM, the track named after the pattern; the gates are CC 85 points
@@ -25,7 +25,8 @@ import sys
 PPQN = 96
 STEP16 = PPQN // 4                              # a 16th: 24 ticks
 BAR = 4 * PPQN
-ROOT = 36                                       # C2
+ROOT = 60                                       # C4 (Kris 21 Dec: was C2, too low under the bass
+                                                # presets' OSC SHIFT; C4 is where the keys play them)
 GATE_NOTE = 60                                  # C3: the held note of a gate file
 VEL, VEL_ACC = 100, 127
 PT_GRID = 4                                     # MV_SEQ_PT_GRID
@@ -94,35 +95,72 @@ def bass_notes(tokens, gate, no):
     return out, loop
 
 
+SHAPES = {'/': 1, ')': 2, '(': 3}               # a level's ramp to the next point: LIN, EXP, LOG (mv_ramp.h SHAPE)
+
+
 def gate_levels(tokens, step, no):
-    """[(tick, level)] at each change over one bar (the first at 0)"""
+    """([(tick, level)], loop): a point at each change (the first at 0); a shaped level's tick carries its shape
+    (its offset in the 4-tick grid step, as the editor writes it: Kris 21 Dec), and the next level is always a point
+    (where its ramp lands). '-': no point (a level held, or a ramp still on its way). 1 bar, or 2 when there are a
+    bar's worth of levels twice over"""
     if step not in STEPS:
         raise SpecError(f'line {no}: step {step} (one of {", ".join(STEPS)})')
     st, lv = STEPS[step], []
     for t in tokens:
-        if t == 'X':
-            lv.append(127)
-        elif t == '.':
-            lv.append(0)
-        elif t.isdigit() and int(t) <= 127:
-            lv.append(int(t))
+        sh = SHAPES.get(t[-1:], 0) if len(t) > 1 else 0
+        b = t[:-1] if sh else t
+        if b == '-' and not sh:
+            lv.append(None)
+        elif b == 'X':
+            lv.append((127, sh))
+        elif b == '.':
+            lv.append((0, sh))
+        elif b.isdigit() and int(b) <= 127:
+            lv.append((int(b), sh))
         else:
             raise SpecError(f'line {no}: level "{t}"')
     n = BAR // st
-    if n % len(lv):
-        raise SpecError(f'line {no}: {len(lv)} levels do not fill a bar of {n}')
+    if len(lv) == 2 * n:
+        n *= 2                                  # (two bars, as written)
+    elif n % len(lv):
+        raise SpecError(f'line {no}: {len(lv)} levels fill neither a bar of {n} nor two')
+    if lv[0] is None:
+        raise SpecError(f'line {no}: the first level is "-"')
     out, last = [], None
     for i in range(n):
-        v = lv[i % len(lv)]
-        if v != last:
+        x = lv[i % len(lv)]
+        if x is None:
+            continue
+        v, sh = x
+        if last is None or v != last[0] or sh or last[1]:
             t = i * st
             if t % PT_GRID:
                 raise SpecError(f'line {no}: tick {t} is off the {PT_GRID}-tick point grid')
-            out.append((t, v))
-            last = v
+            out.append((t + sh, v))
+            last = (v, sh)
     if len(set(v for _t, v in out)) < 2:
         raise SpecError(f'line {no}: the level never changes')
-    return out
+    return out, n * st
+
+
+def ramp_value(v0, v1, f, sh):
+    """mv_ramp_value in floats: the way along f (0..1) from v0 to v1"""
+    g = {1: f, 2: f * f, 3: 1 - (1 - f) * (1 - f)}.get(sh, 0.0)
+    return round(v0 + (v1 - v0) * g)
+
+
+def gate_steps(levels, loop):
+    """the levels as a DAW plays them: each ramp written out as a CC every 4 ticks (the .mid files)"""
+    out = []
+    for k, (t, v) in enumerate(levels):
+        sh = t % PT_GRID
+        out.append((t, v))
+        if sh:
+            t1, v1 = levels[(k + 1) % len(levels)]
+            g0, g1 = t - sh, t1 - t1 % PT_GRID + (loop if k + 1 == len(levels) else 0)
+            for x in range(g0 + PT_GRID, g1, PT_GRID):
+                out.append((x % loop, ramp_value(v, v1, (x - g0) / (g1 - g0), sh)))
+    return sorted(out)
 
 
 def vlq(n):
@@ -156,12 +194,12 @@ def bass_file(name, notes, loop):
     return smf(name, ev, loop)
 
 
-def gate_file(name, levels, cc, hold):
-    ev = [(t, 2, bytes((0xB0, cc, v))) for t, v in levels]
+def gate_file(name, levels, cc, hold, loop=BAR):
+    ev = [(t, 2, bytes((0xB0, cc, v))) for t, v in gate_steps(levels, loop)]
     if hold:
         ev.append((0, 1, bytes((0x90, GATE_NOTE, VEL))))
-        ev.append((BAR - 1, 0, bytes((0x80, GATE_NOTE, 0))))
-    return smf(name, ev, BAR)
+        ev.append((loop - 1, 0, bytes((0x80, GATE_NOTE, 0))))
+    return smf(name, ev, loop)
 
 
 def clip_events(notes=(), levels=(), loop=BAR):
@@ -233,10 +271,11 @@ def main(argv):
                 clips.append((name, loop // BAR, ROOT, clip_events(notes=notes, loop=loop)))
             else:
                 ng += 1
-                lv = gate_levels(tokens, arg, no)
-                files.append((fname(kind, ng, short), gate_file(name, lv, a.gate_cc, a.hold),
-                              f'P{len(clips) + 1:<3} {len(lv)} points on CC {a.gate_cc}, step {arg}'))
-                clips.append((name, 1, 0xFF, clip_events(levels=lv)))
+                lv, gloop = gate_levels(tokens, arg, no)
+                files.append((fname(kind, ng, short), gate_file(name, lv, a.gate_cc, a.hold, gloop),
+                              f'P{len(clips) + 1:<3} {len(lv)} points on CC {a.gate_cc}, step {arg}, '
+                              f'{gloop // BAR} bar{"s" if gloop > BAR else ""}'))
+                clips.append((name, gloop // BAR, 0xFF, clip_events(levels=lv, loop=gloop)))
     except (SpecError, ValueError) as e:
         print(f'{a.spec}: {e}', file=sys.stderr)
         return 1

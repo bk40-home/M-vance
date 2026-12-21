@@ -8,5 +8,5 @@
 57  P1   -  OWN                       # Bass 01: OFFBEAT
 58  P6   -  OWN                       # Bass 02: PSY ROLL
 59  P8   -  OWN                       # Bass 03: ACID 303
-41  P18  -  OWN                       # Pad 01: TRANCE CHOP (a SEQ GATE: play and hold a chord)
-42  P16  -  OWN                       # Pad 02: PUMP (a SEQ GATE)
+41  P28  -  OWN                       # Pad 01: TRANCE CHOP (a SEQ GATE: play and hold a chord)
+42  P26  -  OWN                       # Pad 02: PUMP (a SEQ GATE)

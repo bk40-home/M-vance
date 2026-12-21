@@ -40,7 +40,9 @@ int main(void)
     CHECK(mv_link_id(MV_CLIP_N) == 32u && mv_link_clip(32) == (int32_t)MV_CLIP_N, "P1: id 32, and back");
     CHECK(mv_link_clip(0) < 0 && mv_link_clip(MV_CLIP_N + 1u) < 0 && mv_link_clip(64) == (MV_FCLIP_N ? (int32_t)(MV_CLIP_N + MV_PCLIP_N) : -1),
           "none, past the user clips, F1 (only with factory clips)");
-    CHECK(mv_link_clip(32u + MV_PCLIP_N) < 0, "past the last P: none");
+    if (MV_PCLIP_N < 32u) CHECK(mv_link_clip(32u + MV_PCLIP_N) < 0, "past the last P: none");
+    else CHECK(mv_link_clip(63) == (int32_t)(MV_CLIP_N + 31u) && mv_link_id(MV_CLIP_N + 31u) == 63u,
+               "the P range full (Kris 21 Dec): P32 is id 63, and back");
     /* 2. never written: the factory links; then out and back */
     mv_link_init(&L, 64);
     CHECK(L.l[56].up == 32u && L.l[56].lo == 0u && L.l[0].up == 0u && !L.dirty, "factory: program 57 has P1, program 1 none");

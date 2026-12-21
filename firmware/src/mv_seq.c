@@ -468,6 +468,6 @@ void mv_seq_transpose(mv_seq_t *s, uint32_t part, uint32_t key)
     mv_seq_track_t *T = &s->t[part & 1u];
     int32_t d;
     if (T->root == MV_SEQ_NOROOT) return;
-    d = (int32_t)key - (int32_t)T->root;
-    T->xpose = (int8_t)(d < -MV_SEQ_XMAX ? -MV_SEQ_XMAX : d > MV_SEQ_XMAX ? MV_SEQ_XMAX : d);
+    d = (int32_t)(key & 127u) - (int32_t)(MV_SEQ_XREF + T->root % 12u);   /* (-71 .. +67: an int8 holds it) */
+    T->xpose = (int8_t)d;
 }

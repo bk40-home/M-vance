@@ -69,6 +69,13 @@ def reads(dump, tt):
         if off == 0:
             cur = (d, [])
             got.append(cur)
+        elif cur is not None and off >= 32 + 4 * 4000:   # the shape map (mv_seqx.h MV_SX_SHAPE): the points' shapes
+            base = off - (32 + 4 * 4000)                  # put back into their ticks (Kris 21 Dec: shaped P gates)
+            for i, b in enumerate(d):                     # (byte b: events 2b in bits 0-1, 2b + 1 in bits 2-3)
+                for j in (2 * (base + i), 2 * (base + i) + 1):
+                    if j < len(cur[1]):
+                        t_, n_, v_ = cur[1][j]
+                        cur[1][j] = (t_ | (b >> (2 * (j & 1)) & 3), n_, v_)
         elif cur is not None:
             check(off == 32 + 4 * len(cur[1]), f"tt {tt:02X}: events in order (offset {off})")
             for i in range(0, len(d), 4):      # (an automation point: 60 | tick >> 9, tick >> 2: its velocity | 80)
@@ -216,8 +223,8 @@ def main():
         # 5. PATTERN clips (P1 .., tt 20 + k: Kris 13 Dec), then factory clips (F1 .., after them), read as the
         #    firmware has them; a P clip's head has PAT (8), an F clip's not
         pc = fclips("mv_pclips.h", "P")
-        check(len(pc) == 22, f"22 PATTERN clips in mv_pclips.h ({len(pc)})")
-        for k in (0, 7, 12, len(pc) - 1):       # (OFFBEAT, ACID 303, GATE 16THS, the last)
+        check(len(pc) == 32, f"32 PATTERN clips in mv_pclips.h ({len(pc)})")
+        for k in (0, 7, 12, 22, len(pc) - 1):   # (OFFBEAT, ACID 303, HELD ROOT, GATE 16THS: shaped, the last: shaped)
             name, bars, root, n, ev = pc[k]
             _, dump = run(exe, tmp, "pat", [(100, rq(0x20 + k)), (3000, "end")])
             r = reads(dump, 0x20 + k)

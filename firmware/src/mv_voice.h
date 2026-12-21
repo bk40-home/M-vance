@@ -80,6 +80,7 @@
 #include "mv_reverb.h"
 #include "mv_arp.h"
 #include "mv_seq.h"
+#include "mv_ramp.h"
 #include "mv_click.h"
 #include "mv_lim.h"
 #include "mv_perf.h"                         /* the performance bytes: MV_PF_*, MV_KEY_*, MV_TO_* */
@@ -157,6 +158,9 @@ typedef struct {
                                                    program change .. */
     int32_t gate_g;                             /* .. and the gain it has reached, Q15 (32768 open): followed a
                                                    block at a time (MV_GATE_SHIFT), ramped across each block */
+    mv_ramp_t gramp;                            /* SEQ GATE's ramp (Kris 21 Dec): a shaped gate point (mv_ramp.h SHAPE)
+                                                   moves gate_t to the next gate point, a block at a time (the ISR) */
+    uint8_t gramp_trk;                          /* .. along this track's ticks (TARGET BOTH: the other part's) */
     uint8_t vel_last;                           /* the velocity of its last note-on: JP VELOCITY on what the part
                                                    reads once for all its voices (LFO rates, FX: Kris 22 Nov, 6b) */
     /* GLIDE MODE CHORD (Kris 14 Dec 2026, 3a): note-ons within MV_CHORD_MS of a chord's first are one chord; each
@@ -231,6 +235,8 @@ typedef struct {
     volatile uint32_t seq_at;                   /* a start or jump to song tick seq_at - 1 (0: none): mv_seq_locate in place
                                                    of bar 1 (a DAW's position: JT-80x0 on VIBE FM; the FM-1 sets none) */
     uint8_t seq_live, seq_armed;                /* the transport and the arming the ISR is running with */
+    uint8_t seq_xkey[2][16];                    /* keys (bit by note, by part) TRANSPOSE took: their key-ups are dropped
+                                                   for that part, so they cannot end the line's notes (Kris 21 Dec) */
     volatile uint8_t ckb[MV_CK_N];              /* the metronome's settings: CLICK, LEVEL, COUNT-IN (global; the panel,
                                                    mv_click.h; Kris 3 Dec) */
     mv_click_t click;                           /* the metronome's click (ISR) */
