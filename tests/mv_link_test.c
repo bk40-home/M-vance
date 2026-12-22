@@ -16,6 +16,9 @@ static int slot_sec_save(uint32_t i, uint32_t k, const void *p, uint32_t n) { (v
 #include "mv_seq.c"
 #include "mv_clip.c"
 #include "mv_link.c"
+/* The first factory link (tools/patterns/links.txt): its program, so the checks follow the table when the bank moves
+   (22 Dec 2026: Bass 01 went from program 57 to 60). It must be a P1 link. */
+#define FP (MV_FLINKS[0].prog)
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); \
@@ -45,18 +48,18 @@ int main(void)
                "the P range full (Kris 21 Dec): P32 is id 63, and back");
     /* 2. never written: the factory links; then out and back */
     mv_link_init(&L, 64);
-    CHECK(L.l[56].up == 32u && L.l[56].lo == 0u && L.l[0].up == 0u && !L.dirty, "factory: program 57 has P1, program 1 none");
+    CHECK(L.l[FP].up == 32u && L.l[FP].lo == 0u && L.l[0].up == 0u && !L.dirty, "factory: the first factory link's program has P1, program 1 none");
     L.l[3].up = 2; L.l[3].lo = 33; L.l[3].tg = MV_LT_UPBOTH; L.dirty = 1;
     CHECK(mv_link_flush(&L, 64) == 0 && writes == 1u && flen == 4u + 3u * 64u, "written: %u bytes", flen);
     memset(&L, 0, sizeof L);
     mv_link_init(&L, 64);
-    CHECK(L.l[3].up == 2u && L.l[3].lo == 33u && L.l[3].tg == MV_LT_UPBOTH && L.l[56].up == 32u, "read back");
-    mv_link_swap(&L, 3, 56);
-    CHECK(L.l[56].up == 2u && L.l[3].up == 32u && L.dirty, "SWAP: the links go with their programs");
-    mv_link_factory(&L, 56);
-    CHECK(L.l[56].up == 32u && L.l[56].tg == MV_LT_OWN, "FACTORY: program 57 back to P1");
+    CHECK(L.l[3].up == 2u && L.l[3].lo == 33u && L.l[3].tg == MV_LT_UPBOTH && L.l[FP].up == 32u, "read back");
+    mv_link_swap(&L, 3, FP);
+    CHECK(L.l[FP].up == 2u && L.l[3].up == 32u && L.dirty, "SWAP: the links go with their programs");
+    mv_link_factory(&L, FP);
+    CHECK(L.l[FP].up == 32u && L.l[FP].tg == MV_LT_OWN, "FACTORY: the first factory link's program back to P1");
     fslot[1] = 9; mv_link_init(&L, 64);
-    CHECK(L.l[3].up == 0u && L.l[56].up == 32u, "a damaged table: the factory links");
+    CHECK(L.l[3].up == 0u && L.l[FP].up == 32u, "a damaged table: the factory links");
 
     /* 3. a program change */
     k.up = 32; k.lo = 2; k.tg = MV_LT_OWN;

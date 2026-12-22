@@ -31,12 +31,12 @@
 //              whole (or READ_MS with nothing from it). A lane starts as a new, empty clip (editable at once); the
 //              device's track takes its place when it is read, unless it was edited meanwhile. Open has "new (empty)"
 // The editor (editor.js) passes the device and forwards area-04 messages to feed(). No DOM outside root.
-import * as S from './seq-model.js?v=20261221202634';
-import * as M from './seq-midi.js?v=20261221202634';
-import { Roll, noteName } from './seq-roll.js?v=20261221202634';
-import { AutoLane } from './seq-auto.js?v=20261221202634';
-import { SOUND_CCS } from './seq-ccs.js?v=20261221202634';
-import { mountPicker } from './seq-picker.js?v=20261221202634';
+import * as S from './seq-model.js?v=20261222215717';
+import * as M from './seq-midi.js?v=20261222215717';
+import { Roll, noteName } from './seq-roll.js?v=20261222215717';
+import { AutoLane } from './seq-auto.js?v=20261222215717';
+import { SOUND_CCS } from './seq-ccs.js?v=20261222215717';
+import { mountPicker } from './seq-picker.js?v=20261222215717';
 
 const READ_MS = 600;                       // a read with nothing from it this long: over (a factory clip's head not
                                            // answered: no more of them)
