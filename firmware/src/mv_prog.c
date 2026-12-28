@@ -9,6 +9,10 @@
 _Static_assert(BLOB_BYTES <= SECTOR_MAX, "16 programs in a blob");
 _Static_assert(MV_PROG_LBLOB0 + NBLOBS <= NBLOB && MV_PROG_BLOB0 + NBLOBS <= MV_PROG_LBLOB0, "the programs' blobs exist");
 _Static_assert(PERF_BYTES <= SLOT_MAX && MV_PROG_PSLOT < NSLOT, "the performance bytes fit a slot");
+#define TAIL_PER 6u                             /* a program's bytes in a blob's tail (mv_prog.h) */
+#define TAIL_BYTES (MV_PROG_PER_BLOB * TAIL_PER)
+_Static_assert(BLOB_BYTES <= BLOB_TAIL_ROOM && TAIL_BYTES <= BLOB_TAIL_MAX, "the performance bytes fit the blobs' tails");
+_Static_assert(MV_PF_GLIDELO == 14, "a new performance byte: give it a place in the tails too");
 #endif
 
 static void copy(mv_patch_t *d, const uint8_t *s)
@@ -25,9 +29,54 @@ static void copy_perf(uint8_t *d, const volatile uint8_t *s)
 }
 
 #if MV_PARTS == 2
+/* the performance bytes in the blobs' tails (mv_prog.h), TAIL_PER a program. The upper blob's: how the program plays
+ * and UPPER's syncs; the lower blob's: the voices, the channels and LOWER's. Byte 0 of the upper's packs four:
+ * MODE (bits 0-1), ARP PART (2-3), GLIDE UPPER (4), GLIDE LOWER (5) */
+static const uint8_t TAIL_UP[TAIL_PER] = {MV_PF_MODE, MV_PF_SPLIT, MV_PF_BAL, MV_PF_SYNCUP, MV_PF_DSYNUP, MV_PF_CSYNUP};
+static const uint8_t TAIL_LO[TAIL_PER] = {MV_PF_VSPLIT, MV_PF_CHLO, MV_PF_CHUP, MV_PF_SYNCLO, MV_PF_DSYNLO, MV_PF_CSYNLO};
+static int tail_save(const mv_prog_t *g, uint32_t k)   /* blob k's (0..3 upper, 4..7 lower), after the blob itself */
+{
+    const uint32_t up = k < NBLOBS, n0 = (up ? k : k - NBLOBS) * MV_PROG_PER_BLOB;
+    uint8_t t[TAIL_BYTES];
+    uint32_t i, j;
+    for (i = 0; i < MV_PROG_PER_BLOB; i++) {
+        const uint8_t *pf = g->perf[n0 + i];
+        for (j = 0; j < TAIL_PER; j++) t[i * TAIL_PER + j] = pf[up ? TAIL_UP[j] : TAIL_LO[j]];
+        if (up) t[i * TAIL_PER] = (uint8_t)((pf[MV_PF_MODE] & 3u) | (pf[MV_PF_ARP] & 3u) << 2 |
+                                            (pf[MV_PF_GLIDEUP] & 1u) << 4 | (pf[MV_PF_GLIDELO] & 1u) << 5);
+    }
+    return blob_tail_save(up ? MV_PROG_BLOB0 + k : MV_PROG_LBLOB0 + (k - NBLOBS), t, TAIL_BYTES);
+}
+static int tail_load(mv_prog_t *g, uint32_t k)  /* into the performance bytes; -1: none (they stay as they are) */
+{
+    const uint32_t up = k < NBLOBS, n0 = (up ? k : k - NBLOBS) * MV_PROG_PER_BLOB;
+    uint8_t t[TAIL_BYTES];
+    uint32_t i, j;
+    if (blob_tail_load(up ? MV_PROG_BLOB0 + k : MV_PROG_LBLOB0 + (k - NBLOBS), t, TAIL_BYTES) != 0) return -1;
+    for (i = 0; i < MV_PROG_PER_BLOB; i++) {
+        const uint8_t m = t[i * TAIL_PER];
+        uint8_t *pf = g->perf[n0 + i];
+        for (j = 0; j < TAIL_PER; j++) pf[up ? TAIL_UP[j] : TAIL_LO[j]] = t[i * TAIL_PER + j];
+        if (up) {
+            pf[MV_PF_MODE] = m & 3u; pf[MV_PF_ARP] = m >> 2 & 3u;
+            pf[MV_PF_GLIDEUP] = m >> 4 & 1u; pf[MV_PF_GLIDELO] = m >> 5 & 1u;
+        }
+    }
+    return 0;
+}
+/* program n's saved upper is still this firmware's factory patch */
+static int is_factory(const mv_prog_t *g, uint32_t n)
+{
+    mv_patch_t f;
+    uint32_t i;
+    copy(&f, MV_FACTORY[n]);
+    for (i = 0; i < MV_PATCH_BYTES; i++) if (g->bank[n].b[i] != f.b[i]) return 0;
+    return 1;
+}
+
 void mv_prog_load(mv_prog_t *g)
 {
-    uint32_t k, i, n;
+    uint32_t k, i, n, bare = 0;
     g->dirty = 0; g->from_flash = 0;
     for (k = 0; k < NBLOBS; k++) {
         /* straight into the bank (blob_load leaves it alone when it fails: then the factory set) */
@@ -51,13 +100,20 @@ void mv_prog_load(mv_prog_t *g)
     }
     if (slot_load(MV_PROG_PSLOT, g->perf, PERF_BYTES) == 0) {
         g->from_flash |= MV_PROG_PDIRTY;
-        for (n = 0; n < MV_NPROG; n++)          /* held in range (a foreign or damaged record) */
-            if (!mv_prog_perf_ok(g->perf[n]))
-                copy_perf(g->perf[n], MV_PERF_DEF);
-    } else {                                    /* (slot_load reads straight into it: all of it again) */
+    } else {                                    /* (slot_load reads straight into it: all of it again). Another firmware
+                                                   used slot 0: a saved patch that is the factory's plays as the
+                                                   factory's (Kris 28 Dec), another as a single */
         for (n = 0; n < MV_NPROG; n++)
-            copy_perf(g->perf[n], (g->from_flash >> (n / MV_PROG_PER_BLOB) & 1u) ? MV_PERF_DEF : MV_FACTORY_PERF[n]);
+            copy_perf(g->perf[n], (g->from_flash >> (n / MV_PROG_PER_BLOB) & 1u) && !is_factory(g, n) ? MV_PERF_DEF
+                                                                                                    : MV_FACTORY_PERF[n]);
     }
+    for (k = 0; k < 2u * NBLOBS; k++)           /* the tails over them, beside programs read from flash */
+        if ((g->from_flash >> k & 1u) && (g->from_flash >> (k % NBLOBS) & 1u) && tail_load(g, k) != 0) bare |= 1u << k;
+    for (n = 0; n < MV_NPROG; n++)              /* held in range (a foreign or damaged record) */
+        if (!mv_prog_perf_ok(g->perf[n]))
+            copy_perf(g->perf[n], MV_PERF_DEF);
+    for (k = 0; k < 2u * NBLOBS; k++)           /* saved before the tails: theirs now (no erase; refused: at the next save) */
+        if (bare >> k & 1u) (void)tail_save(g, k);
 }
 #endif
 
@@ -157,6 +213,7 @@ int mv_prog_flush(mv_prog_t *g)
             const mv_patch_t *src = k < NBLOBS ? &g->bank[k * MV_PROG_PER_BLOB] : &g->lower[(k - NBLOBS) * MV_PROG_PER_BLOB];
             uint32_t blob = k < NBLOBS ? MV_PROG_BLOB0 + k : MV_PROG_LBLOB0 + (k - NBLOBS);
             if (blob_save(blob, src, BLOB_BYTES) != 0) return -1;
+            if (tail_save(g, k) != 0) return -1;   /* (stays marked: the blob again, its tail with it) */
             g->dirty &= (uint16_t)~(1u << k);
             g->from_flash |= (uint16_t)(1u << k);
             return 0;

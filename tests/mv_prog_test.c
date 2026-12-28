@@ -9,6 +9,8 @@
 #include "store.h"                              /* NBLOB, SECTOR_MAX */
 static uint8_t flash[NBLOB][SECTOR_MAX];
 static uint32_t flen[NBLOB], saves[NBLOB];
+static uint8_t tflash[NBLOB][BLOB_TAIL_MAX];    /* the blobs' tails (platform.c blob_tail_*) */
+static uint32_t tlen[NBLOB];
 static int blob_load(uint32_t i, void *p, uint32_t n)
 {
     if (i >= NBLOB || flen[i] != n) return -1;  /* (as store.h: a size change reads as nothing saved) */
@@ -19,6 +21,19 @@ static int blob_save(uint32_t i, const void *p, uint32_t n)
 {
     if (i >= NBLOB || n > SECTOR_MAX) return -1;
     memcpy(flash[i], p, n); flen[i] = n; saves[i]++;
+    tlen[i] = 0;                                /* (the erase takes the tail too) */
+    return 0;
+}
+static int blob_tail_load(uint32_t i, void *p, uint32_t n)
+{
+    if (i >= NBLOB || tlen[i] != n) return -1;
+    memcpy(p, tflash[i], n);
+    return 0;
+}
+static int blob_tail_save(uint32_t i, const void *p, uint32_t n)
+{
+    if (i >= NBLOB || n > BLOB_TAIL_MAX || tlen[i]) return -1;   /* (only where it is blank) */
+    memcpy(tflash[i], p, n); tlen[i] = n;
     return 0;
 }
 static uint8_t sflash[NSLOT][1024];
@@ -166,6 +181,63 @@ int main(void)
         for (i = 0; i < MV_NPROG; i++)          /* the factory (either bank): all valid */
             if (!mv_prog_perf_ok(MV_FACTORY_PERF[i])) break;
         CHECK(i == MV_NPROG, "the factory: every slot's performance bytes valid");
+    }
+    {   /* slot 0 lost to another firmware (Kris 28 Dec 2026: his duals came back SINGLE). d: a factory DUAL or SPLIT */
+        static uint8_t want[MV_NPROG][MV_PF_N];
+        uint32_t d = 0, k, all = 0;
+        while (d < MV_NPROG && MV_FACTORY_PERF[d][MV_PF_MODE] == MV_KEY_SINGLE) d++;
+        CHECK(d < MV_NPROG, "the factory has a DUAL or a SPLIT");
+        d %= MV_NPROG;
+        /* as he had it: the factory bank saved before the tails, one program his own */
+        mv_prog_factory_all(&g);
+        p = *mv_prog_get(&g, d ^ 1u); p.b[41] ^= 1u;
+        mv_prog_write(&g, d ^ 1u, &p, &p, MV_FACTORY_PERF[d]);
+        while (mv_prog_flush(&g) == 0) {}
+        memset(tlen, 0, sizeof tlen); slen[0] = 0;
+        mv_prog_load(&h);
+        for (i = 0; i < MV_NPROG; i++)
+            if (i != (d ^ 1u) && memcmp(h.perf[i], MV_FACTORY_PERF[i], MV_PF_N)) break;
+        CHECK(i == MV_NPROG, "slot 0 lost, no tails: factory programs play as the factory's (%u)", i + 1u);
+        CHECK(!memcmp(h.perf[d ^ 1u], MV_PERF_DEF, MV_PF_N), "his own there: SINGLE, nothing left to tell");
+        /* a flash from before with slot 0 whole: the tails at boot, no blob saved; then slot 0 may go */
+        slot_save(0, g.perf, sizeof g.perf); memset(tlen, 0, sizeof tlen); memset(saves, 0, sizeof saves);
+        mv_prog_load(&h);
+        for (k = 0; k < NBLOB; k++) all += tlen[k] != 0u && saves[k] == 0u;
+        CHECK(all == NBLOB && !mv_prog_dirty(&h), "a flash from before: all 8 tails at boot, no erase");
+        slen[0] = 0; mv_prog_load(&h);
+        CHECK(!memcmp(h.perf, g.perf, sizeof g.perf), "then slot 0 lost: every program as it was, his own too");
+        /* every byte at its top, through the tails alone */
+        {
+            static const uint8_t TOP[MV_PF_N] = {MV_KEY_SPLIT, 127, 127, 6, 16, 16, MV_ARPP_BOTH, MV_LFO1_SYNC_N - 1u,
+                MV_LFO1_SYNC_N - 1u, MV_DSYNC_N - 1u, MV_DSYNC_N - 1u, MV_CSYNC_N - 1u, MV_CSYNC_N - 1u, 1, 1, 0};
+            for (i = 0; i < MV_NPROG; i++) {
+                memcpy(want[i], i & 1u ? TOP : MV_PERF_DEF, MV_PF_N);
+                want[i][MV_PF_SPLIT] = (uint8_t)i;
+                if (i % 3u == 0u) { want[i][MV_PF_GLIDEUP] = 1; want[i][MV_PF_GLIDELO] = 0; }
+                mv_prog_write(&g, i, &p, &p, want[i]);
+            }
+        }
+        while (mv_prog_flush(&g) == 0) {}
+        slen[0] = 0; mv_prog_load(&h);
+        CHECK(!memcmp(h.perf, want, sizeof want), "all 15 bytes of all 64 through the tails");
+        /* SAVE on NEW BANK, the power gone after n of its 9 writes: with slot 0 from the old bank, no program has the
+         * factory's upper and the old bank's KEY MODE */
+        for (k = 0; k <= 9u; k++) {
+            for (i = 0; i < MV_NPROG; i++) mv_prog_write(&g, i, &p, &p, MV_PERF_DEF);
+            while (mv_prog_flush(&g) == 0) {}
+            mv_prog_factory_all(&g);
+            for (i = 0; i < k; i++) mv_prog_flush(&g);
+            mv_prog_load(&h);
+            for (i = 0; i < MV_NPROG; i++)
+                if (h.perf[i][MV_PF_MODE] != (memcmp(h.bank[i].b, FAC[i], MV_PATCH_BYTES) ? MV_KEY_SINGLE : MV_FACTORY_PERF[i][MV_PF_MODE])) break;
+            CHECK(i == MV_NPROG, "power off after %u of 9 writes: program %u has the wrong KEY MODE", k, i + 1u);
+        }
+        /* an older firmware saves (blobs without tails, slot 0): slot 0 counts for those */
+        for (i = 0; i < MV_NPROG; i++) h.perf[i][MV_PF_MODE] = MV_KEY_DUAL;
+        blob_save(0, h.bank, 16u * MV_PATCH_BYTES); blob_save(4, h.lower, 16u * MV_PATCH_BYTES);
+        slot_save(0, h.perf, sizeof h.perf);
+        mv_prog_load(&h);
+        CHECK(h.perf[0][MV_PF_MODE] == MV_KEY_DUAL && h.perf[15][MV_PF_MODE] == MV_KEY_DUAL, "an older firmware's save: slot 0's");
     }
     printf("mv_prog_test: %d checks, %d failed\n", checks, fails);
     return fails != 0;

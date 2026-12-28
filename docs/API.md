@@ -207,6 +207,9 @@ firmware's data or a broken save reads as "nothing saved": start from your defau
 `blob_load` leave `p` alone when they fail; `slot_load` reads straight into `p` (no buffer that big), so on -1 it holds
 rubbish. Give your fork its own `STORE_MAGIC` (store.h), so it never takes another Dinghy fork's data for its own.
 
+A blob of up to `BLOB_TAIL_ROOM` (3968) bytes can carry a small record in its own sector: `blob_tail_save(i, p, n)` (up to
+`BLOB_TAIL_MAX`, 108 bytes) straight after `blob_save`, which clears it, and `blob_tail_load`.
+
 **Save when nothing sounds.** Erasing holds the interrupts off for some 50 ms a sector (a slot: four): the sound
 drops out. `dinghy.c` saves 2 s after the last change, once all voices are silent. Flash wears out after about
 100,000 erases of a sector: never save in a loop.
