@@ -79,7 +79,8 @@ jobs:
           for f in build/jt80x0-"$V"*.fwsc; do cp "$f" build/mvance-"${f#build/jt80x0-}"; done
           ls -l build/jt80x0-"$V"*.fwsc build/mvance-"$V"*.fwsc build/JT80X0-"$V".dock
           (cd build && for f in jt80x0-"$V"*.fwsc; do cmp "$f" mvance-"${f#jt80x0-}"; done)
-          (cd build && sha256sum jt80x0-"$V"*.fwsc mvance-"$V"*.fwsc JT80X0-"$V".dock > SHA256SUMS)
+          sh loom/source.sh "$V" build               # the Loom's source archive, with fm1-kit in it (loom/NOTES.md)
+          (cd build && sha256sum jt80x0-"$V"*.fwsc mvance-"$V"*.fwsc JT80X0-"$V".dock jt80x0-"$V"-loom-source.tar.gz > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:
@@ -108,6 +109,7 @@ jobs:
             build/jt80x0-[0-9]*.fwsc
             build/mvance-[0-9]*.fwsc
             build/JT80X0-[0-9]*.dock
+            build/jt80x0-[0-9]*-loom-source.tar.gz
             build/SHA256SUMS
           generate_release_notes: true
 

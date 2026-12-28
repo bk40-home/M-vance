@@ -102,6 +102,7 @@ static int fk_ble_state(void) { return FK_BLE_OFF; }
 
 /* ---- the sound: the M-vance engine (mv_voice.c). The ISR renders; the main loop only queues notes. */
 static mv_engine_t eng;
+#include "mv_loom.h"                           /* the Loom build: what a cable holds (MV_LOOM 0: nothing) */
 
 #if MV_DEBUG
 /* render-time meter: the ISR times each buffer with the 24 MHz counter and keeps a sum, a count and the peak;
@@ -511,7 +512,7 @@ static void auto_forget(void)                   /* the sound as it is now: the o
 {
     uint32_t i;
     for (i = 0; i < 16u; i++) au_moved[0][i] = au_moved[1][i] = 0;
-    au_snap[0] = eng.patch; au_snap[1] = eng.lower;
+    au_snap[0] = *LOOM_UP(); au_snap[1] = *LOOM_LO();
     mv_ramp_clear(&au_rmp[0]); mv_ramp_clear(&au_rmp[1]);   /* (a ramp of the old sound ends) */
 }
 /* a CC into part p's sound, as a point plays it (STOP puts it back) */
@@ -581,6 +582,7 @@ static void prog_to_engine(uint32_t n)
 {
     const uint8_t *pf = mv_prog_perf(&prog, n);
     uint32_t i;
+    loom_load(LOOM_P_UP); loom_load(LOOM_P_LO); loom_load(LOOM_P_PF);
     eng.patch = *mv_prog_get(&prog, n);
     eng.lower = *mv_prog_lower(&prog, n);
     for (i = 0; i < MV_PF_N; i++) eng.perf[i] = pf[i];
@@ -1047,7 +1049,7 @@ static uint32_t faders_poll(uint32_t pressed, uint32_t out_ch)
  * a pass (draw()), so app_main is entered again and again: its state (MV_KEEP) is static, its start-up runs once,
  * and its loop body is one pass (a `continue` still ends the pass, as before). The standalone build is unchanged:
  * locals, start-up, then for (;;). */
-#ifdef DINGHY_DOCK
+#if MV_APP_STEP
 #define MV_KEEP static
 static int dock_full;                           /* the host's picker closed over us (draw(full)): everything again */
 #else
@@ -1081,7 +1083,7 @@ static void app_main(void)
     smk_mw_t mwheel = {0};                      /* the mod wheel (smk_wheel.h) */
     smk_pad_events = 1;                         /* the pads as events (smk_pad_take): they play here, lit while they sound */
 #endif
-#ifdef DINGHY_DOCK
+#if MV_APP_STEP
     static int started;                         /* the start-up below: the first call only */
     if (started) goto pass;
     started = 1;
@@ -1207,7 +1209,7 @@ static void app_main(void)
     home_header();
 #endif
 
-#ifdef DINGHY_DOCK
+#if MV_APP_STEP
 pass:
     if (dock_full) {                            /* back from the host's picker: the screen as on a page change */
         dock_full = 0;
@@ -1354,7 +1356,7 @@ pass:
 #if MV_XFER
         if (set_dirty) {                        /* the page wrote REVERB / OUT GAIN (area 72): kept in flash */
             set_dirty = 0;
-            for (k = 0; k < MV_RV_N; k++) set.rv[k] = eng.rvb[k];
+            for (k = 0; k < MV_RV_N; k++) set.rv[k] = LOOM_RV(k);
             set.outg = (uint8_t)(eng.outg + 1u);   /* (stored + 1) */
             dirty = 1; t_change = fm1_ms;
         }
@@ -1375,9 +1377,9 @@ pass:
 #endif
 #endif
             if (r & MV_UI_SETTING) {            /* GLOBAL MIDI CH / TEMPO, REVERB, ARP: kept in flash */
-                for (k = 0; k < MV_RV_N; k++) set.rv[k] = eng.rvb[k];
+                for (k = 0; k < MV_RV_N; k++) set.rv[k] = LOOM_RV(k);
                 for (k = 0; k < MV_ARP_N; k++) set.arp[k] = eng.arpb[k];
-                set.tempo = eng.tempo;
+                set.tempo = LOOM_TEMPO();
                 set.outg = (uint8_t)(eng.outg + 1u);   /* OUT GAIN (stored + 1) */
                 for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];
                 set.midi = (uint8_t)(ui.midi & MIDI_KEPT);   /* MIDI: CLK OUT, BLUETOOTH (LOCAL is not kept) */
@@ -1430,7 +1432,7 @@ pass:
                                                    once nothing sounds) */
             uint32_t to = ui.act_to % MV_NPROG;
             if (ui.act == MV_SV_WRITE) {
-                mv_prog_write(&prog, to, &eng.patch, &eng.lower, eng.perf);
+                mv_prog_write(&prog, to, LOOM_UP(), LOOM_LO(), LOOM_PF());
 #if MV_SEQ
                 link_save(to);                  /* its sequences and its link (Kris 16 Dec, 4b) */
 #endif
@@ -1447,8 +1449,8 @@ pass:
                 if (to == ui.cur) prog_to_engine(to);
             } else if (ui.act == MV_SV_INIT) {  /* INIT (Kris 3 Dec, A1): the INIT patch into the part(s) being edited
                                                    (the performance bytes kept); EDITED shows, no slot written */
-                if (ui.act_to != MV_PART_LO) mv_patch_init(&eng.patch);
-                if (ui.act_to != MV_PART_UP) mv_patch_init(&eng.lower);
+                if (ui.act_to != MV_PART_LO) { loom_load(LOOM_P_UP); mv_patch_init(&eng.patch); }
+                if (ui.act_to != MV_PART_UP) { loom_load(LOOM_P_LO); mv_patch_init(&eng.lower); }
             }
             if (ui.act != MV_SV_FACTORY && ui.act != MV_SV_INIT) { ui.cur = (uint8_t)to; set.prog = (uint8_t)to; dirty = 1; t_change = fm1_ms; }
             ui.act = MV_SV_NONE; r_prog = 0; prog_drawn = ~0u;
@@ -1741,7 +1743,7 @@ pass:
             settings_save(&set, sizeof set);
             dirty = 0;
         }
-#ifdef DINGHY_DOCK
+#if MV_APP_STEP
     } while (0);
 #else
     }
