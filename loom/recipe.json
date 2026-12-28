@@ -9,7 +9,7 @@
  "family": "own",
  "source": {
   "url": "https://github.com/bk40-home/M-vance/releases/download/v4.6/jt80x0-4.6-loom-source.tar.gz",
-  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  "sha256": "6809bfccb9c33c48235d171d4a0095398eeded74de8c1f466b1ad905a1faf229"
  },
  "top": ".",
  "patches": [],
@@ -94,5 +94,9 @@
   "out": false,
   "cc": [],
   "labels": null
+ },
+ "build_without_port": {
+  "size": 930588,
+  "sha256": "ab09e6d65c77ef6fb338a176d523071c3efa9cde34223f2cf656c3a76a6e17aa"
  }
 }
