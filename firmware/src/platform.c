@@ -306,6 +306,35 @@ static int settings_load(void *p, uint32_t n) { return sector_load(SETTINGS_AT, 
 static int settings_save(const void *p, uint32_t n) { return area_save(SETTINGS_AT, 1u, STORE_MAGIC, p, n); }
 static int blob_load(uint32_t i, void *p, uint32_t n) { return i < NBLOB ? sector_load(BLOBS_AT + i * 0x1000u, p, n) : -1; }
 static int blob_save(uint32_t i, const void *p, uint32_t n) { return i < NBLOB ? area_save(BLOBS_AT + i * 0x1000u, 1u, STORE_MAGIC, p, n) : -1; }
+/* blob i's tail (store.h; Kris 28 Dec 2026): a small record in the same sector, after the blob. blob_save's erase
+ * clears it, so save it after the blob; it only programs (no erase, ~1 ms), and refuses (-1) where something is there */
+#define TAIL_MAGIC 0x4C494154u                  /* "TAIL" */
+#define TAIL_AT(i) (BLOBS_AT + (i) * 0x1000u + 0x1000u - BLOB_TAIL)
+static int blob_tail_load(uint32_t i, void *p, uint32_t n)   /* p left alone when it fails */
+{
+    uint8_t b[BLOB_TAIL_MAX];
+    uint32_t h[2];
+    if (!flash_ok || i >= NBLOB || n > sizeof b || st_read(TAIL_AT(i), h, sizeof h) || h[0] != (TAIL_MAGIC ^ STORE_MAGIC) ||
+        st_read(TAIL_AT(i) + sizeof h, b, n) || crc32(b, n) != h[1])
+        return -1;
+    memcpy(p, b, n);
+    return 0;
+}
+static int blob_tail_save(uint32_t i, const void *p, uint32_t n)
+{
+    uint8_t b[BLOB_TAIL];
+    uint32_t h[2], k;
+    int rc;
+    if (!flash_ok || i >= NBLOB || n > BLOB_TAIL_MAX || st_read(TAIL_AT(i), b, sizeof b))
+        return -1;
+    for (k = 0; k < sizeof b; k++)
+        if (b[k] != 0xFFu) return -1;           /* (not blank: only an erase, the next blob_save, clears it) */
+    memcpy(b, p, n);
+    h[0] = TAIL_MAGIC ^ STORE_MAGIC; h[1] = crc32(b, n);
+    if ((rc = fl_write(TAIL_AT(i) + sizeof h, b, n)) != 0)
+        return rc;
+    return fl_write(TAIL_AT(i), (const uint8_t *)h, sizeof h);   /* the header last, as area_save */
+}
 /* slot i: SLOT_SECT sectors, up to SLOT_MAX bytes. slot_load reads straight into p (no buffer that big): on -1 p holds
  * rubbish, start afresh */
 #define SLOT_MAGIC 0x544F4C53u                  /* "SLOT" */

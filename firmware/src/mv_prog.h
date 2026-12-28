@@ -16,6 +16,10 @@
  *   lower    blobs 4..7, the same layout; a blob not saved yet takes each program's upper patch (or the factory
  *            lower, for a program still the factory's): a single switched to DUAL doubles its own sound
  *   perf     slot 0, all 64 x 16 B; not saved yet: the factory's (a single: MV_PERF_DEF)
+ *   tails    (Kris 28 Dec 2026) each blob carries its 16 programs' performance bytes in its sector's tail (platform.c
+ *            blob_tail_*; TAIL_UP / TAIL_LO, mv_prog.c), and they win over slot 0: slot 0 lies where M-Vsynth2 and
+ *            OB-X FM-1 keep their banks, so a visit to those lost every DUAL / SPLIT. A flash from before gets its
+ *            tails at the first boot (no erase). Slot 0 is still written: an older firmware reads it
  *   RAM      3 x 15.9 KB + 1 KB, in the pool (mvance.c, Kris 28 Nov: main loop only)
  * It is #included into mvance.c (the unity build): it saves with platform.c's blob_load / blob_save, slot_*. */
 #pragma once

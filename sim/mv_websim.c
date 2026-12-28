@@ -94,7 +94,10 @@ static int s_save(uint8_t *a, uint32_t max, const void *p, uint32_t n)
 static int settings_load(void *p, uint32_t n) { return s_load(s_set, SECTOR_MAX, p, n); }
 static int settings_save(const void *p, uint32_t n) { return s_save(s_set, SECTOR_MAX, p, n); }
 static int blob_load(uint32_t i, void *p, uint32_t n) { return i < NBLOB ? s_load(s_blob[i], SECTOR_MAX, p, n) : -1; }
-static int blob_save(uint32_t i, const void *p, uint32_t n) { return i < NBLOB ? s_save(s_blob[i], SECTOR_MAX, p, n) : -1; }
+static uint8_t s_tail[NBLOB][BLOB_TAIL_MAX + 4];   /* the blobs' tails (platform.c blob_tail_*): a blob_save clears its */
+static int blob_save(uint32_t i, const void *p, uint32_t n) { if (i < NBLOB) s_tail[i][0] = 0; return i < NBLOB ? s_save(s_blob[i], SECTOR_MAX, p, n) : -1; }
+static int blob_tail_load(uint32_t i, void *p, uint32_t n) { return i < NBLOB ? s_load(s_tail[i], BLOB_TAIL_MAX, p, n) : -1; }
+static int blob_tail_save(uint32_t i, const void *p, uint32_t n) { return i < NBLOB && !s_tail[i][0] ? s_save(s_tail[i], BLOB_TAIL_MAX, p, n) : -1; }
 static int slot_load(uint32_t i, void *p, uint32_t n) { return i < NSLOT ? s_load(s_slot[i], SLOT_MAX, p, n) : -1; }
 static int slot_save(uint32_t i, const void *p, uint32_t n) { return i < NSLOT ? s_save(s_slot[i], SLOT_MAX, p, n) : -1; }
 /* a slot's sector on its own (platform.c slot_sec_*: M-vance's clips) */

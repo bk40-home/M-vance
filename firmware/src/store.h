@@ -46,6 +46,11 @@
 #include "fm1_flash_map.h"
 #define SECTOR_MAX (4096u - 12u)                /* settings, a blob: the sector minus the header */
 #define SLOT_MAX (SLOT_SECT * 0x1000u - 12u)
+/* a blob's tail (Kris 28 Dec 2026): the last BLOB_TAIL bytes of its sector, for a small record that must live and die
+ * with the blob. [magic][crc32], then up to BLOB_TAIL_MAX bytes. Only beside a blob of BLOB_TAIL_ROOM bytes or less */
+#define BLOB_TAIL 116u
+#define BLOB_TAIL_MAX (BLOB_TAIL - 8u)
+#define BLOB_TAIL_ROOM (SECTOR_MAX - BLOB_TAIL)
 
 #if BOARD_SMK37
 _Static_assert(SETTINGS_AT >= FL_DATA_LO && SETTINGS_AT + 0x1000u <= BLOBS_AT, "SMK store: settings outside FL_DATA");

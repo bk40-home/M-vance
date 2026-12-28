@@ -188,6 +188,8 @@ simulator's WT oscillators and exports the ones kept as a bank list.
 Programs saved on an FM-1 belong to the bank they were saved from. A firmware with a different factory bank
 asks at power-on: **SAVE** loads the new bank (all 64 replaced, your saves with them), **HOME** keeps your
 programs (it does not ask again until the next new bank). SAVE's FACTORY mode brings back one slot.
+Another firmware of the family may use the flash between visits: your programs, their DUAL / SPLIT and syncs stay with
+them, but your own sequences and links may be lost (the FM-1's shared storage).
 
 **Programs to and from a computer:** the patch library, [docs/library.html](docs/library.html), and the sound editor,
 [docs/sim/editor.html](docs/sim/editor.html) (Chrome or Edge, WebMIDI; open them from GitHub Pages, or run
