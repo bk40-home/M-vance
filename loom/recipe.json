@@ -1,0 +1,98 @@
+{
+ "id": "jt80x0-4.6",
+ "fw": "jt80x0",
+ "name": "JT-80x0",
+ "version": "4.6",
+ "maker": "Kris (bk40-home)",
+ "licence": "GPL-3.0-only",
+ "credit": "JT-80x0 by Kris (bk40-home), ported from his JT-8000. Built on Dinghy by zvenson, from Felucca by Leo Kuroshita (Hügelton Instruments), with SLOOP (isod89), OberVave (zvenson) and Skiff (illuminus5). The factory wavetables are from ESW. LICENSING.md lists each part.",
+ "family": "own",
+ "source": {
+  "url": "https://github.com/bk40-home/M-vance/releases/download/v4.6/jt80x0-4.6-loom-source.tar.gz",
+  "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+ },
+ "top": ".",
+ "patches": [],
+ "pinned_text": [],
+ "copy": [],
+ "write": {},
+ "link_add": "base_mutiny.c",
+ "host_compiler": null,
+ "make": "APP_VER=4.6 sh loom/build.sh",
+ "source_date_epoch": 0,
+ "out": "loom/build/jt80x0.wasm",
+ "generated_dir": "loom/build/gen",
+ "exports": [
+  "memory",
+  "web_boot",
+  "web_render",
+  "web_out_l",
+  "web_out_r",
+  "web_keys",
+  "web_buttons",
+  "web_enc",
+  "web_master",
+  "web_midi_in",
+  "web_fb",
+  "web_now",
+  "web_lit_buttons",
+  "web_lit_keys",
+  "web_dim_buttons",
+  "web_dim_keys"
+ ],
+ "licence_files": [
+  "LICENSE",
+  "LICENSING.md",
+  "assets/fonts/Terminus-LICENSE.txt",
+  "assets/fonts/dejavu/LICENSE"
+ ],
+ "loom": {
+  "boot": {
+   "btn": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+   ],
+   "enc": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+   ],
+   "dir": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "play": 12,
+   "lit": 0.09,
+   "glow": 0.003,
+   "seed": 0,
+   "splash": 0
+  },
+  "preset": 0,
+  "channel": 1,
+  "range": null,
+  "out": false,
+  "cc": [],
+  "labels": null
+ }
+}

@@ -124,9 +124,11 @@ EM_JS(void, wsim_sysex_out, (const uint8_t *p, int n), { if (Module.onSysEx) Mod
 static int sysex_send(const uint8_t *p, uint32_t n) { wsim_sysex_out(p, (int)n); return 0; }
 
 /* ---- the audio ring: platform_poll fills it (Q15 -> float), the AudioWorklet drains it via wsim_pull ---- */
+#ifndef RING_FRAMES
 #define RING_FRAMES 2048u                               /* a power of two; ~46 ms. The app can't render further ahead
                                                            than the ring is deep, so this also bounds play latency.
                                                            Smaller = snappier but more risk of a crackle on underrun. */
+#endif
 static float ring[RING_FRAMES * 2u];
 static volatile uint32_t ring_w, ring_r;                 /* frame indices */
 static uint32_t ring_used(void) { return (ring_w - ring_r) & (RING_FRAMES - 1u); }

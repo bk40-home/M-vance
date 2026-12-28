@@ -1,0 +1,629 @@
+{
+ "manifest": 1,
+ "firmware": "jt80x0",
+ "build": "jt80x0-4.6",
+ "name": "JT-80x0",
+ "maker": "Kris (bk40-home)",
+ "port": {
+  "file": "port.c",
+  "append_to": "loom/mv_loom.c"
+ },
+ "roles": {
+  "sources": {
+   "pump": 602,
+   "hit": 605,
+   "note": 604,
+   "beat": 606
+  },
+  "destinations": {
+   "filter": 25,
+   "level": 35,
+   "space": 500
+  }
+ },
+ "cc_aliases": {},
+ "controls": [
+  {
+   "id": 1,
+   "name": "Upper · LFO 1 rate"
+  },
+  {
+   "id": 2,
+   "name": "Upper · LFO 1 fade"
+  },
+  {
+   "id": 3,
+   "name": "Upper · LFO 2 rate"
+  },
+  {
+   "id": 6,
+   "name": "Upper · X-mod"
+  },
+  {
+   "id": 7,
+   "name": "Upper · Osc balance"
+  },
+  {
+   "id": 9,
+   "name": "Upper · Pitch from LFO 1"
+  },
+  {
+   "id": 10,
+   "name": "Upper · Pitch from LFO 2"
+  },
+  {
+   "id": 11,
+   "name": "Upper · Pitch env depth"
+  },
+  {
+   "id": 12,
+   "name": "Upper · Pitch env attack"
+  },
+  {
+   "id": 13,
+   "name": "Upper · Pitch env decay"
+  },
+  {
+   "id": 15,
+   "name": "Upper · Osc 1 control 1"
+  },
+  {
+   "id": 16,
+   "name": "Upper · Osc 1 control 2"
+  },
+  {
+   "id": 19,
+   "name": "Upper · Osc 2 range"
+  },
+  {
+   "id": 20,
+   "name": "Upper · Osc 2 fine"
+  },
+  {
+   "id": 21,
+   "name": "Upper · Osc 2 control 1"
+  },
+  {
+   "id": 22,
+   "name": "Upper · Osc 2 control 2"
+  },
+  {
+   "id": 25,
+   "name": "Upper · Cutoff"
+  },
+  {
+   "id": 26,
+   "name": "Upper · Resonance"
+  },
+  {
+   "id": 27,
+   "name": "Upper · Key follow"
+  },
+  {
+   "id": 28,
+   "name": "Upper · Cutoff from LFO 1"
+  },
+  {
+   "id": 29,
+   "name": "Upper · Cutoff from LFO 2"
+  },
+  {
+   "id": 30,
+   "name": "Upper · Filter env depth"
+  },
+  {
+   "id": 31,
+   "name": "Upper · Filter env attack"
+  },
+  {
+   "id": 32,
+   "name": "Upper · Filter env decay"
+  },
+  {
+   "id": 33,
+   "name": "Upper · Filter env sustain"
+  },
+  {
+   "id": 34,
+   "name": "Upper · Filter env release"
+  },
+  {
+   "id": 35,
+   "name": "Upper · Amp level"
+  },
+  {
+   "id": 36,
+   "name": "Upper · Amp from LFO 1"
+  },
+  {
+   "id": 37,
+   "name": "Upper · Amp from LFO 2"
+  },
+  {
+   "id": 38,
+   "name": "Upper · Amp env attack"
+  },
+  {
+   "id": 39,
+   "name": "Upper · Amp env decay"
+  },
+  {
+   "id": 40,
+   "name": "Upper · Amp env sustain"
+  },
+  {
+   "id": 41,
+   "name": "Upper · Amp env release"
+  },
+  {
+   "id": 43,
+   "name": "Upper · Bass"
+  },
+  {
+   "id": 44,
+   "name": "Upper · Treble"
+  },
+  {
+   "id": 46,
+   "name": "Upper · Multi-FX level"
+  },
+  {
+   "id": 48,
+   "name": "Upper · Delay time"
+  },
+  {
+   "id": 49,
+   "name": "Upper · Delay feedback"
+  },
+  {
+   "id": 50,
+   "name": "Upper · Delay level"
+  },
+  {
+   "id": 54,
+   "name": "Upper · Portamento time"
+  },
+  {
+   "id": 201,
+   "name": "Lower · LFO 1 rate"
+  },
+  {
+   "id": 202,
+   "name": "Lower · LFO 1 fade"
+  },
+  {
+   "id": 203,
+   "name": "Lower · LFO 2 rate"
+  },
+  {
+   "id": 206,
+   "name": "Lower · X-mod"
+  },
+  {
+   "id": 207,
+   "name": "Lower · Osc balance"
+  },
+  {
+   "id": 209,
+   "name": "Lower · Pitch from LFO 1"
+  },
+  {
+   "id": 210,
+   "name": "Lower · Pitch from LFO 2"
+  },
+  {
+   "id": 211,
+   "name": "Lower · Pitch env depth"
+  },
+  {
+   "id": 212,
+   "name": "Lower · Pitch env attack"
+  },
+  {
+   "id": 213,
+   "name": "Lower · Pitch env decay"
+  },
+  {
+   "id": 215,
+   "name": "Lower · Osc 1 control 1"
+  },
+  {
+   "id": 216,
+   "name": "Lower · Osc 1 control 2"
+  },
+  {
+   "id": 219,
+   "name": "Lower · Osc 2 range"
+  },
+  {
+   "id": 220,
+   "name": "Lower · Osc 2 fine"
+  },
+  {
+   "id": 221,
+   "name": "Lower · Osc 2 control 1"
+  },
+  {
+   "id": 222,
+   "name": "Lower · Osc 2 control 2"
+  },
+  {
+   "id": 225,
+   "name": "Lower · Cutoff"
+  },
+  {
+   "id": 226,
+   "name": "Lower · Resonance"
+  },
+  {
+   "id": 227,
+   "name": "Lower · Key follow"
+  },
+  {
+   "id": 228,
+   "name": "Lower · Cutoff from LFO 1"
+  },
+  {
+   "id": 229,
+   "name": "Lower · Cutoff from LFO 2"
+  },
+  {
+   "id": 230,
+   "name": "Lower · Filter env depth"
+  },
+  {
+   "id": 231,
+   "name": "Lower · Filter env attack"
+  },
+  {
+   "id": 232,
+   "name": "Lower · Filter env decay"
+  },
+  {
+   "id": 233,
+   "name": "Lower · Filter env sustain"
+  },
+  {
+   "id": 234,
+   "name": "Lower · Filter env release"
+  },
+  {
+   "id": 235,
+   "name": "Lower · Amp level"
+  },
+  {
+   "id": 236,
+   "name": "Lower · Amp from LFO 1"
+  },
+  {
+   "id": 237,
+   "name": "Lower · Amp from LFO 2"
+  },
+  {
+   "id": 238,
+   "name": "Lower · Amp env attack"
+  },
+  {
+   "id": 239,
+   "name": "Lower · Amp env decay"
+  },
+  {
+   "id": 240,
+   "name": "Lower · Amp env sustain"
+  },
+  {
+   "id": 241,
+   "name": "Lower · Amp env release"
+  },
+  {
+   "id": 254,
+   "name": "Lower · Portamento time"
+  },
+  {
+   "id": 402,
+   "name": "Upper / lower balance"
+  },
+  {
+   "id": 500,
+   "name": "Reverb level"
+  },
+  {
+   "id": 501,
+   "name": "Reverb size"
+  },
+  {
+   "id": 502,
+   "name": "Reverb high damp"
+  },
+  {
+   "id": 503,
+   "name": "Reverb low damp"
+  },
+  {
+   "id": 504,
+   "name": "Reverb low pass"
+  },
+  {
+   "id": 505,
+   "name": "Reverb high pass"
+  },
+  {
+   "id": 510,
+   "name": "Tempo"
+  }
+ ],
+ "signals": [
+  {
+   "id": 600,
+   "name": "Upper LFO 1"
+  },
+  {
+   "id": 601,
+   "name": "Upper LFO 2"
+  },
+  {
+   "id": 602,
+   "name": "Upper amp envelope"
+  },
+  {
+   "id": 603,
+   "name": "Upper filter envelope"
+  },
+  {
+   "id": 604,
+   "name": "Upper note"
+  },
+  {
+   "id": 605,
+   "name": "Upper gate"
+  },
+  {
+   "id": 606,
+   "name": "Sequencer sixteenth"
+  },
+  {
+   "id": 607,
+   "name": "Sequencer running"
+  },
+  {
+   "id": 620,
+   "name": "Upper loads"
+  },
+  {
+   "id": 621,
+   "name": "Lower loads"
+  },
+  {
+   "id": 622,
+   "name": "Performance loads"
+  }
+ ],
+ "identity": [
+  {
+   "id": 620,
+   "part": 1
+  },
+  {
+   "id": 621,
+   "part": 2
+  },
+  {
+   "id": 622,
+   "part": 3
+  }
+ ],
+ "identity_load": [
+  {
+   "part": 1,
+   "path": [
+    {
+     "turn": 1,
+     "by": 1
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ],
+   "save": [
+    {
+     "press": 9
+    },
+    {
+     "press": 9
+    }
+   ]
+  },
+  {
+   "part": 2,
+   "path": [
+    {
+     "turn": 1,
+     "by": 1
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ],
+   "save": [
+    {
+     "press": 9
+    },
+    {
+     "press": 9
+    }
+   ]
+  },
+  {
+   "part": 3,
+   "path": [
+    {
+     "turn": 1,
+     "by": 1
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ],
+   "save": [
+    {
+     "press": 9
+    },
+    {
+     "press": 9
+    }
+   ]
+  },
+  {
+   "part": 1,
+   "path": [
+    {
+     "press": 9
+    },
+    {
+     "turn": 6,
+     "by": 2
+    },
+    {
+     "press": 9
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": 1
+    },
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ]
+  },
+  {
+   "part": 2,
+   "path": [
+    {
+     "press": 9
+    },
+    {
+     "turn": 6,
+     "by": 2
+    },
+    {
+     "press": 9
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": 1
+    },
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ]
+  },
+  {
+   "part": 3,
+   "path": [
+    {
+     "press": 9
+    },
+    {
+     "turn": 6,
+     "by": 2
+    },
+    {
+     "press": 9
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": 1
+    },
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ]
+  },
+  {
+   "part": 1,
+   "path": [
+    {
+     "press": 9
+    },
+    {
+     "turn": 6,
+     "by": 3
+    },
+    {
+     "press": 9
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": 1
+    },
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ]
+  },
+  {
+   "part": 2,
+   "path": [
+    {
+     "down": 0
+    },
+    {
+     "down": 1
+    },
+    {
+     "up": 0
+    },
+    {
+     "up": 1
+    },
+    {
+     "press": 0
+    },
+    {
+     "wait": 2300
+    },
+    {
+     "press": 9
+    },
+    {
+     "turn": 6,
+     "by": 3
+    },
+    {
+     "press": 9
+    }
+   ],
+   "back": [
+    {
+     "turn": 1,
+     "by": 1
+    },
+    {
+     "turn": 1,
+     "by": -1
+    }
+   ]
+  }
+ ]
+}

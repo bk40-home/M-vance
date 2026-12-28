@@ -22,7 +22,7 @@ ALL="dsp seq app web tools usb"
 group_of() {
     case "$1" in
     # read by no unit test (other builds, their own runners, the device build's tools)
-    vibe/*|melodee/*|dock/*|assets/*|.github/*|flash/*|tools/demo/*|tools/match/*|tools/compare/*|tools/laws/*) echo none ;;
+    vibe/*|melodee/*|dock/*|loom/*|assets/*|.github/*|flash/*|tools/demo/*|tools/match/*|tools/compare/*|tools/laws/*) echo none ;;
     LICENSE*|*.bat|fmhub.json|.gitattributes|.gitignore|.gitmodules|build.sh|tools/fm1pkg_make.py|tools/flash_manifest.py) echo none ;;
     tools/lz4blk.py|tools/gen_logo.py|tools/gen_vibe_up.py|tools/gen_cheatsheet.py|tools/audition.py|tools/auto_bank.py) echo none ;;
     tools/enc_sim.c|tests/run_compare.sh|tests/run_docs.sh|tests/run_host.sh|tests/run_rate_compare.sh) echo none ;;
@@ -47,7 +47,7 @@ group_of() {
     # the app: panel, transfer, platform (the web tests drive the host build)
     firmware/src/mvance.c|firmware/src/mv_ui.*|firmware/src/mv_kui.*|firmware/src/mv_kit.*|firmware/src/mv_home.*) echo "app web" ;;
     firmware/src/mv_roll.*|firmware/src/mv_fader.h|firmware/src/mv_accel.h|firmware/src/mv_prog.*|firmware/src/mv_xfer.*) echo "app web" ;;
-    firmware/src/mv_seqx.*|firmware/src/mv_debug.*|firmware/src/mv_build.h|firmware/src/platform.c|firmware/src/store.h) echo "app web" ;;
+    firmware/src/mv_seqx.*|firmware/src/mv_debug.*|firmware/src/mv_build.h|firmware/src/mv_loom.h|firmware/src/platform.c|firmware/src/store.h) echo "app web" ;;
     firmware/src/gfx.c|firmware/src/lcd.c|firmware/src/libc.c|firmware/src/midi_uart.c|firmware/src/bootguard.h) echo "app web" ;;
     firmware/src/smk_wheel.h|firmware/src/ota.c|firmware/src/recovery.c|firmware/gen/mv_kit_gen.h|firmware/gen/felucca_font.h) echo "app web" ;;
     tools/gen_kit_ui.py) echo "app web" ;;

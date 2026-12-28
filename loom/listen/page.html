@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JT-80x0 Loom listening page</title>
+<style>
+:root{--bg:#14110d;--panel:#211c15;--line:#3b3226;--ink:#f3ebdd;--mute:#b3a692;--acc:#ff8a1f;--good:#8fd18a;font:15px/1.45 system-ui,sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink)}
+main{max-width:1080px;margin:0 auto;padding:20px 16px 40px;display:grid;gap:20px}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+h1{font-size:22px;margin:0}h2{font-size:16px;margin:0 0 10px}
+p{margin:0;color:var(--mute);max-width:68ch}
+button,select{font:inherit;color:var(--ink);background:#2d261c;border:1px solid var(--line);border-radius:6px;min-height:36px;padding:6px 12px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);border-color:var(--acc);color:#1b1206;font-weight:650}
+button[aria-pressed=true],.pads button.lit{background:#5a3509;border-color:var(--acc)}
+input[type=range]{accent-color:var(--acc);width:100%}
+.top{display:grid;grid-template-columns:264px 1fr;gap:20px}
+.top>*,.cables{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+canvas{display:block;width:234px;height:234px;image-rendering:pixelated;background:#000;border-radius:4px}
+.encs{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;margin-bottom:14px}
+.enc{text-align:center;font-size:13px;color:var(--mute)}
+.enc div{display:flex;margin-top:4px}.enc button{flex:1;padding:4px}.enc button:first-child{border-radius:6px 0 0 6px}.enc button:last-child{border-radius:0 6px 6px 0;border-left:0}
+.pads{display:grid;grid-template-columns:repeat(7,1fr);gap:6px}.pads button{padding:4px 2px;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.cable{display:grid;grid-template-columns:minmax(150px,1fr) minmax(170px,1.2fr) minmax(130px,1fr) 96px;gap:8px 12px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
+.cable label{display:grid;gap:4px;font-size:13px;color:var(--mute);min-width:0}.cable select{width:100%}
+.read{grid-column:1/-1;font-variant-numeric:tabular-nums;font-size:14px;color:var(--mute);min-height:1.45em}
+.read b{color:var(--ink);font-weight:600}.read.back b{color:var(--good)}
+.piano{position:relative;height:104px;touch-action:none;user-select:none}
+.piano i{position:absolute;top:0;border:1px solid #14110d;border-radius:0 0 4px 4px;cursor:pointer}
+.piano .w{height:100%;background:#e9e1d3}.piano .b{height:62%;background:#1b1712;z-index:1}
+.piano i.on{background:var(--acc)}
+#msg{color:var(--mute)}
+@media(max-width:760px){.top{grid-template-columns:1fr}canvas{margin:auto}.cable{grid-template-columns:1fr 1fr}.pads{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body><main>
+<header><div><h1>JT-80x0 Loom listening page</h1><p>The real browser module, with cables from its own signals to its own controls.</p></div>
+<div class="row"><button class="main" id="start">Start sound</button><button id="loop" aria-pressed="false" disabled>Play loop</button><button id="chord" aria-pressed="false" disabled>Hold chord</button><button id="midi" disabled>Use MIDI keyboard</button></div></header>
+<div id="msg" role="status">Press Start sound. It takes a second to load.</div>
+<section class="cables"><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 style="margin:0">Cables</h2><label class="row" style="color:var(--mute);font-size:14px">Test LFO <input id="rate" type="range" min="-3" max="3" step="0.1" value="-1" style="width:130px"><span id="ratev">0.5 Hz</span></label></div><div id="cables"></div></section>
+<div class="top"><div><canvas id="lcd" width="240" height="240" role="img" aria-label="The JT-80x0's screen"></canvas><label style="display:block;margin-top:10px;font-size:13px;color:var(--mute)">Master<input id="master" type="range" min="0" max="1023" value="900"></label></div>
+<div><div class="encs" id="encs"></div><div class="pads" id="pads"></div></div></div>
+<div class="piano" id="piano" aria-label="Keys F3 to G5"></div>
+<p>Computer keys: Z to M and Q to T play notes. PRESETS changes program, as on the FM-1.</p>
+</main>
+<script>/*UNIT*/</script>
+<script>
+const WORKLET=/*WORKLET*/, WASM='/*WASM*/', M=/*MANIFEST*/;
+const $=(id)=>document.getElementById(id), name=Object.fromEntries([...M.controls,...M.signals].map(c=>[c.id,c.name]));
+let send=()=>{}, ctx, running=false;
+// ---- cables
+const SRC=[{id:0,name:'Test LFO (this page)'},...M.signals.filter(s=>s.id<620)];
+const START=[[0,25,35],[602,500,60],[604,225,50]];
+const rows=START.map(([s,d,p],i)=>{
+  const e=document.createElement('div'); e.className='cable';
+  const opt=(l,v)=>l.map(c=>`<option value="${c.id}"${c.id===v?' selected':''}>${c.name}</option>`).join('');
+  e.innerHTML=`<label>From<select class="s">${opt(SRC,s)}</select></label><label>To<select class="d">${opt(M.controls,d)}</select></label><label><span>Depth <span class="dv"></span></span><input class="p" type="range" min="-100" max="100" value="${p}"></label><button aria-pressed="false">Plug in</button><div class="read">Not plugged in</div>`;
+  $('cables').append(e);
+  const q=(c)=>e.querySelector(c), r={on:false,read:q('.read'),btn:q('button'),get:()=>({src:+q('.s').value,dst:+q('.d').value,depth:q('.p').value/100})};
+  const dv=()=>{q('.dv').textContent=q('.p').value+' %'}; dv();
+  q('.p').oninput=()=>{dv();push()}; q('.s').onchange=push; q('.d').onchange=()=>{if(clash(r)){unplug(r);r.read.textContent='That control already has a cable'}else push()};
+  r.btn.onclick=()=>{ if(r.on)return unplug(r); if(!running)return $('msg').textContent='Press Start sound first.'; if(clash(r))return void(r.read.textContent='That control already has a cable'); r.on=true; r.btn.textContent='Unplug'; r.btn.setAttribute('aria-pressed',true); push(); };
+  return r;
+});
+function clash(r){return rows.some(o=>o!==r&&o.on&&o.get().dst===r.get().dst)}
+function unplug(r){ if(!r.on)return; r.on=false; r.btn.textContent='Plug in'; r.btn.setAttribute('aria-pressed',false); push();
+  r.read.classList.add('back'); r.read.innerHTML=r.last===undefined?'Unplugged':`Unplugged: ${name[r.dst]} is back to <b>${r.last}</b>`; }
+function push(){send({cables:rows.filter(r=>r.on).map(r=>r.get())})}
+// ---- the panel
+let btn=0, keys=0; const BTN=['OCT-','OCT+','FX','SEL','ENV','LFO','EDIT','GLO','HOME','SAVE','ARP','SEQ','PLAY','REC'];
+const pads=BTN.map((t,i)=>{const b=document.createElement('button');b.textContent=t;
+  const set=(d)=>{const n=d?btn|1<<i:btn&~(1<<i);if(n!==btn)send({buttons:btn=n})};
+  b.onpointerdown=(e)=>{b.setPointerCapture(e.pointerId);set(1)};b.onpointerup=b.onpointercancel=()=>set(0);
+  b.onkeydown=(e)=>{if(e.key==='Enter'||e.key===' ')set(1)};b.onkeyup=()=>set(0);b.onblur=()=>set(0);$('pads').append(b);return b});
+[['PRESETS',6],['ALGORITHM',1],['SELECT',0],['KNOB 1',2],['KNOB 2',3],['KNOB 3',4],['KNOB 4',5]].forEach(([t,i])=>{
+  const d=document.createElement('div');d.className='enc';d.innerHTML=`${t}<div><button aria-label="${t} down">−</button><button aria-label="${t} up">+</button></div>`;
+  d.querySelectorAll('button').forEach((b,k)=>{let h;const go=()=>send({enc:[i,k?1:-1]}),stop=()=>{clearTimeout(h);clearInterval(h)};
+    b.onpointerdown=()=>{go();h=setTimeout(()=>h=setInterval(go,60),350)};b.onpointerup=b.onpointerleave=b.onpointercancel=stop;b.onclick=(e)=>{if(!e.detail)go()}});
+  d.addEventListener('wheel',(e)=>{e.preventDefault();send({enc:[i,e.deltaY<0?1:-1]})},{passive:false});$('encs').append(d)});
+const isB=(k)=>[1,3,6,8,10].includes((k+5)%12), W=[...Array(27).keys()].filter(k=>!isB(k)).length, pk=[];
+for(let k=0,w=0;k<27;k++){const i=document.createElement('i'),b=isB(k),u=100/W;i.className=b?'b':'w';i.dataset.k=k;i.style.left=(b?w-.3:w)*u+'%';i.style.width=(b?.6:1)*u+'%';if(!b)w++;$('piano').append(i);pk.push(i)}
+const key=(k,d)=>{const n=d?keys|1<<k:keys&~(1<<k);if(n!==keys)send({keys:keys=n})};
+const at=new Map(), hit=(e)=>document.elementFromPoint(e.clientX,e.clientY)?.dataset?.k;
+$('piano').onpointerdown=(e)=>{const k=hit(e);if(k!==undefined){at.set(e.pointerId,+k);key(+k,1);$('piano').setPointerCapture(e.pointerId)}};
+$('piano').onpointermove=(e)=>{if(!at.has(e.pointerId))return;const k=hit(e),o=at.get(e.pointerId);if(k!==undefined&&+k!==o){key(o,0);key(+k,1);at.set(e.pointerId,+k)}};
+$('piano').onpointerup=$('piano').onpointercancel=(e)=>{if(at.has(e.pointerId)){key(at.get(e.pointerId),0);at.delete(e.pointerId)}};
+const KM={};'zsxdcvgbhnjm'.split('').forEach((c,i)=>KM[c]=i+7);'q2w3er5t'.split('').forEach((c,i)=>KM[c]=i+19);
+const typed=(e,d)=>{const k=KM[e.key.toLowerCase()];if(k===undefined||e.repeat||e.ctrlKey||e.metaKey||e.altKey||e.target.tagName==='SELECT')return;key(k,d)};
+addEventListener('keydown',(e)=>typed(e,1));addEventListener('keyup',(e)=>typed(e,0));addEventListener('blur',()=>{if(keys)send({keys:keys=0})});
+$('master').oninput=(e)=>send({master:+e.target.value});
+$('rate').oninput=(e)=>{const r=2**e.target.value;$('ratev').textContent=(r<10?r.toFixed(1):r.toFixed(0))+' Hz';send({rate:r})};
+let loop=0, chord=0;
+$('loop').onclick=()=>{loop^=1;$('loop').setAttribute('aria-pressed',!!loop);$('loop').textContent=loop?'Stop loop':'Play loop';send({loop})};
+$('chord').onclick=()=>{chord^=1;$('chord').setAttribute('aria-pressed',!!chord);$('chord').textContent=chord?'Let go':'Hold chord';for(const n of[48,60,63,67])send({midi:[chord?0x90:0x80,n,chord?100:0]})};
+$('midi').onclick=async()=>{try{const a=await navigator.requestMIDIAccess();const bind=()=>{let n=0;for(const p of a.inputs.values()){n++;p.onmidimessage=(e)=>{const[s,x=0,y=0]=e.data;if(s!==0xF0&&s!==0xF7&&s!==0xFE)send({midi:[s,x,y]})}}$('msg').textContent=n?`Playing. MIDI in: ${[...a.inputs.values()].map(p=>p.name).join(', ')}`:'No MIDI input found.'};a.onstatechange=bind;bind()}catch{$('msg').textContent='This browser did not allow MIDI. Use Chrome or Edge.'}};
+// ---- what the unit shows
+const g=$('lcd').getContext('2d'), im=g.createImageData(240,240);
+function show(d){
+  if(d.error)return void($('msg').textContent='The module did not start: '+d.error);
+  if(d.ready){$('msg').textContent='Playing. Press Play loop, then plug in a cable.';return}
+  const p=im.data;for(let i=0;i<57600;i++){const c=d.fb[i]>>8|(d.fb[i]&255)<<8,j=i*4;p[j]=(c>>11)*255/31;p[j+1]=(c>>5&63)*255/63;p[j+2]=(c&31)*255/31;p[j+3]=255}g.putImageData(im,0,0);
+  pads.forEach((b,i)=>b.classList.toggle('lit',!!(d.btn>>i&1)));pk.forEach((e,i)=>e.classList.toggle('on',!!(d.keys>>i&1)));
+  for(const r of rows){if(!r.on)continue;const c=d.cables.find(c=>c.dst===r.get().dst);if(!c||c.kept===undefined)continue;r.dst=c.dst;r.last=c.kept;r.read.classList.remove('back');r.read.innerHTML=`${name[c.dst]}: now <b>${c.now}</b>, was <b>${c.kept}</b> before the cable`}
+}
+$('start').onclick=async()=>{
+  $('start').disabled=true;$('msg').textContent='Loading…';
+  try{
+    ctx=new AudioContext({sampleRate:44100,latencyHint:'interactive'});
+    const wasm=Uint8Array.from(atob(WASM),c=>c.charCodeAt(0)), o={wasm,identity:M.identity};
+    try{
+      const u='data:text/javascript;charset=utf-8,'+encodeURIComponent(LoomUnit.toString()+'\n'+WORKLET)   /* (Chrome refuses a blob: here when the page is opened from disk) */;
+      await ctx.audioWorklet.addModule(u);
+      const n=new AudioWorkletNode(ctx,'jt80x0-loom',{numberOfInputs:0,outputChannelCount:[2],processorOptions:o});
+      n.port.onmessage=(e)=>show(e.data);n.connect(ctx.destination);send=(d)=>n.port.postMessage(d);
+    }catch(e){window.whyFallback=String(e);      // no worklet here: the page's own thread plays it
+      const r=await WebAssembly.instantiate(wasm),u=new LoomUnit(r.instance.exports,M.identity),n=ctx.createScriptProcessor(1024,0,2);let k=0;
+      n.onaudioprocess=(e)=>{for(let i=0;i<1024;i+=128){const[a,b]=u.block();e.outputBuffer.getChannelData(0).set(a,i);e.outputBuffer.getChannelData(1).set(b,i)}if(++k%2===0)show(u.report())};
+      n.connect(ctx.destination);window.keepNode=n;send=(d)=>u.handle(d);show({ready:1});
+    }
+    await ctx.resume();running=true;for(const i of['loop','chord','midi'])$(i).disabled=false;$('start').textContent='Running';
+    send({master:+$('master').value});
+  }catch(e){$('msg').textContent='Sound did not start: '+e.message;$('start').disabled=false}
+};
+</script></body></html>
