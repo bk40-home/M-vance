@@ -496,6 +496,34 @@ int main(void)
         run(2000, 0);
         CHECK(mv_engine_quiet(&e), "and the engine rests");
     }
+    {   /* ARP and the sequencer (Kris 29 Dec 2026): PLAY starts a held arp again; SYNC BEAT keeps it on the ticks */
+        uint32_t s, k, was, at, bad, seen;
+#define TICKS(n) do { uint32_t q_; for (q_ = 0; q_ < (n); q_++) mv_engine_render(&e, buf, 16); } while (0)   /* 16 frames each */
+        for (s = 0; s < 2u; s++) {
+            mv_engine_init(&e);
+            e.arpb[MV_ARP_ON] = 1; e.arpb[MV_ARP_RATE] = 0; e.arpsync = (uint8_t)s; e.arp_beat = 22050u;
+            TICKS(10u); mv_engine_note_on(&e, 60, 100); TICKS(700u);   /* half a beat in */
+            was = e.arp.idx;
+            CHECK(was == 0u, "1/4: one step so far");
+            e.seq_run = 1; TICKS(2u);
+            CHECK(e.seq_live && e.arp.idx == 0u && e.arp.pos <= 32u, "SYNC %u: PLAY: the arp from step 1 with it (pos %u)", s, e.arp.pos);
+            for (k = 0, bad = 0, seen = 0, was = 0; k < 40000u; k++) {
+                TICKS(1u);
+                if (e.arp.idx == was) continue;
+                was = e.arp.idx; seen++;
+                at = (e.seq.ticks - 1u) % 96u;
+                if (at > 1u && at < 95u) bad++;
+            }
+            CHECK(seen >= 28u && !bad, "SYNC %u: %u steps, %u off the beat", s, seen, bad);
+            mv_engine_note_off(&e, 60); TICKS(500u);   /* a new key, a third of a beat late */
+            while ((e.seq.ticks - 1u) % 96u != 32u) TICKS(1u);
+            mv_engine_note_on(&e, 62, 100); TICKS(4u);
+            CHECK((e.arp.pos < 100u) == !s, "SYNC %u: a late key %s", s, s ? "waits" : "plays at once");
+            if (s) { while (e.arp.idx == 0xFFFFFFFFu) TICKS(1u); CHECK((e.seq.ticks - 1u) % 96u == 0u, "BEAT: it plays on the beat"); }
+            e.seq_run = 0; e.arpb[MV_ARP_ON] = 0; TICKS(500u);
+        }
+        mv_engine_init(&e);
+    }
     {   /* S2 (Kris 2 Nov): a voice still sounding keeps its oscillator phases on a new note (no waveform jump, no
          * click); from silence it starts at fresh random ones (the JT's anti-lockstep) */
         uint32_t ph1, ph2, ss0;

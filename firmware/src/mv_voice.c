@@ -171,6 +171,7 @@ void mv_engine_init(mv_engine_t *e)
 #endif
     for (v = 0; v < MV_ARP_N; v++) e->arpb[v] = MV_ARP_DEF[v];   /* arp off (its defaults) until the settings load */
     e->outg = MV_OUTG_0DB;                      /* OUT GAIN: 0 dB until the settings load (Melodee: always) */
+    e->arpsync = 0;                             /* ARP SYNC KEY until the settings load */
     e->tempo = 120; e->arp_beat = 22050u; e->arp_start = 0; e->arp_live = 0; e->seq_at = 0;
 #if !MV_MELODEE
     mv_seq_init(&e->seq);                       /* the sequencer: empty and stopped, its defaults until the settings */
@@ -609,8 +610,8 @@ static void mv_ev_drain(mv_engine_t *e)
 }
 
 /* the arp, a block at a time (before the voices render it): its switch, MIDI START, then its notes into ev_play
- * on its part(s) */
-static void arp_block(mv_engine_t *e, uint32_t n)
+ * on its part(s). grid: SYNC BEAT, called after seq_block: while the sequencer runs, on the tick it has just played */
+static void arp_block(mv_engine_t *e, uint32_t n, uint32_t grid)
 {
     uint16_t ev[MV_ARP_EVMAX];
     uint32_t k, ne = 0, on = e->arpb[MV_ARP_ON] != 0u, v, i, ap = arp_parts(e);
@@ -626,7 +627,11 @@ static void arp_block(mv_engine_t *e, uint32_t n)
         e->arp_live = (uint8_t)on;
     }
     if (e->arp_start) { e->arp_start = 0; mv_arp_restart(&e->arp); }
-    if (on) ne = mv_arp_tick(&e->arp, e->arpb, n, e->arp_beat ? e->arp_beat : 22050u, ev);
+    if (on) {
+        const uint32_t beat = e->arp_beat ? e->arp_beat : 22050u;
+        if (grid && e->seq_live) ne = mv_arp_grid(&e->arp, e->arpb, n, beat, e->seq.first ? ~0u : e->seq.ticks - 1u, ev);
+        else ne = mv_arp_tick(&e->arp, e->arpb, n, beat, ev);
+    }
     for (k = 0; k < ne; k++)
         for (i = 0; i < 2u; i++)
             if (on ? ap >> i & 1u : 1u)       /* (OFF's note-offs: to both) */
@@ -756,6 +761,8 @@ static void seq_block(mv_engine_t *e, uint32_t n, uint32_t at)
         if (e->seq_live) mv_seq_stop(&e->seq, e->seqb, seq_emit, e);   /* its notes end, held recordings close */
         if (run && e->seq_at) mv_seq_locate(&e->seq, e->seqb, e->seq_at - 1u, seq_emit, e);   /* a DAW's position */
         else if (run) mv_seq_start(&e->seq);    /* bar 1 */
+        if (run && !e->seq_live && !e->seq_ext) e->arp_start = 1;   /* PLAY: a held arp from step 1 with it (Kris 29 Dec
+                                                   2026; a clock's START asks for it itself) */
         if (!run) {                             /* stopped: SEQ GATE open, its ramps gone */
             e->part[0].gate_t = e->part[1].gate_t = 127u; e->part[0].gramp.used = e->part[1].gramp.used = 0;
         }
@@ -1265,8 +1272,12 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
         mv_rv_set(&e->rv, e->rvb);              /* the reverb settings (likewise) */
 #endif
 #if !MV_MELODEE
-        arp_block(e, MV_CTL);                   /* the arp's notes for this block (it may start a voice) */
-        seq_block(e, MV_CTL, k);                /* the sequencer's likewise (and its STOP's note-offs, the click) */
+        {
+            const uint32_t grid = e->arpsync;   /* (SYNC BEAT: the arp after the sequencer) */
+            if (!grid) arp_block(e, MV_CTL, 0); /* the arp's notes for this block (it may start a voice) */
+            seq_block(e, MV_CTL, k);            /* the sequencer's likewise (and its STOP's note-offs, the click) */
+            if (grid) arp_block(e, MV_CTL, 1);
+        }
         gate_ramp_run(e);                       /* SEQ GATE's ramps at the tick just played (Kris 21 Dec) */
 #endif
         if (!any && (e->arp_live || e->seq_live))   /* (a note either just started) */

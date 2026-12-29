@@ -139,6 +139,7 @@ WHAT = {
     "ARP|SWING": "every second step later",
     "ARP|CHANCE": "probability a step plays",
     "ARP|ORDER": "by pitch or as played",
+    "ARP|SYNC": "KEY: starts with the key; BEAT: on the running sequencer's beat",
     "HOME|CUTOFF": "the program's cutoff",
     "HOME|RESO": "the program's resonance",
     "HOME|DELAY": "the program's delay send",

@@ -89,8 +89,8 @@ int main(void)
     reset(MV_AM_UP); keys(CEG, 3); run(step * 4u);
     CHECK(onat[0] == 0u, "the first key fires at once");
     for (i = 1; i < 4u; i++)
-        CHECK(onat[i] - onat[i - 1u] >= step && onat[i] - onat[i - 1u] < step + 16u, "1/16 step %u: %u samples",
-              i, onat[i] - onat[i - 1u]);
+        CHECK(onat[i] - onat[i - 1u] + 16u > step && onat[i] - onat[i - 1u] < step + 16u, "1/16 step %u: %u samples",
+              i, onat[i] - onat[i - 1u]);        /* (a tick more or less: the tempo is held below) */
     /* RATE 8T: a third of a beat */
     reset(MV_AM_UP); set[MV_ARP_RATE] = 4; keys(CEG, 3); run(BEAT);
     CHECK(onat[1] - onat[0] >= BEAT / 3u && onat[1] - onat[0] < BEAT / 3u + 16u, "8T: %u", onat[1] - onat[0]);
@@ -104,6 +104,98 @@ int main(void)
     {
         uint32_t s1 = onat[1] - onat[0], s2 = onat[2] - onat[1];
         CHECK(s1 < step && s2 > step && s1 + s2 >= 2u * step && s1 + s2 < 2u * step + 32u, "SWING: %u %u", s1, s2);
+    }
+    /* a held chord keeps the tempo (Kris 29 Dec): each step at its place on an exact beat, 4.5 minutes, every RATE, with
+     * and without SWING: never early by a sample or more, never a tick late */
+    {
+        static const uint32_t B[4] = {22050u, 19894u, 15206u, 21654u};   /* 120, 133, 174 BPM; 133 at 48 kHz (VIBE) */
+        static const uint8_t DEN[6] = {1, 2, 4, 8, 3, 6};
+        uint32_t b, r, sw, t, n, k, bad, w;
+        for (b = 0; b < 4u; b++) for (r = 0; r < MV_ARP_NRATE; r++) for (sw = 0; sw <= 100u; sw += 100u) {
+            uint16_t ev[MV_ARP_EVMAX];
+            uint64_t num = 0; int32_t worst = 0;
+            reset(MV_AM_UP); set[MV_ARP_RATE] = (uint8_t)r; set[MV_ARP_SWING] = (uint8_t)sw; keys(CEG, 1);
+            for (t = 0, k = 0, bad = 0; t < 270u * 44100u && !bad; t += 16u) {
+                n = mv_arp_tick(&a, set, 16, B[b], ev);
+                for (i = 0; i < n; i++) if (ev[i] >> 15) {
+                    uint32_t den = r < 6u ? DEN[r] : 1u, mul = r < 6u ? 1u : 1u << (r - 5u), p = B[b] * mul / den;
+                    int32_t want = (int32_t)(num / den) - ((k & 1u) ? (int32_t)(sw * p / 250u) : 0), late = (int32_t)t - want;
+                    if (late < 0 || late > 16) { bad++; worst = late; }
+                    num += (uint64_t)B[b] * mul; k++;
+                }
+            }
+            w = t / 44100u;
+            CHECK(!bad, "tempo: beat %u RATE %u SWING %u: step %u is %d samples off (%u s in)", B[b], r, sw, k, worst, w);
+        }
+    }
+    /* RATE, the tempo and SWING turned in the middle of a step: the next note at once if its time is past, the one after a
+     * whole step on, no burst; START: step 1 at once, and a whole step after it */
+    {
+        static const struct { uint8_t r0, r1, sw; uint32_t b0, b1, at, step; const char *name; } T[] = {
+            {0, 3, 0, 22050u, 22050u, 18000u, 2756u, "RATE 1/4 to 1/32"},
+            {9, 3, 0, 22050u, 22050u, 100000u, 2756u, "RATE 4BAR to 1/32"},
+            {2, 2, 0, 44100u, 11025u, 9600u, 2756u, "60 to 240 BPM"},
+            {2, 2, 100, 22050u, 22050u, 4000u, 5512u + 2204u, "SWING 0 to 100"},
+        };
+        uint32_t k, t, n, c, at[3];
+        uint16_t ev[MV_ARP_EVMAX];
+        for (k = 0; k < sizeof T / sizeof T[0]; k++) {
+            reset(MV_AM_UP); set[MV_ARP_RATE] = T[k].r0; keys(CEG, 3);
+            for (t = 0, c = 0; c < 3u && t < 400000u; t += 16u) {
+                if (t >= T[k].at) { set[MV_ARP_RATE] = T[k].r1; set[MV_ARP_SWING] = T[k].sw; }
+                n = mv_arp_tick(&a, set, 16, t >= T[k].at ? T[k].b1 : T[k].b0, ev);
+                for (i = 0; i < n; i++) if (ev[i] >> 15 && c < 3u) at[c++] = t;
+            }
+            CHECK(c == 3u && at[0] == 0u && at[1] == T[k].at && at[2] - at[1] >= T[k].step && at[2] - at[1] < T[k].step + 16u,
+                  "%s in a step: notes at %u %u %u", T[k].name, at[0], at[1], at[2]);
+        }
+        reset(MV_AM_UP); keys(CEG, 3); run(8000u); mv_arp_restart(&a); non = 0; run(step + 32u);
+        CHECK(non == 2u && ons[0] == 60u && onat[0] == 8000u && onat[1] - onat[0] >= step && onat[1] - onat[0] < step + 16u,
+              "START: step 1 at once, the next a step on (%u notes, %u, %u)", non, onat[0], onat[1]);
+    }
+    /* SYNC BEAT (mv_arp_grid, Kris 29 Dec 2026): ticks of 230 samples (120 BPM: 229.7), 16 at a time, as the engine calls it */
+    {
+#define GRID(from, to) do { uint32_t t_, i_, n_; uint16_t ev_[MV_ARP_EVMAX]; for (t_ = (from) * 15u; t_ < (to) * 15u; t_++) { \
+        n_ = mv_arp_grid(&a, set, 16, BEAT, t_ / 15u, ev_); \
+        for (i_ = 0; i_ < n_; i_++) if (ev_[i_] >> 15 && non < 64u) { ons[non] = ev_[i_] >> 7 & 127u; onat[non++] = t_ / 15u; } } } while (0)
+        static const uint16_t P[MV_ARP_NRATE] = {96, 48, 24, 12, 32, 16, 192, 384, 768, 1536};
+        uint32_t r, g, late;
+        for (r = 0; r < MV_ARP_NRATE; r++) {
+            const uint32_t p = P[r];
+            g = p / 2u < 12u ? p / 2u : 12u;
+            for (late = 0; late <= g + 1u; late++) {   /* a key that much after a step's start */
+                const uint32_t at = p + late, first = late <= g ? at : 2u * p;
+                reset(MV_AM_UP); set[MV_ARP_RATE] = (uint8_t)r;
+                GRID(0u, at); keys(CEG, 3); GRID(at, 5u * p);
+                CHECK(non >= 3u && ons[0] == 60u && onat[0] == first && ons[1] == 64u && onat[1] == (late <= g ? 2u : 3u) * p &&
+                      onat[2] == onat[1] + p, "grid: RATE %u, a key %u ticks late: %u notes at %u %u %u", r, late, non, onat[0], onat[1], onat[2]);
+            }
+            reset(MV_AM_UP); set[MV_ARP_RATE] = (uint8_t)r;    /* a little early: with the step, once */
+            GRID(0u, p - 1u); keys(CEG, 3); GRID(p - 1u, 2u * p);
+            CHECK(non == 1u && onat[0] == p, "grid: RATE %u, a key a tick early: %u notes, at %u", r, non, onat[0]);
+        }
+        reset(MV_AM_UP); keys(CEG, 3); GRID(0u, 96u); GRID(0u, 25u);    /* a one-beat loop */
+        CHECK(non == 6u && onat[4] == 0u && ons[4] == 64u && onat[5] == 24u, "grid: a loop: step 1 again on its first tick (%u notes)", non);
+        reset(MV_AM_UP); set[MV_ARP_RATE] = 7; keys(CEG, 3); GRID(0u, 384u); GRID(0u, 10u);
+        CHECK(non == 2u, "grid: 1/1 in a one-bar loop: a note each time round (%u)", non);
+        reset(MV_AM_UP); keys(CEG, 3); GRID(0u, 30u); GRID(110u, 121u);
+        CHECK(non == 3u && onat[2] == 120u, "grid: a jump into the middle of a step: the next step (%u notes, %u)", non, onat[2]);
+        reset(MV_AM_UP); keys(CEG, 3); GRID(0u, 26u); set[MV_ARP_RATE] = 1; GRID(26u, 97u);
+        CHECK(non == 4u && onat[2] == 48u && onat[3] == 96u, "grid: RATE turned: on its next step (%u notes)", non);
+        reset(MV_AM_UP); set[MV_ARP_SWING] = 100; keys(CEG, 3); GRID(0u, 49u);
+        CHECK(non == 3u && onat[1] == 15u && onat[2] == 48u, "grid: SWING 100: the pairs keep the beat (%u %u)", onat[1], onat[2]);
+        {   /* bar 1 still to come: waits, then plays with it. Stopped: runs on by itself, a step after the last */
+            uint16_t ev[MV_ARP_EVMAX];
+            uint32_t k, n = 0;
+            reset(MV_AM_UP); keys(CEG, 3);
+            for (k = 0; k < 100u; k++) n += mv_arp_grid(&a, set, 16, BEAT, ~0u, ev);
+            CHECK(n == 0u, "grid: no note before the first pulse");
+            GRID(0u, 30u);
+            CHECK(non == 2u && onat[0] == 0u, "grid: then with bar 1");
+            non = 0; now = 0; run(6u * step);
+            CHECK(non == 6u && onat[0] < step && onat[1] - onat[0] >= step - 16u && onat[1] - onat[0] <= step + 16u,
+                  "the sequencer stopped: the arp runs on (%u notes, %u %u)", non, onat[0], onat[1]);
+        }
     }
     /* CHANCE 0: nothing plays (rand & 127 <= 0 one time in 128: allow it) */
     reset(MV_AM_UP); set[MV_ARP_CHANCE] = 0; keys(CEG, 3); run(step * 64u);

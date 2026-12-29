@@ -16,7 +16,11 @@
  *   HOLD    the LATCH: the notes stay after the keys go up; the next chord (a key with none held) replaces them
  *   ORDER   NOTE (sorted by pitch) or PLAYED (as pressed)
  * Timing: counted in samples at control rate (mv_arp_tick per 16-frame block: 0.36 ms steps), the step length from
- * the quarter note in samples the main loop measures (TEMPO, or the MIDI clock). The first key fires at once.
+ * the quarter note in samples the main loop measures (TEMPO, or the MIDI clock). The first key fires at once. What a step
+ * goes over (part of a tick, and of a sample) goes into the next: a held chord keeps the tempo (Kris 29 Dec 2026).
+ * On the song's grid (mv_arp_grid; ARP 3/3 SYNC BEAT, Kris 29 Dec 2026): in place of mv_arp_tick while the sequencer runs.
+ * The steps fall where they would had the arp started with the song at bar 1, at the sequencer's own ticks. A key waits
+ * for the next step, but one up to half a step late (at most a 1/32 note) still plays at once.
  * Output: note events (as the engine's queue: on << 15 | note << 7 | velocity), ends before starts; velocity 100
  * (Skiff's). No allocation, no float; the per-step work is a list of at most 64 notes (held x octaves). */
 #pragma once
@@ -39,7 +43,10 @@ typedef struct {
     uint8_t phys;                               /* keys physically down (HOLD: a key with none down starts anew) */
     uint8_t note, ch[3];                        /* sounding: the note (0 none), CHORD's other three */
     uint8_t walk, hold;                         /* WALK's place; HOLD as last seen (its release lets go) */
+    uint8_t frac;                               /* the part of a sample carried over, in 1 / RATE's divisor */
     uint32_t pos, off, idx;                     /* samples into the step; samples to the gate's end; steps played */
+    uint32_t gstep, gtick;                      /* mv_arp_grid: the song's step and tick as last seen .. */
+    uint8_t gon, grate, gswing;                 /* .. 1 they are known; RATE and SWING then */
     uint32_t rng;                               /* xorshift (Skiff's libc rng) */
 } mv_arp_t;
 
@@ -48,7 +55,9 @@ void mv_arp_init(mv_arp_t *a);
 void mv_arp_key(mv_arp_t *a, const volatile uint8_t *set, uint32_t note, int on);
 /* n samples on at beat samples a quarter note: the events into ev (at most MV_ARP_EVMAX), their count returned */
 uint32_t mv_arp_tick(mv_arp_t *a, const volatile uint8_t *set, uint32_t n, uint32_t beat, uint16_t *ev);
+/* the same on the song's grid. tick: the sequencer's last tick played (96 a quarter); ~0u: bar 1 still to come */
+uint32_t mv_arp_grid(mv_arp_t *a, const volatile uint8_t *set, uint32_t n, uint32_t beat, uint32_t tick, uint16_t *ev);
 /* the arp switched off (or the transport reset): its sounding notes end (events), the held notes are forgotten */
 uint32_t mv_arp_stop(mv_arp_t *a, uint16_t *ev);
-/* MIDI START: the next block plays step 1 */
+/* START, PLAY: the next block plays step 1 */
 void mv_arp_restart(mv_arp_t *a);

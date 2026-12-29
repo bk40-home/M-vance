@@ -30,6 +30,7 @@
                                                    chmode .. clkin, a byte each) */
 #define P_RV 0x110u                             /* REVERB: P_RV + MV_RV_* (global settings, mv_reverb.h) */
 #define P_ARP 0x120u                            /* ARP: P_ARP + MV_ARP_* (global settings, mv_arp.h) */
+#define P_ARPSYNC 0x129u                        /* ARP 3/3: SYNC KEY / BEAT (Kris 29 Dec 2026; mv_engine_t.arpsync) */
 #define P_SV 0x130u                             /* SAVE: P_SV + 0 TO, 1 CURSOR, 2 CHAR, 3 MODE */
 #define P_PF 0x140u                             /* PERFORM: P_PF + MV_PF_* (the program's performance bytes) */
 #define P_PANEL 0x150u                          /* PERFORM: PANEL, the part(s) the pages edit (the panel's own) */
@@ -128,8 +129,9 @@ static const ui_page_t PAGES[] = {
     {"DEBUG", BTN_GLO, 0, 1, {P_DEBUG, P_NONE, P_NONE, P_NONE}},   /* the meter and the status (Kris 3 Nov): the knobs
                                                                    do nothing here */
 #endif
-    {"ARP", BTN_ARP, 0, 2, {P_ARP + MV_ARP_MODE, P_ARP + MV_ARP_RATE, P_ARP + MV_ARP_OCT, P_ARP + MV_ARP_GATE}},
-    {"ARP", BTN_ARP, 1, 2, {P_ARP + MV_ARP_HOLD, P_ARP + MV_ARP_SWING, P_ARP + MV_ARP_CHANCE, P_ARP + MV_ARP_ORDER}},
+    {"ARP", BTN_ARP, 0, 3, {P_ARP + MV_ARP_MODE, P_ARP + MV_ARP_RATE, P_ARP + MV_ARP_OCT, P_ARP + MV_ARP_GATE}},
+    {"ARP", BTN_ARP, 1, 3, {P_ARP + MV_ARP_HOLD, P_ARP + MV_ARP_SWING, P_ARP + MV_ARP_CHANCE, P_ARP + MV_ARP_ORDER}},
+    {"ARP", BTN_ARP, 2, 3, {P_ARPSYNC, P_NONE, P_NONE, P_NONE}},   /* SYNC (Kris 29 Dec 2026) */
 #if MV_SEQ
     {"SEQ", BTN_SEQ, 0, 6, {P_SQLEN, P_SQ + MV_SQ_QUANT, P_SQ + MV_SQ_MUTELO, P_SQ + MV_SQ_MUTEUP}},   /* (Kris 6 Nov) */
     {"SEQ", BTN_SEQ, 1, 6, {P_SQBAR, P_SQPITCH, P_SQ + MV_SQ_XPOSE, P_SQROOT}},   /* the piano roll (phase 2) */
@@ -296,6 +298,7 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_ARP + MV_ARP_SWING: return "SWING";
     case P_ARP + MV_ARP_CHANCE: return "CHANCE";
     case P_ARP + MV_ARP_ORDER: return "ORDER";
+    case P_ARPSYNC: return "SYNC";
     case P_SQLEN: return "LENGTH";
     case P_SQ + MV_SQ_QUANT: return "QUANT";
     case P_SQ + MV_SQ_MUTELO: return "MUTE L";
@@ -415,6 +418,7 @@ static const char *choice_name(uint32_t p, uint32_t v)
     static const char *const ARATE[MV_ARP_NRATE] = {"1/4", "1/8", "1/16", "1/32", "8T", "16T", "1/2", "1/1", "2BAR",
                                                     "4BAR"};                                   /* (Skiff's N_DIV) */
     static const char *const AORDER[2] = {"NOTE", "PLAYED"};
+    static const char *const ASYNC[2] = {"KEY", "BEAT"};
     static const char *const SVMODE[4] = {"WRITE", "SWAP", "FACTORY", "INIT"};
     static const char *const KMODE[3] = {"SINGLE", "DUAL", "SPLIT"};
     static const char *const PANEL[3] = {"UPPER", "LOWER", "BOTH"};
@@ -473,6 +477,7 @@ static const char *choice_name(uint32_t p, uint32_t v)
     case P_ARP + MV_ARP_MODE: return AMODE[v < MV_AM_N ? v : 0u];
     case P_ARP + MV_ARP_RATE: return ARATE[v < MV_ARP_NRATE ? v : 2u];
     case P_ARP + MV_ARP_ORDER: return AORDER[v & 1u];
+    case P_ARPSYNC: return ASYNC[v & 1u];
     case P_SV + 3: return SVMODE[v < 4u ? v : 0u];
     case P_PF + MV_PF_MODE: return KMODE[v < 3u ? v : 0u];
     case P_PF + MV_PF_VSPLIT: {                 /* LOWER + UPPER of the voices there are now (mv_vsplit_lo) */
@@ -694,6 +699,7 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         return;
     }
     if (p == P_OUTG) { copy7(s, choice_name(p, e->outg)); return; }   /* OUT GAIN */
+    if (p == P_ARPSYNC) { copy7(s, choice_name(p, e->arpsync)); return; }   /* ARP SYNC */
     if (p == P_TEMPO) {                         /* BPM (the MIDI clock's, when one comes, rules the arp) */
         num(s, e->tempo, 0);
         *mode = BAR_UP; *fill = (e->tempo - TEMPO_MIN) * 1000 / (TEMPO_MAX - TEMPO_MIN);
@@ -996,6 +1002,12 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         int32_t v0 = e->seqb[k], v = mv_clamp(v0 + step, MV_SQ_MIN[k], MV_SQ_MAX[k]);
         if (v == v0) return 0;
         e->seqb[k] = (uint8_t)v;
+        return MV_UI_SETTING;
+    }
+    if (p == P_ARPSYNC) {                       /* ARP SYNC: a turn right BEAT, left KEY; global, kept in flash */
+        const uint8_t v = (uint8_t)mv_clamp((int32_t)e->arpsync + step, 0, 1);
+        if (v == e->arpsync) return 0;
+        e->arpsync = v;
         return MV_UI_SETTING;
     }
     if (p == P_OUTG) {                          /* OUT GAIN: global, kept in flash */
@@ -1738,7 +1750,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_GCHLO || p == P_GCHUP) { lo = 1; hi = (int32_t)MV_CH_OFF; }
                 else if (p == P_NOTEIN) { lo = 0; hi = (int32_t)MV_IN_N - 1; }
                 else if (p == P_CLKSRC) { lo = 0; hi = (int32_t)MV_CLK_N - 1; }
-                else if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM) { lo = 0; hi = 1; }   /* KEYS, LAST PG */
+                else if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM || p == P_ARPSYNC) { lo = 0; hi = 1; }   /* KEYS, LAST PG, ARP SYNC */
                 else if (p == P_VCURVE || p == P_PSENS) { lo = -5; hi = 5; centre = 0; }
                 else if (p >= P_ARP && p < P_ARP + MV_ARP_N) { lo = MV_ARP_MIN[p - P_ARP]; hi = MV_ARP_MAX[p - P_ARP]; }
                 else if (p == P_RV + MV_RV_FREEZE) { lo = 0; hi = 1; }

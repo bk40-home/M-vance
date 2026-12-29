@@ -106,6 +106,7 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_TOUCH: *idx = u->touch; return 2;
     case P_PVELO: *idx = u->pvelo; return 2;
     case P_PGMEM: *idx = u->pgmem; return 2;
+    case P_ARPSYNC: *idx = eng.arpsync; return 2;
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
     case P_LK + 2: *idx = u->lk_tg; return MV_LT_N;   /* (SEQ LINK, Kris 16 Dec) */
     case P_LK + 3: *idx = u->lk_act; return 2;
@@ -1390,7 +1391,7 @@ static uint32_t page_kind(const ui_page_t *pg)
     default: break;
     }
     if (p >= P_RV && p < P_RV + MV_RV_N) return G_REVERB;
-    if (p >= P_ARP && p < P_ARP + MV_ARP_N) return G_ARP;
+    if ((p >= P_ARP && p < P_ARP + MV_ARP_N) || p == P_ARPSYNC) return G_ARP;
     return G_NONE;
 }
 
@@ -1404,6 +1405,7 @@ static uint32_t state_key(void)
     for (i = 0; i < MV_PF_N; i++) h = hsh(h, eng.perf[i]);
     for (i = 0; i < MV_RV_N; i++) h = hsh(h, eng.rvb[i]);
     for (i = 0; i < MV_ARP_N; i++) h = hsh(h, eng.arpb[i]);
+    h = hsh(h, eng.arpsync);
     for (i = 0; i < MV_SQ_N; i++) h = hsh(h, eng.seqb[i]);
     h = hsh(h, (uint32_t)u->panel | (uint32_t)u->midi << 8 | eng.nv << 16 | (uint32_t)eng.tempo << 24);
     h = hsh(h, (uint32_t)u->chmode | (uint32_t)u->chlo << 4 | (uint32_t)u->chup << 10 | (uint32_t)u->notein << 16 |

@@ -209,6 +209,8 @@ typedef struct {
     mv_lim_t lim;                               /* the output limiter, last of all (mv_lim.c) */
     mv_arp_t arp;                               /* the arpeggiator (mv_arp.c, Skiff's): runs on the ISR, a tick a block */
     volatile uint8_t arpb[MV_ARP_N];            /* its settings (global; the panel sets them) */
+    volatile uint8_t arpsync;                   /* ARP 3/3 SYNC (Kris 29 Dec 2026): 0 KEY, the arp's beat 1 is the key;
+                                                   1 BEAT, its steps fall on the running sequencer's grid (global) */
     volatile uint8_t tempo;                     /* TEMPO, BPM (global; the main loop turns it into arp_beat) */
     volatile uint8_t outg;                      /* GLOBAL OUT GAIN (Kris 18 Dec 2026): MV_OUTG_0DB / 3DB / 6DB, on L R after
                                                    the FX, before the FX limiter (the main loop; 0 dB until it loads) */
@@ -221,7 +223,7 @@ typedef struct {
     volatile uint32_t fx_dtap;                  /* UPPER's DELAY SYNC as the L tap (samples, Q12), 0 TIME: main loop */
     uint8_t fx_ds, fx_cs;                       /* main loop: the DELAY SYNC / CHORUS SYNC RATE bytes those were made for */
     uint32_t fx_beat;                           /* main loop: and the beat */
-    volatile uint8_t arp_start;                 /* MIDI START seen (main loop sets, the ISR clears) */
+    volatile uint8_t arp_start;                 /* step 1 now: MIDI START (main loop), PLAY (seq_block) */
     uint8_t arp_live;                           /* the arp the ISR is running (follows arpb[ON] at a block's start) */
     mv_seq_t seq;                               /* the sequencer (mv_seq.c): runs on the ISR, beside the arp */
     volatile uint8_t seqb[MV_SQ_N];             /* its settings: LENGTH x 2, QUANT, MUTE x 2 (global; the panel) */

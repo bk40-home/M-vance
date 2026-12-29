@@ -218,8 +218,8 @@ static struct { uint8_t oct, ch, rv[MV_RV_N], arp[MV_ARP_N], tempo, prog, bank[4
 #if BOARD_SMK37
                 uint8_t fbank, fad[MV_FD_NB * 4u], spare3[3];   /* FADERS (the SMK-37: below) */
 #endif
-                uint8_t chmode, chlo, chup, notein, clkin, outg, pgmem, spare4[9];   /* MIDI 1/2, 2/2, OUT GAIN, LAST PG
-                                                   (below) */
+                uint8_t chmode, chlo, chup, notein, clkin, outg, pgmem, arpsync, spare4[8];   /* MIDI 1/2, 2/2, OUT GAIN,
+                                                   LAST PG, ARP SYNC (below) */
               } set;
 /* touch .. pvelo (Kris 22 Nov): GLO > KEYS. TOUCH 1 ON (velocity and pressure from the keys: fm1-kit fk_touch), CURVE
  * and SENS -5..+5, PATCH VELO 1 ON (the patches' JP VELOCITY offsets: eng.pvelo). The spares were all taken, so the
@@ -256,7 +256,9 @@ static mv_fader_t fdr;                          /* the faders' pickup (main loop
 #endif
 #endif
 /* pgmem (Kris 18 Dec 2026, GLOBAL 2/2 LAST PG): one more of spare4's, the size the same. A record from before has 0
- * there: OFF, the default (a section button opens on its first page). spare4: 9 left */
+ * there: OFF, the default (a section button opens on its first page). spare4: 9 left.
+ * arpsync (Kris 29 Dec 2026, ARP 3/3 SYNC): one more, the size the same. A record from before has 0 there: KEY, the
+ * default, as the arp was. spare4: 8 left */
 #define SET_LOAD_OLD() (settings_load(&set, MIDI_OLD) && SET_LOAD_OLD0())
 /* midi: one more spare (Kris 7 Nov, DAW use, 6a): the MIDI page's MV_MIDI_* bits (mv_ui.h). A record from before has 0
  * there: LOCAL ON, CLOCK AUTO, CLK OUT OFF, which is how it behaved.
@@ -1123,6 +1125,8 @@ static void app_main(void)
             if (bad || set.arp[k] < MV_ARP_MIN[k] || set.arp[k] > MV_ARP_MAX[k]) set.arp[k] = MV_ARP_DEF[k];
             eng.arpb[k] = set.arp[k];
         }
+        if (bad || set.arpsync > 1u) set.arpsync = 0;   /* ARP SYNC: KEY */
+        eng.arpsync = set.arpsync;
         if (bad || set.tempo < 40u || set.tempo > 240u) set.tempo = 120;
         eng.tempo = set.tempo;
         if (!bad && (set.midi & MV_MIDI_CLKINT)) set.clkin = MV_CLK_OFF;   /* (a record from before 14 Dec: CLOCK INT,
@@ -1379,6 +1383,7 @@ pass:
             if (r & MV_UI_SETTING) {            /* GLOBAL MIDI CH / TEMPO, REVERB, ARP: kept in flash */
                 for (k = 0; k < MV_RV_N; k++) set.rv[k] = LOOM_RV(k);
                 for (k = 0; k < MV_ARP_N; k++) set.arp[k] = eng.arpb[k];
+                set.arpsync = eng.arpsync;      /* ARP SYNC */
                 set.tempo = LOOM_TEMPO();
                 set.outg = (uint8_t)(eng.outg + 1u);   /* OUT GAIN (stored + 1) */
                 for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];
@@ -1573,10 +1578,10 @@ pass:
         }
         {   /* CLK OUT (3a): on, and the FM-1 on its own tempo (CLOCK INT, or no F8 in for 0.5 s): never back to a
              * clock's source. PLAY (the sequencer started from the panel: seq_ext 0) sends START, then beat 1's F8 at
-             * the next buffer, and restarts the arp's pattern with it, as an incoming START does; stopping sends STOP */
+             * the next buffer; stopping sends STOP. (A held arp starts again with the sequencer: seq_block, mv_voice.c) */
             static uint32_t mco_run;
             uint32_t ext = ui.clkin != MV_CLK_OFF && clk_seen && fm1_ms - clk_last < 500u;
-            /* a COUNT-IN (Kris 3 Dec): START and the arp's restart wait for bar 1. Counting: the ISR's count, or one it
+            /* a COUNT-IN (Kris 3 Dec): START waits for bar 1. Counting: the ISR's count, or one it
              * is about to start (REC from stopped, armed, COUNT-IN on: the same test as seq_block's) */
             uint32_t count = eng.ck_pre || (eng.seq_run && !eng.seq_live && eng.ckb[MV_CK_COUNT] && !eng.seq_ext &&
                                             (eng.seq_arm & 3u));
@@ -1584,10 +1589,8 @@ pass:
             mco_live = live;
             if (run != mco_run) {
                 mco_run = run;
-                if (live && run) {
-                    mco_sync = 1;               /* START, then beat 1, from the next buffer (mco_block) */
-                    eng.arp_start = 1;
-                } else if (live) midi_send(0xFCu, 0, 0);   /* STOP */
+                if (live && run) mco_sync = 1;  /* START, then beat 1, from the next buffer (mco_block) */
+                else if (live) midi_send(0xFCu, 0, 0);   /* STOP */
             }
         }
         eng.arp_beat = clk_bpm && clk_qn ? FS * clk_qsum / (clk_qn * 1000u)
