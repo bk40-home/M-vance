@@ -30,8 +30,9 @@ const GROUPS = [                           // (rows of two at the panel's width:
 ];
 
 // the cells ("TITLE/sub/column") that are settings of area 72: their byte there (mv_xfer.h MV_XF_ST_*; the columns: mv_ui.c
-// PAGES). ARP ON (08) has no cell: it is the ARP button
+// PAGES). ARP ON has no cell, as it is the ARP button: the tab's own switch (wsim_arp_on), 'ARP/ON'
 export const SET_AT = {
+  'ARP/ON': 0x08,
   'REVERB/0/0': 0x00, 'REVERB/0/1': 0x01, 'REVERB/0/2': 0x02, 'REVERB/0/3': 0x03,
   'REVERB/1/0': 0x04, 'REVERB/1/1': 0x05, 'REVERB/1/2': 0x06, 'GLOBAL/0/3': 0x07,
   'ARP/0/0': 0x09, 'ARP/0/1': 0x0a, 'ARP/0/2': 0x0b, 'ARP/0/3': 0x0c,      // MODE RATE OCT GATE
@@ -88,10 +89,11 @@ function cellKit(M) {
     return -1;
   }
   // one control, by the kind of cell: a knob (VALUE / CENTRE), a switch (SWITCH), a selector (the rest).
-  // locked(): no turn (greyed by the caller's CSS)
-  function build(el, page, col, c, locked) {
+  // locked(): no turn (greyed by the caller's CSS). own { read, turn(d) }: a control that is no cell of a page
+  function build(el, page, col, c, locked, own = null) {
     const turn = (d) => {
       if (!d || locked()) return;
+      if (own) { own.turn(d); show(t, own.read()); return; }
       if (api.go(page) < 0) return;         // refused (the bank question or a transfer holds the screen)
       api.enc(ENC_KNOB1 + col, d);
     };
@@ -161,10 +163,10 @@ function cellKit(M) {
     const tick = () => {
       if (document.hidden || !visible()) return;
       for (const pg of pages) {
-        const k = api.key(pg.page);
+        const k = pg.own ? pg.own.read().v : api.key(pg.page);
         if (k === pg.key) continue;
         pg.key = k;
-        for (const t of pg.ctl) { const c = readCell(t.page, t.col); if (c) show(t, c); }
+        for (const t of pg.ctl) { const c = pg.own ? pg.own.read() : readCell(t.page, t.col); if (c) show(t, c); }
       }
     };
     setInterval(tick, REFRESH_MS);
@@ -194,6 +196,14 @@ export function mountGlobals(M, host, { linked = () => false, locked = linked } 
     sec.className = 'jt-section glob-sec';
     sec.innerHTML = `<h2>${esc(name)}</h2><div class="jt-row nowrap glob-cells"></div>`;
     const cells = sec.querySelector('.glob-cells');
+    if (titles.includes('ARP') && typeof M._wsim_arp_on === 'function') {   // (a simulator from before 29 Dec: no switch)
+      const own = { read: () => { const on = M._wsim_arp_on(-1); return { w: W.SWITCH, v: on ? SWEEP : 0, lab: 'ARP', val: on ? 'ON' : 'OFF' }; },
+                    turn: (d) => M._wsim_arp_on(d > 0 ? 1 : 0) };
+      const el = document.createElement('div');
+      cells.appendChild(el);
+      pages.push({ own, key: null, ctl: [kit.build(el, -1, 0, own.read(), () => locked('ARP/ON'), own)] });
+      all.push([el, 'ARP/ON']);
+    }
     ps.forEach((page, k) => {
       if (k) { const r = document.createElement('span'); r.className = 'jt-vrule'; cells.appendChild(r); }
       const pg = { page, key: null, ctl: [] };

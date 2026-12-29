@@ -22,6 +22,7 @@ const char *wsim_page_title(int i);
 int wsim_page_sub(int i);
 uint32_t wsim_page_key(int i);
 int wsim_goto(int i);
+int wsim_arp_on(int on);
 
 #define ENC_KNOB3 4                             /* platform.c, the FM-1 layout */
 /* the cells of the GLOBALS tab that the link carries (sim/globals-panel.js SET_AT), and their byte in area 72. TEMPO: its low
@@ -109,6 +110,15 @@ void wsim_test_yield(void)
         step = 7; wait = 5; break;
     case 7:
         ok(out_n == 0, "the page's 25 settings: not echoed");
+        ok(wsim_arp_on(-1) == 1 && out_n == 0, "ARP ON: the switch shows the page's write; asking changes nothing");
+        ok(wsim_arp_on(0) == 0, "  switched off");
+        step = 8; wait = 5; break;
+    case 8:
+        ok(out_n == 1 && out[0][8] == 0x72 && out[0][9] == 0x08 && out_len[0] == 13 && out[0][10] == 0, "  one report, byte 08");
+        out_n = 0; (void)wsim_arp_on(0);
+        step = 9; wait = 5; break;
+    case 9:
+        ok(out_n == 0, "  set to what it is: nothing sent");
         printf("websim link: %u checks, %u failed\n", checks, fails);
         exit(fails ? 1 : 0);
     }

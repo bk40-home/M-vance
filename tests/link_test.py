@@ -128,12 +128,17 @@ def main():
             check(diff == [CUTOFF] and s2.up[CUTOFF] == 17, f"1-byte DT1: only byte {CUTOFF} changed, to 17 ({diff})")
             check(s1.lo == s2.lo and s1.pf == s2.pf, "the lower patch and performance bytes untouched")
 
-        # 4 a performance byte (PERFORM 1/2 MODE) goes out on 01 00 70 00
+        # 4 a performance byte (PERFORM 1/2 MODE) goes out on 01 00 70 00. One step from what program 1 has: the factory
+        # bank of 22 Dec 2026 made that DUAL (it was SINGLE)
         glo = [f"{1000 + 200 * k} btn {BTN_GLO}\n" for k in range(4)]   # PLAY MODE 1/3, 2/3, 3/3, PERFORM 1/2
         _, m = run(exe, tmp, "d", [sx_line(500, RQ_TEMP)] + glo + [f"2000 enc {ENC_KNOB1} 1\n"], 3000)
-        rep = m[4:]
-        check(len(rep) == 1 and addr(rep[0]) == (1, 0, 0x70, 0) and data(rep[0]) == b"\x01",
-              f"PERFORM MODE -> DUAL reported as 01 00 70 00 = 01 ({[(addr(x), bytes(data(x))) for x in rep]})")
+        s = Sound()
+        for x in m[:4]:
+            s.apply(x)
+        rep, was = m[4:], s.pf[0]
+        check(was < 2, f"program 1's KEY MODE has room for a step up (SINGLE or DUAL: {was})")
+        check(len(rep) == 1 and addr(rep[0]) == (1, 0, 0x70, 0) and data(rep[0]) == bytes([was + 1]),
+              f"PERFORM MODE {was} -> {was + 1} reported as 01 00 70 00 ({[(addr(x), bytes(data(x))) for x in rep]})")
 
         # 5 a program change (PRESETS) while linked: the reports bring the page's copy to the new program exactly
         _, m = run(exe, tmp, "e", [sx_line(500, RQ_TEMP), f"1000 enc {ENC_PRESETS} 1\n", sx_line(2000, RQ_TEMP)], 3000)

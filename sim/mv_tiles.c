@@ -67,6 +67,19 @@ EMSCRIPTEN_KEEPALIVE int wsim_goto(int i)
     return r;
 }
 
+/* ARP ON for the GLOBALS tab (Kris 29 Dec 2026): the FM-1 has it on the ARP button, on no page, so it has no cell.
+ * on 0 / 1: set, as the button does (heard, kept, reported to a linked page); below 0: only asked. Returns it */
+EMSCRIPTEN_KEEPALIVE int wsim_arp_on(int on)
+{
+    if (on >= 0 && (on != 0) != (eng.arpb[MV_ARP_ON] != 0u)) {
+        eng.arpb[MV_ARP_ON] = (uint8_t)(on != 0);
+#if MV_XFER
+        set_dirty = 1;                          /* (the main loop puts it in the settings) */
+#endif
+    }
+    return eng.arpb[MV_ARP_ON] != 0u;
+}
+
 #if MV_UI_KIT
 /* ---- a page's knob cell, as the kit draws it (Kris 19 Dec 2026: the JT-80x0 page's GLOBALS tab shows the FM-1's
  * settings as knobs and selectors with their values, sim/globals-panel.js). mv_kui.c kui_knob fills the cell the
