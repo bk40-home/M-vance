@@ -26,20 +26,20 @@
 //   wheels      BEND / MOD (P4): MIDI where the keys go; they follow a keyboard's and the FM-1's wheels
 // Nothing is sent to the FM-1 unless it is connected, then Link or Write. ?load=/path.syx (same site): that file's
 // first program becomes the sound (the sound-match tool's "Open in editor").
-import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs, PERF_DEF } from './bank/bank-model.js?v=20261229110130';
-import { FM1 } from './bank/fm1-midi.js?v=20261229110130';
-import { Link, GAP_MS } from './bank/link.js?v=20261229110130';
-import { startEngine } from './engine.js?v=20261229110130';
-import { mountSeq } from './seq-panel.js?v=20261229110130';
-import { Mirror } from './mirror.js?v=20261229110130';
-import { mountWt } from './wt-panel.js?v=20261229110130';
-import { mountGen } from './gen-panel.js?v=20261229110130';
-import { mountOscView } from './osc-view.js?v=20261229110130';
-import { mountGlobals, mountCells } from './globals-panel.js?v=20261229110130';
+import { parseBankFile, nameOf, soundOf, soundCopy, soundEqual, itemFromSound, perfMsgs, PERF_DEF } from './bank/bank-model.js?v=20261229120836';
+import { FM1 } from './bank/fm1-midi.js?v=20261229120836';
+import { Link, GAP_MS } from './bank/link.js?v=20261229120836';
+import { startEngine } from './engine.js?v=20261229120836';
+import { mountSeq } from './seq-panel.js?v=20261229120836';
+import { Mirror } from './mirror.js?v=20261229120836';
+import { mountWt } from './wt-panel.js?v=20261229120836';
+import { mountGen } from './gen-panel.js?v=20261229120836';
+import { mountOscView } from './osc-view.js?v=20261229120836';
+import { mountGlobals, mountCells, SET_AT, cellKey } from './globals-panel.js?v=20261229120836';
 import { backend, bridge } from './jt/js/bridge/bridge.js';
 import { applyEdit } from './jt/js/bridge/mvance.js';
 import { PATCH_INIT } from './jt/js/gen/params.gen.js';
-import { mountLcd } from './lcd.js?v=20261229110130';   // (no stamp: the panel's modules import it by this name too)
+import { mountLcd } from './lcd.js?v=20261229120836';   // (no stamp: the panel's modules import it by this name too)
 
 const NPROG = 64;                          // program slots on the FM-1
 const OSC1_WAVE = 30, WAVE_WT = 8;         // patch byte 30, OSC1 WAVE: 8 = WT (firmware/gen/mv_params.h)
@@ -579,7 +579,7 @@ function startAudio() {
 }
 
 async function start() {
-  try { engine = await startEngine({ base: './', stamp: '?v=20261229110130', screen: null }); }
+  try { engine = await startEngine({ base: './', stamp: '?v=20261229120836', screen: null }); }
   catch (e) {                              // no simulator built: nothing to play or edit
     $('nosim').hidden = false;
     console.warn('JT-80x0 page: no simulator:', e.message);
@@ -598,7 +598,9 @@ async function start() {
       } else if (why === 'linked' && dev === 'fm1') {   // (LINK, sending this edit: the FM-1 has it at the next ticks)
         status('Linked: the FM-1 now plays this edit (not saved there: WRITE does that).', 'ok'); seq.readAll(); soundUi();
       } else if (why === 'st-old' && dev === 'fm1') {
-        status('Linked. This FM-1\'s firmware cannot take REVERB and OUT GAIN from the page (greyed): update it to edit them here.');
+        status('Linked. This FM-1\'s firmware cannot take its settings from the page (greyed): update it to edit them here.');
+      } else if (why === 'st-part' && dev === 'fm1') {
+        status('Linked. This FM-1\'s firmware takes REVERB and OUT GAIN from the page, not the arp, TEMPO, PATCH VELO and CLICK (greyed): update it to edit them here.');
       } else scheduleUi();
     },
   });
@@ -613,13 +615,15 @@ async function start() {
   link.linkSim();
   seq.readAll();
   setInterval(() => link.tick(), GAP_MS);
-  mountGlobals(engine.M, $('globals'), { linked: () => !!(link && link.fm1) });   // GLOBALS (Kris 19 Dec)
+  // linked: a setting the link carries and this FM-1 has (link.js stHas) turns the FM-1's; the rest is greyed
+  const fm1Locked = (key) => !!(link && link.fm1) && !(key in SET_AT && link.stHas(SET_AT[key]));
+  mountGlobals(engine.M, $('globals'), { linked: () => !!(link && link.fm1), locked: fm1Locked });   // GLOBALS (Kris 19 Dec)
   // the FX row's firmware cells (Kris 19 Dec): data-cell="TITLE/sub/col"; data-global: an FM-1 setting (REVERB, OUT
-  // GAIN), not the sound's, so greyed while linked (the link carries the sound; the sync rates are the sound's)
+  // GAIN), not the sound's, so greyed while linked to one that cannot take it (the sync rates are the sound's)
   mountCells(engine.M, [...document.querySelectorAll('[data-cell]')].map((el) => {
     const [title, sub, col] = el.dataset.cell.split('/');
     return { el, title, sub: Number(sub), col: Number(col), global: el.hasAttribute('data-global') };
-  }), { locked: (c) => c.global && !!(link && link.fm1) && !link.stLinked });
+  }), { locked: (c) => c.global && fm1Locked(cellKey(c.title, c.sub, c.col)) });
   mountOscView(engine.M, $('osc1View'), { title: 'OSC 1' });               // the oscillator views (Kris 19 Dec, A)
   mountOscView(engine.M, $('osc2View'), { title: 'OSC 2' });
   wtPanel = mountWt($('wt'), { M: engine.M, status,
@@ -631,7 +635,7 @@ async function start() {
       status('OSC1 WAVE is WT in the edit: turn OSC1 CTRL1 (SCAN) on the tiles to sweep the wavetable.', 'ok');
     },
     note: () => (link && link.fm1 ? '(Linked: you hear the FM-1, which has no audition bank yet: unlink to hear it here.)' : '') });
-  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=20261229110130',
+  genPanel = mountGen($('gen'), { status, base: 'bank/', stamp: '?v=20261229120836',
     open: (sound, label) => {
       if (!dropEdit()) return;
       startAudio();                          // (a click: audio may start)

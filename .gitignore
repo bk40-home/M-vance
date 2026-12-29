@@ -7,8 +7,8 @@ __pycache__/
 /_to_delete/
 *.bak_*
 
-# Factory clips made from local MIDI files (tools/mid2clip.py): third-party transcriptions, never published
-/firmware/gen/mv_fclips_local.h
+# The MIDI files the factory clips are made from (tools/mid2clip.py), and the list of parts. The clips themselves,
+# firmware/gen/mv_fclips_local.h, are in the repo (Kris, 29 Dec 2026: LICENSING.md)
 /tools/clips/clips.txt
 /tools/clips/Midi/
 docs/flash/firmware/

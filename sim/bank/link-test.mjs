@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { parseBankFile, perfMsgs, soundOf, soundCopy, soundEqual, applyTemp, diffMsg, tempArea, itemFromSound }
   from './bank-model.js';
-import { Link, GAP_MS, RENEW_MS } from './link.js';
+import { Link, GAP_MS, RENEW_MS, SET_N } from './link.js';
 
 let fail = 0;
 const ok = (c, msg) => { console.log((c ? 'OK   ' : 'FAIL ') + msg); if (!c) fail = 1; };
@@ -110,11 +110,11 @@ const setMsg = (off, d) => { const b = [1, 0, 0x72, off, ...d]; return new Uint8
 class Device2 extends Device {            // + REVERB x 7 and OUT GAIN: read (no link), written (held in range), reported
   constructor(sound, name, set) { super(sound, name); this.set = Uint8Array.from(set); this.setHave = null; }
   receive(m) {
-    if (m[5] === 0x11 && m[8] === 0x72) { this.rx.push(m); this.out.push(setMsg(0, this.set)); return; }
+    if (m[5] === 0x11 && m[8] === 0x72) { this.rx.push(m); this.out.push(setMsg(0, this.set)); return; }   // (as many as it has)
     if (m[5] === 0x12 && m[8] === 0x72) {
       this.rx.push(m);
       const d = m.slice(10, m.length - 2);
-      for (let i = 0; i < d.length && m[9] + i < 8; i++) {
+      for (let i = 0; i < d.length && m[9] + i < this.set.length; i++) {
         const k = m[9] + i; this.set[k] = k === 6 ? (d[i] ? 1 : 0) : k === 7 ? Math.min(d[i], 2) : d[i];
         if (this.setHave) this.setHave[k] = this.set[k];
       }
@@ -127,7 +127,7 @@ class Device2 extends Device {            // + REVERB x 7 and OUT GAIN: read (no
     if (this.out.length || !this.have) { super.pass(to); return; }
     const m = diffMsg(this.have, this.eng);
     if (m) { applyTemp(this.have, m); to(m); return; }
-    for (let k = 0; k < 8; k++) if (this.set[k] !== this.setHave[k]) { this.setHave[k] = this.set[k]; to(setMsg(k, [this.set[k]])); return; }
+    for (let k = 0; k < this.set.length; k++) if (this.set[k] !== this.setHave[k]) { this.setHave[k] = this.set[k]; to(setMsg(k, [this.set[k]])); return; }
   }
 }
 {
@@ -138,13 +138,13 @@ class Device2 extends Device {            // + REVERB x 7 and OUT GAIN: read (no
   const L = new Link({ simSend: (m) => sim2.receive(m), onChange: (w, d) => ch.push(w + ':' + d), now: () => t });
   const run = (n = 12) => { for (let i = 0; i < n; i++) { sim2.run((m) => L.fromSim(m)); fmA.run((m) => L.fromFm1(m)); t += GAP_MS; L.tick(); } };
   L.linkSim(); run();
-  ok(L.st && [...L.st].join() === '10,20,30,40,50,60,0,1' && !L.stEdited, 'settings: the sim\'s read at start');
+  ok(L.st && [...L.st.slice(0, 8)].join() === '10,20,30,40,50,60,0,1' && !L.stEdited, 'settings: the sim\'s read at start');
   ok(!('st' in L.cur) && Object.keys(L.cur).join() === 'up,lo,pf', 'settings: never part of the edit buffer (a bank sound)');
   sim2.set[0] = 99; run();
   ok(L.st[0] === 99 && L.stEdited, 'settings: a sim turn reaches the page, and counts as an edit');
   // Link FM-1, the FM-1 leading: its sound and settings come here and to the sim
   L.linkFm1((m) => fmA.receive(m)); run(20);
-  ok(L.stLinked && [...L.st].join() === '90,80,70,60,50,40,1,2' && [...sim2.set].join() === '90,80,70,60,50,40,1,2',
+  ok(L.stLinked && [...L.st.slice(0, 8)].join() === '90,80,70,60,50,40,1,2' && [...sim2.set].join() === '90,80,70,60,50,40,1,2',
      'settings: Link FM-1 reads the FM-1\'s, the sim follows');
   ok(!L.stEdited && soundEqual(L.cur, fmA.eng), 'and they are the new starting point (no edit)');
   // a turn on the sim's REVERB (the panel's cell) goes to the FM-1; a turn on the FM-1 comes to the sim; no echoes
@@ -159,13 +159,43 @@ class Device2 extends Device {            // + REVERB x 7 and OUT GAIN: read (no
   L.unlinkFm1(); run();
   // Link FM-1, the page leading: this edit and these settings go to the FM-1; its sound is not adopted
   const fmB = new Device2(soundOf(P[7]), 'fm1', [1, 2, 3, 4, 5, 6, 0, 0]);
-  const want = soundCopy(L.cur), wantSt = [...L.st].join();
+  const want = soundCopy(L.cur), wantSt = [...L.st.slice(0, 8)].join();
   ch.length = 0; L.linkFm1((m) => fmB.receive(m), 'page');
   for (let i = 0; i < 30; i++) { sim2.run((m) => L.fromSim(m)); fmB.run((m) => L.fromFm1(m)); t += GAP_MS; L.tick(); }
   ok(soundEqual(fmB.eng, want) && soundEqual(L.cur, want) && !ch.includes('adopt:fm1') && ch.includes('linked:fm1'),
      'lead page: the FM-1 gets this edit, nothing adopted');
-  ok([...fmB.set].join() === wantSt && [...L.st].join() === wantSt, 'lead page: the FM-1 gets these settings');
+  ok([...fmB.set].join() === wantSt && [...L.st.slice(0, 8)].join() === wantSt, 'lead page: the FM-1 gets these settings');
   L.unlinkFm1();
+  // ---- the arp, PATCH VELO, TEMPO and CLICK (Kris 29 Dec 2026): 25 settings; an FM-1 that has 8 ----
+  {
+    const full = (x) => Array.from({ length: SET_N }, (_, i) => (i === 6 ? 0 : i === 7 ? 1 : (i + x) % 100));
+    const sim3 = new Device2(soundOf(P[0]), 'sim', full(1)), f25 = new Device2(soundOf(P[5]), 'fm1', full(40)), f8 = new Device2(soundOf(P[6]), 'fm1', full(70).slice(0, 8));
+    const ev = [];
+    const K = new Link({ simSend: (m) => sim3.receive(m), onChange: (w, d) => ev.push(w + ':' + d), now: () => t });
+    const go = (dev, n = 20) => { for (let i = 0; i < n; i++) { sim3.run((m) => K.fromSim(m)); if (dev) dev.run((m) => K.fromFm1(m)); t += GAP_MS; K.tick(); } };
+    K.linkSim(); go(null);
+    ok(K.st.length === SET_N && K.st.join() === full(1).join() && !K.stHas(8), 'all 25 read from the sim; not linked, none is the FM-1\'s');
+    K.linkFm1((m) => f25.receive(m)); go(f25);
+    ok(sim3.set.join() === full(40).join() && K.stHas(0) && K.stHas(SET_N - 1) && !ev.includes('st-part:fm1'), 'an FM-1 with 25: all come here and to the sim');
+    f25.rx = []; sim3.set[0x13] = 1; sim3.set[0x14] = 0; go(f25);
+    ok(f25.set[0x13] === 1 && f25.set[0x14] === 0, 'TEMPO turned here: both its bytes there');
+    f25.rx = []; f25.set[8] = 1; go(f25);
+    ok(sim3.set[8] === 1 && f25.rx.length === 0, 'ARP turned there: here, not echoed');
+    f25.set[0x12] = 55; f25.setHave[0x12] = 55; t += RENEW_MS; go(f25);       // (a report that got lost)
+    ok(f25.set[0x12] === K.st[0x12], 'a lost message is put right at the next renewal');
+    K.unlinkFm1(); sim3.set[9] = 77; go(null);
+    const mine = [...K.st];
+    K.linkFm1((m) => f8.receive(m)); f8.rx = []; go(f8, 40);
+    ok(K.stLinked && K.stHas(7) && !K.stHas(8) && ev.filter((e) => e === 'st-part:fm1').length === 1, 'an FM-1 with 8: the others are not its own, said once');
+    ok(K.st.slice(0, 8).join() === full(70).slice(0, 8).join() && [...K.st.slice(8)].join() === mine.slice(8).join() && !K.stEdited, '  its 8 come here, the rest stays');
+    f8.rx = []; sim3.set[10] = 3; sim3.set[2] = 9; go(f8);
+    const w = f8.rx.filter((m) => m[5] === 0x12 && m[8] === 0x72);
+    ok(f8.set[2] === 9 && w.length === 1 && w[0][9] + w[0].length - 12 <= 8, '  and only those are sent to it');
+    // a report between the read and its answer is not taken for the answer
+    const f = new Device2(soundOf(P[5]), 'fm1', full(40)); let held = null;
+    K.unlinkFm1(); K.linkFm1((m) => { if (m[5] === 0x11 && m[8] === 0x72 && !held) { held = m; K.fromFm1(setMsg(0, [1])); } f.receive(m); }); go(f);
+    ok(held && K.fm1.stN === SET_N && K.st.join() === full(40).join(), 'a report before the answer: not taken for it');
+  }
   // an FM-1 on older firmware (answers the settings read with a dump): its settings left alone, no endless reads
   const old = new Device(soundOf(P[8]), 'fm1');
   L.linkFm1((m) => old.receive(m));

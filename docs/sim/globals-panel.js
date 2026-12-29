@@ -10,9 +10,10 @@
 //            the page's key changes (wsim_page_key), checked REFRESH_MS apart
 //   edit     as the FM-1's knob does: wsim_goto(page), then wsim_enc(KNOB1 + column, detents). A knob: drag (6 px a
 //            detent) or the mouse wheel; a selector: ◂ ▸ or the wheel; a switch: its button
-//   linked   these are the sim's settings (the link carries the sound, not them): greyed, with a note
+//   linked   a control the link carries (SET_AT: the arp, PATCH VELO, TEMPO, OUT GAIN, CLICK; Kris 29 Dec 2026) turns the
+//            FM-1's. The others would turn the sim's only, or cut the FM-1's notes or clock (MIDI): greyed, with a note
 //
-//   mountGlobals(M, host, { linked: () => bool })  ->  { tick }
+//   mountGlobals(M, host, { linked: () => bool, locked: (cell) => bool })  ->  { tick }     cell: SET_AT's keys
 //   mountCells(M, specs, { locked: (spec) => bool })  ->  { tick }    (Kris 19 Dec, the panel's FX row: REVERB, OUT
 //            GAIN, the sync rates) single cells into elements of the page: spec { el, title, sub, col }; locked: greyed
 
@@ -27,6 +28,18 @@ const GROUPS = [                           // (rows of two at the panel's width:
   ['Arpeggiator', ['ARP']], ['Keys', ['KEYS']],
   ['Click', ['CLICK']],
 ];
+
+// the cells ("TITLE/sub/column") that are settings of area 72: their byte there (mv_xfer.h MV_XF_ST_*; the columns: mv_ui.c
+// PAGES). ARP ON (08) has no cell: it is the ARP button
+export const SET_AT = {
+  'REVERB/0/0': 0x00, 'REVERB/0/1': 0x01, 'REVERB/0/2': 0x02, 'REVERB/0/3': 0x03,
+  'REVERB/1/0': 0x04, 'REVERB/1/1': 0x05, 'REVERB/1/2': 0x06, 'GLOBAL/0/3': 0x07,
+  'ARP/0/0': 0x09, 'ARP/0/1': 0x0a, 'ARP/0/2': 0x0b, 'ARP/0/3': 0x0c,      // MODE RATE OCT GATE
+  'ARP/1/0': 0x0f, 'ARP/1/1': 0x0d, 'ARP/1/2': 0x0e, 'ARP/1/3': 0x10,      // HOLD SWING CHANCE ORDER
+  'ARP/2/0': 0x11, 'KEYS/0/3': 0x12, 'GLOBAL/0/2': 0x13,                   // SYNC; PATCH VELO; TEMPO
+  'CLICK/5/0': 0x15, 'CLICK/5/1': 0x16, 'CLICK/5/2': 0x17, 'CLICK/5/3': 0x18,   // CLICK LEVEL COUNT-IN GATE DEPTH
+};
+export const cellKey = (title, sub, col) => `${title}/${sub}/${col}`;
 
 // ---- the JT-8000 knob's drawing (jt/js/components/jt-knob.js, MIT): the same SVG, so jt/css draws it the same ----
 const START = -135, R_ARC = 37.5, R_TICK0 = 41, R_TICK1 = 45, N_TICKS = 21;
@@ -160,7 +173,7 @@ function cellKit(M) {
   return { api, readCell, pageOf, build, ticker };
 }
 
-export function mountGlobals(M, host, { linked = () => false } = {}) {
+export function mountGlobals(M, host, { linked = () => false, locked = linked } = {}) {
   const kit = cellKit(M);
   if (!kit) {
     host.innerHTML = '<p class="globals-note">This simulator is older than the GLOBALS tab: rebuild it (sh sim/build.sh).</p>';
@@ -168,7 +181,7 @@ export function mountGlobals(M, host, { linked = () => false } = {}) {
   }
   const { api, readCell } = kit;
   // ---- build: a section per group, its pages' columns in order (a rule between pages) ----
-  const pages = [], n = api.npages();
+  const pages = [], all = [], n = api.npages();   // all: [element, its SET_AT key]
   host.innerHTML = '';
   const row = document.createElement('div');
   row.className = 'ext-row glob-row';
@@ -189,15 +202,18 @@ export function mountGlobals(M, host, { linked = () => false } = {}) {
         if (!c || c.w === W.NONE) continue;
         const el = document.createElement('div');
         cells.appendChild(el);
-        pg.ctl.push(kit.build(el, page, col, c, linked));
+        const key = cellKey(api.title(page), api.sub(page) & 255, col);
+        pg.ctl.push(kit.build(el, page, col, c, () => locked(key)));
+        all.push([el, key]);
       }
       pages.push(pg);
     });
     row.appendChild(sec);
   }
   const look = kit.ticker(pages, () => !!host.offsetParent);
-  const tick = () => { host.classList.toggle('linked', linked()); look(); };
-  setInterval(() => host.classList.toggle('linked', linked()), REFRESH_MS);
+  const locks = () => { host.classList.toggle('linked', linked()); for (const [el, key] of all) el.classList.toggle('locked', !!locked(key)); };
+  const tick = () => { locks(); look(); };
+  setInterval(locks, REFRESH_MS);
   return { tick };
 }
 

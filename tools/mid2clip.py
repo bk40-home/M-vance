@@ -41,8 +41,9 @@ the 12 user clips on SEQ 3/3 (F1, F2 ..): LOAD puts one into the selected track,
   name     16 characters: the song (the part after " - " in the file name, else the folder, else the file) and the
            track's name (its index when the name is a DAW's "MIDI Out")
 
-The output holds third-party transcriptions: it is firmware/gen/mv_fclips_local.h, which git ignores. The tracked
-firmware/gen/mv_fclips.h includes it when it is there and is an empty set otherwise (the public repo).
+The output is firmware/gen/mv_fclips_local.h, in the repo since 29 Dec 2026 (whose the clips are: LICENSING.md). So a
+new set is published with the next commit: only MIDI files that may be. The MIDI files stay out of the repo.
+firmware/gen/mv_fclips.h includes the output when it is there and is an empty set otherwise.
 Standard library only."""
 import os
 import struct
@@ -481,9 +482,8 @@ def collect(root, lst=None, notes=None):
 
 
 def emit(clips, out):
-    lines = ['/* SPDX-License-Identifier: GPL-3.0-only */',
-             '/* M-vance factory clips: made by tools/mid2clip.py from local MIDI files. Third-party transcriptions: this',
-             ' * file is git-ignored (firmware/gen/mv_fclips.h includes it when it is there). Each clip: its name, LENGTH',
+    lines = ['/* M-vance factory clips: made by tools/mid2clip.py from MIDI files that others made (named beside each clip), so',
+             " * not under this repository's GPL: LICENSING.md. (firmware/gen/mv_fclips.h includes this.) Each clip: its name, LENGTH",
              ' * in bars, ROOT, events, their coded bytes (mv_seq.h FLASH: played straight from here). */',
              '#pragma once', '#include <stdint.h>', '']
     total = 0

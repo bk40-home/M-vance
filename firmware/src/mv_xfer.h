@@ -14,8 +14,10 @@
  *         70        M-vance's own: the 16 performance bytes (MV_PF_*: VOICES, CH LO / UP, ARP .. that the JP's
  *                   common has no place for). Not a JP-8080 area: a JP ignores it
  *         72        M-vance's own (Kris 19 Dec 2026, F2: claude/jt80x0-settings-link-proposal-2026-12-19.md): the
- *                   FM-1's settings, not the sound: 00..06 REVERB (MV_RV_* order), 07 OUT GAIN (MV_OUTG_*). Held in
- *                   range as the panel holds them, heard at once, kept in flash as a panel change is. 01 00 72 only
+ *                   FM-1's settings, not the sound (the bytes: MV_XF_ST_* below). Held in range as the panel holds
+ *                   them, heard at once, kept in flash as a panel change is. 01 00 72 only. Firmware from before
+ *                   29 Dec 2026 has the first 8 (REVERB, OUT GAIN) and ignores the rest; how many an FM-1 has, the
+ *                   length of its answer to the read says
  * Request (RQ1, F0 41 dev 00 06 11 a3 a2 a1 a0 s3 s2 s1 s0 sum F7):
  *   03 pp 00 00 / size 00 nn 00 00   performances pp .. pp+nn-1 (nn 0 or a smaller size: one)
  *   01 00 00 00                      the temporary performance (what plays)
@@ -38,7 +40,21 @@
 
 #define MV_XF_AREA_EXT 0x70u                    /* 03 pp 70 00: the 16 performance bytes (M-vance's own area) */
 #define MV_XF_AREA_SET 0x72u                    /* 01 00 72 00: the settings (M-vance's own area, Kris 19 Dec 2026) */
-#define MV_XF_SET_N 8u                          /* its bytes: REVERB x 7, OUT GAIN (08..: room for more GLOBALS, F3) */
+/* its bytes (Kris 29 Dec 2026: claude/fm1-plugins-settings-link-proposal-2026-12-29.md; only ever added to at the end).
+ * Not here, on purpose: MIDI CH, CH MODE, NOTE IN, CLK IN, LOCAL (written from outside they would cut the notes or the
+ * clock), and what is this one FM-1's own (KEYS, VOICES, the screen) */
+enum { MV_XF_ST_RV = 0,                         /* 00..06 REVERB (MV_RV_* order) */
+       MV_XF_ST_OUTG = MV_RV_N,                 /* 07 OUT GAIN (MV_OUTG_*) */
+       MV_XF_ST_ARP,                            /* 08..10 ARP (MV_ARP_* order: ON first) */
+       MV_XF_ST_ASYNC = MV_XF_ST_ARP + MV_ARP_N,   /* 11 ARP SYNC */
+       MV_XF_ST_PVELO,                          /* 12 PATCH VELO */
+       MV_XF_ST_TEMPO,                          /* 13, 14 TEMPO: its high bits (>> 7), its low 7 (a SysEx byte ends at 127) */
+       MV_XF_ST_CK = MV_XF_ST_TEMPO + 2,        /* 15..18 CLICK (MV_CK_* order) */
+       MV_XF_SET_N = MV_XF_ST_CK + MV_CK_N };
+_Static_assert(MV_XF_ST_OUTG == 0x07 && MV_XF_ST_ARP == 0x08 && MV_XF_ST_ASYNC == 0x11 && MV_XF_ST_PVELO == 0x12 &&
+               MV_XF_ST_TEMPO == 0x13 && MV_XF_ST_CK == 0x15 && MV_XF_SET_N == 0x19, "area 72's bytes stay where they are");
+#define MV_XF_TEMPO_MIN 40u                     /* (as mv_ui.c TEMPO_MIN / MAX) */
+#define MV_XF_TEMPO_MAX 240u
 #define MV_XF_DEV 0x10u                         /* the device id a dump goes out with (the JP's default, 17) */
 #define MV_XF_MSG_MAX (12u + 248u)              /* the longest message: a whole patch */
 
@@ -69,7 +85,7 @@ int mv_xfer_check(const uint8_t *body, uint32_t n);
 /* a DT1 of len bytes (each sent & 7F) to addr (a3 a2 a1 a0, a byte each) into out (len + 12 bytes): its length */
 uint32_t mv_xfer_dt1(uint8_t *out, uint32_t addr, const uint8_t *d, uint32_t len);
 
-/* the settings as area 72 has them (MV_XF_SET_N bytes): REVERB 00..06, OUT GAIN 07 */
+/* the settings as area 72 has them (MV_XF_SET_N bytes, MV_XF_ST_*) */
 void mv_xfer_settings(const mv_engine_t *e, uint8_t *out);
 /* one received SysEx (body: the bytes between F0 and F7). A slot written goes through mv_prog_write (marked, to
  * flash when the caller flushes); the temporary area writes the engine's sound. Returns MV_XF_* bits */

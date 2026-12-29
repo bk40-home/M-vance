@@ -1,6 +1,6 @@
 # JT-80x0's factory clips: two tracks, LOWER the bass, UPPER the melody, as the FM-1 plays them.
 #   python3 tools/demo/demo.py tools/demo/clips.demo        -> build/demo/clips.mp4
-# Needs firmware/gen/mv_fclips_local.h (the factory clips: git-ignored, third-party transcriptions).
+# Needs firmware/gen/mv_fclips_local.h (the factory clips: LICENSING.md).
 # Clip F<n> is CLIP 12 + n on SEQ 3/3 (after the 12 user clips). A program change leaves SPLIT, so each song
 # sets it again; a program is one sound for both parts (its LOWER patch is its UPPER until one is saved).
 # turn ... 0: a jump in one pass (exact on JT-80x0; a quick hand turn steps x4).

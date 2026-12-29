@@ -30,8 +30,35 @@ uint32_t mv_xfer_dt1(uint8_t *out, uint32_t addr, const uint8_t *d, uint32_t len
 void mv_xfer_settings(const mv_engine_t *e, uint8_t *out)
 {
     uint32_t k;
-    for (k = 0; k < MV_RV_N; k++) out[k] = e->rvb[k];
-    out[MV_RV_N] = e->outg;
+    const uint32_t bpm = e->tempo;
+    for (k = 0; k < MV_RV_N; k++) out[MV_XF_ST_RV + k] = e->rvb[k];
+    out[MV_XF_ST_OUTG] = e->outg;
+    for (k = 0; k < MV_ARP_N; k++) out[MV_XF_ST_ARP + k] = e->arpb[k];
+    out[MV_XF_ST_ASYNC] = e->arpsync;
+    out[MV_XF_ST_PVELO] = e->pvelo;
+    out[MV_XF_ST_TEMPO] = (uint8_t)(bpm >> 7); out[MV_XF_ST_TEMPO + 1] = (uint8_t)(bpm & 0x7Fu);
+    for (k = 0; k < MV_CK_N; k++) out[MV_XF_ST_CK + k] = e->ckb[k];
+}
+
+static uint8_t xf_held(uint32_t v, uint32_t lo, uint32_t hi) { return (uint8_t)(v < lo ? lo : v > hi ? hi : v); }
+
+/* bytes written to area 72 from off on, into the engine, each in range as the panel has it; bytes past the last ignored */
+static void xf_settings_write(mv_engine_t *e, uint32_t off, const uint8_t *d, uint32_t len)
+{
+    uint32_t i, bpm = e->tempo;
+    for (i = 0; i < len && off + i < MV_XF_SET_N; i++) {
+        const uint32_t k = off + i, v = d[i];
+        if (k < MV_XF_ST_OUTG) e->rvb[k - MV_XF_ST_RV] = xf_held(v, 0, k - MV_XF_ST_RV == MV_RV_FREEZE ? 1u : 127u);
+        else if (k == MV_XF_ST_OUTG) e->outg = xf_held(v, 0, MV_OUTG_N - 1u);
+        else if (k < MV_XF_ST_ASYNC) e->arpb[k - MV_XF_ST_ARP] = xf_held(v, MV_ARP_MIN[k - MV_XF_ST_ARP], MV_ARP_MAX[k - MV_XF_ST_ARP]);
+        else if (k == MV_XF_ST_ASYNC) e->arpsync = xf_held(v, 0, 1u);
+        else if (k == MV_XF_ST_PVELO) e->pvelo = xf_held(v, 0, 1u);
+        else if (k == MV_XF_ST_TEMPO) bpm = v << 7 | (bpm & 0x7Fu);
+        else if (k == MV_XF_ST_TEMPO + 1u) bpm = (bpm & ~0x7Fu) | v;
+        else e->ckb[k - MV_XF_ST_CK] = xf_held(v, MV_CK_MIN[k - MV_XF_ST_CK], MV_CK_MAX[k - MV_XF_ST_CK]);
+    }
+    if (off <= MV_XF_ST_TEMPO + 1u && off + len > MV_XF_ST_TEMPO)   /* (in range once both its bytes are in) */
+        e->tempo = xf_held(bpm, MV_XF_TEMPO_MIN, MV_XF_TEMPO_MAX);
 }
 
 int mv_xfer_check(const uint8_t *body, uint32_t n)
@@ -146,13 +173,8 @@ uint32_t mv_xfer_rx(mv_xfer_t *x, mv_prog_t *g, mv_engine_t *e, const uint8_t *b
     }
     if (body[4] != 0x12u) return MV_XF_NONE;    /* DT1 only from here */
     len = n - 10u;                              /* 41 dev 00 06 12 + 4 address .. data .. sum */
-    if (a[0] == A_TEMP && a[1] == 0x00u && a[2] == MV_XF_AREA_SET) {   /* the settings, in range as the panel has them
-                                                   (REVERB 0..127, FREEZE 0 / 1, OUT GAIN 0..2); bytes past 07 ignored */
-        for (i = 0; i < len && a[3] + i < MV_XF_SET_N; i++) {
-            uint32_t k = a[3] + i, v = body[9u + i];
-            if (k < MV_RV_N) e->rvb[k] = (uint8_t)(k == MV_RV_FREEZE ? (v ? 1u : 0u) : v);
-            else e->outg = (uint8_t)(v < MV_OUTG_N ? v : MV_OUTG_N - 1u);
-        }
+    if (a[0] == A_TEMP && a[1] == 0x00u && a[2] == MV_XF_AREA_SET) {   /* the settings */
+        xf_settings_write(e, a[3], body + 9, len);
         x->rx_n++;
         return MV_XF_SET;
     }

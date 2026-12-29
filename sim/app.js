@@ -35,7 +35,7 @@ import { Mirror } from './mirror.js?v=__BUILD__';
 import { mountWt } from './wt-panel.js?v=__BUILD__';
 import { mountGen } from './gen-panel.js?v=__BUILD__';
 import { mountOscView } from './osc-view.js?v=__BUILD__';
-import { mountGlobals, mountCells } from './globals-panel.js?v=__BUILD__';
+import { mountGlobals, mountCells, SET_AT, cellKey } from './globals-panel.js?v=__BUILD__';
 import { backend, bridge } from './jt/js/bridge/bridge.js';
 import { applyEdit } from './jt/js/bridge/mvance.js';
 import { PATCH_INIT } from './jt/js/gen/params.gen.js';
@@ -598,7 +598,9 @@ async function start() {
       } else if (why === 'linked' && dev === 'fm1') {   // (LINK, sending this edit: the FM-1 has it at the next ticks)
         status('Linked: the FM-1 now plays this edit (not saved there: WRITE does that).', 'ok'); seq.readAll(); soundUi();
       } else if (why === 'st-old' && dev === 'fm1') {
-        status('Linked. This FM-1\'s firmware cannot take REVERB and OUT GAIN from the page (greyed): update it to edit them here.');
+        status('Linked. This FM-1\'s firmware cannot take its settings from the page (greyed): update it to edit them here.');
+      } else if (why === 'st-part' && dev === 'fm1') {
+        status('Linked. This FM-1\'s firmware takes REVERB and OUT GAIN from the page, not the arp, TEMPO, PATCH VELO and CLICK (greyed): update it to edit them here.');
       } else scheduleUi();
     },
   });
@@ -613,13 +615,15 @@ async function start() {
   link.linkSim();
   seq.readAll();
   setInterval(() => link.tick(), GAP_MS);
-  mountGlobals(engine.M, $('globals'), { linked: () => !!(link && link.fm1) });   // GLOBALS (Kris 19 Dec)
+  // linked: a setting the link carries and this FM-1 has (link.js stHas) turns the FM-1's; the rest is greyed
+  const fm1Locked = (key) => !!(link && link.fm1) && !(key in SET_AT && link.stHas(SET_AT[key]));
+  mountGlobals(engine.M, $('globals'), { linked: () => !!(link && link.fm1), locked: fm1Locked });   // GLOBALS (Kris 19 Dec)
   // the FX row's firmware cells (Kris 19 Dec): data-cell="TITLE/sub/col"; data-global: an FM-1 setting (REVERB, OUT
-  // GAIN), not the sound's, so greyed while linked (the link carries the sound; the sync rates are the sound's)
+  // GAIN), not the sound's, so greyed while linked to one that cannot take it (the sync rates are the sound's)
   mountCells(engine.M, [...document.querySelectorAll('[data-cell]')].map((el) => {
     const [title, sub, col] = el.dataset.cell.split('/');
     return { el, title, sub: Number(sub), col: Number(col), global: el.hasAttribute('data-global') };
-  }), { locked: (c) => c.global && !!(link && link.fm1) && !link.stLinked });
+  }), { locked: (c) => c.global && fm1Locked(cellKey(c.title, c.sub, c.col)) });
   mountOscView(engine.M, $('osc1View'), { title: 'OSC 1' });               // the oscillator views (Kris 19 Dec, A)
   mountOscView(engine.M, $('osc2View'), { title: 'OSC 2' });
   wtPanel = mountWt($('wt'), { M: engine.M, status,

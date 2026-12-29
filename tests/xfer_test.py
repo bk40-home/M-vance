@@ -116,19 +116,22 @@ def main():
             check(dump == ident, f"the identity reply to device {dev:02X}h ({dump.hex()})")
         _, dump = run(exe, tmp, "idother", "100 syx $T/i.syx\n1000 end\n", {"i.syx": bytes([0xF0, 0x7E, 0x05, 0x06, 0x01, 0xF7])})
         check(dump == b"", "another device id: no answer")
-        # 6. the settings, area 72 (Kris 19 Dec 2026, F2): a read is one DT1 of 8 bytes (no link: nothing reported
+        # 6. the settings, area 72 (Kris 19 Dec 2026, F2): a read is one DT1 (no link: nothing reported
         # after it); a write is held in range (FREEZE 5 -> 1, OUT GAIN 7 -> 2), heard, kept in flash 2 s on; linked,
-        # a panel turn of REVERB is reported (01 00 72), and the page's own write is not echoed
+        # a panel turn of REVERB is reported (01 00 72), and the page's own write is not echoed. From 29 Dec 2026 25
+        # bytes: REVERB, OUT GAIN, ARP, ARP SYNC, PATCH VELO, TEMPO (two bytes), CLICK. A read of an older page asks
+        # for 8, and gets them all
+        DEF = [0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 2, 1, 64, 0, 127, 0, 0, 0, 0, 0, 120, 0, 80, 0, 80]
         rqs = rq1([0x01, 0, 0x72, 0], [0, 0, 0, 8])
         st_of = lambda m: list(m[10:-2]) if m[6:10] == bytes([1, 0, 0x72, 0]) else None
         _, dump = run(exe, tmp, "st0", "100 syx $T/r.syx\n2000 end\n", {"r.syx": rqs})
         d = msgs(dump)
-        check(len(d) == 1 and st_of(d[0]) is not None and len(st_of(d[0])) == 8,
-              f"a settings read: one DT1 to 01 00 72 of 8 bytes ({[m.hex() for m in d]})")
+        check(len(d) == 1 and st_of(d[0]) is not None and st_of(d[0]) == DEF,
+              f"a settings read: one DT1 to 01 00 72, all 25 as they start ({[m.hex() for m in d]})")
         w = dt1([0x01, 0, 0x72, 0], [100, 10, 20, 30, 40, 50, 5, 7])
         out, dump = run(exe, tmp, "st1", "100 syx $T/w.syx\n500 syx $T/r.syx\n4000 end\n", {"w.syx": w, "r.syx": rqs})
         d = msgs(dump)
-        check(len(d) == 1 and st_of(d[0]) == [100, 10, 20, 30, 40, 50, 1, 2],
+        check(len(d) == 1 and st_of(d[0]) == [100, 10, 20, 30, 40, 50, 1, 2] + DEF[8:],
               f"a settings write, held in range, reads back ({[st_of(m) for m in d]})")
         check(any("settings" in ln and "saved" in ln and int(ln.split()[0]) >= 2100 for ln in out.splitlines()),
               "the settings written are kept in flash (2 s after)")
@@ -142,6 +145,43 @@ def main():
               f"is not echoed ({[m[6:10].hex() for m in d]})")
         _, dump = run(exe, tmp, "st3", "100 syx $T/r.syx\n1000 enc 5 3\n2000 end\n", {"r.syx": rqs})
         check(len(msgs(dump)) == 1, "a settings read does not link: a turn after it is not reported")
+        # 7. the settings from 29 Dec: written at off, read back; what is out of range is held, TEMPO as a whole
+        def wrote(name, *writes):
+            files = {f"w{i}.syx": dt1([0x01, 0, 0x72, off], body) for i, (off, body) in enumerate(writes)}
+            files["r.syx"] = rqs
+            s = "".join(f"{100 + 50 * i} syx $T/w{i}.syx\n" for i in range(len(writes)))
+            o, b = run(exe, tmp, name, s + "1500 syx $T/r.syx\n6000 end\n", files)
+            m = [st_of(x) for x in msgs(b)]
+            return o, m[0] if len(m) == 1 else None
+        full = [1, 2, 3, 4, 5, 6, 1, 0, 1, 13, 9, 4, 127, 100, 0, 1, 1, 1, 1, 1, 112, 2, 127, 1, 0]
+        _, got = wrote("sa", (0, full))
+        check(got == full, f"all 25 written at once read back ({got})")
+        _, got = wrote("sb", (8, [9, 99, 99, 0, 0, 127, 127, 9, 9, 9, 9]), (0x15, [9, 127, 9, 127]), (0x19, [1, 2, 3]))
+        check(got == DEF[:8] + [1, 13, 9, 1, 1, 100, 127, 1, 1, 1, 1, 0, 120, 2, 127, 1, 127],
+              f"the arp, SYNC, PATCH VELO and CLICK held in range, bytes past the last ignored ({got})")
+        for name, writes, bpm in (("ta", [(0x13, [0, 127])], 127), ("tb", [(0x13, [0, 127]), (0x13, [1, 0])], 128),
+                                  ("tc", [(0x13, [1, 5]), (0x14, [6])], 134), ("td", [(0x13, [0, 5])], 40),
+                                  ("te", [(0x13, [127, 127])], 240), ("tf", [(0x13, [1, 112]), (0x13, [0])], 112),
+                                  ("tg", [(0x13, [0, 90]), (0x07, [1])], 90)):
+            _, got = wrote(name, *writes)
+            check(got and (got[0x13] << 7 | got[0x14]) == bpm, f"TEMPO {writes}: {bpm} ({got and got[0x13:0x15]})")
+        # PATCH VELO stays when another kept setting is turned after it (REVERB, HOME's knob 4)
+        _, dump = run(exe, tmp, "pv", "100 syx $T/w.syx\n1000 enc 5 3\n2000 syx $T/r.syx\n3000 end\n",
+                      {"w.syx": dt1([0x01, 0, 0x72, 0x12], [1]), "r.syx": rqs})
+        got = st_of(msgs(dump)[-1])
+        check(got[0x12] == 1 and got[:8] != DEF[:8], f"PATCH VELO stays after another setting's turn ({got})")
+        # linked: a write to all of them is not echoed; the panel's ARP button is reported once, as byte 08
+        _, dump = run(exe, tmp, "li", "100 syx $T/l.syx\n1000 syx $T/w.syx\n2000 end\n",
+                      {"l.syx": link, "w.syx": dt1([0x01, 0, 0x72, 0], full)})
+        check(len(msgs(dump)) == 4, f"linked: 25 written, nothing echoed ({len(msgs(dump))} messages)")
+        # the flash: saved once for a change, not again for the same values, nor for one put back before the save
+        n_saved = lambda o: sum("settings" in ln and "saved" in ln for ln in o.splitlines())
+        base = n_saved(run(exe, tmp, "f0", "15000 end\n", {})[0])
+        f = {"a.syx": dt1([0x01, 0, 0x72, 0x08], [1]), "b.syx": dt1([0x01, 0, 0x72, 0x08], [0])}
+        same = n_saved(run(exe, tmp, "f1", "4000 syx $T/a.syx\n8000 syx $T/a.syx\n15000 end\n", f)[0])
+        back = n_saved(run(exe, tmp, "f2", "4000 syx $T/a.syx\n4500 syx $T/b.syx\n15000 end\n", f)[0])
+        check(same == base + 1, f"the same setting written twice: one save ({same - base})")
+        check(back == base, f"a setting moved and put back: no save ({back - base})")
         # the factory dump for tests/library_test.js: the library page's adapter reads the firmware's own bytes
         out = ROOT / "build/unit/host_factory_dump.syx"
         out.parent.mkdir(parents=True, exist_ok=True)

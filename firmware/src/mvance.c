@@ -615,8 +615,9 @@ static void prog_to_engine(uint32_t n);
  *   link_report (main loop)      the first region that differs from the engine: one DT1 from its first changed byte
  *                                to its last, a pass (the upper patch 01 00 40.., the lower 01 00 42.., the 16
  *                                performance bytes 01 00 70..: the addresses the page writes with, mv_xfer.h; and
- *                                the settings 01 00 72.., REVERB and OUT GAIN: Kris 19 Dec 2026, F2. The page reads
- *                                those itself, RQ1 01 00 72, so a new link counts it as having them as they are)
+ *                                the settings 01 00 72.., REVERB and OUT GAIN: Kris 19 Dec 2026, F2; from 29 Dec the
+ *                                arp, PATCH VELO, TEMPO and CLICK too. The page reads those itself, RQ1 01 00 72, so a
+ *                                new link counts it as having them as they are)
  * Not linked (no page, or it went quiet): one test a pass, nothing sent, the CCs as always. Nothing kept in flash, no
  * panel setting: a DAW that never reads what plays never sees these messages */
 #define LINK_HOLD 30000u                        /* ms after the last read of what plays: the link lapses */
@@ -673,7 +674,7 @@ static void link_report(void)
     uint32_t k, i, lo, hi;
     if (fm1_ms - link_t >= LINK_HOLD) { link_t = 0; return; }   /* the page went quiet: unlinked */
     for (k = 0; k < 4u; k++) {
-        if (k == 3u) mv_xfer_settings(&eng, now);   /* the settings (REVERB, OUT GAIN) */
+        if (k == 3u) mv_xfer_settings(&eng, now);   /* the settings (MV_XF_ST_*) */
         else for (i = 0; i < R[k].n; i++)            /* the region as it is (perf is volatile: read once, here) */
             now[i] = k == 0u ? eng.patch.b[i] : k == 1u ? eng.lower.b[i] : eng.perf[i];
         for (lo = 0; lo < R[k].n && now[lo] == R[k].have[lo]; lo++) {}
@@ -710,6 +711,7 @@ static void app_sysex(const uint8_t *p, uint32_t n)   /* platform_poll: main loo
     if (r & MV_XF_SET) {                        /* the settings written (area 72): heard now, kept in flash as a
                                                    panel change is (the main loop); a linked page has what it wrote */
         set_dirty = 1;
+        ui.pvelo = eng.pvelo;                   /* (the KEYS page's copy, which any later setting puts in the engine) */
         if (link_t) link_took(p, n);
         return;
     }
@@ -1058,6 +1060,19 @@ static int dock_full;                           /* the host's picker closed over
 #define MV_KEEP
 #endif
 
+/* the settings the engine holds, into the record for the flash (a panel change; a write to area 72) */
+static void set_from_engine(void)
+{
+    uint32_t k;
+    for (k = 0; k < MV_RV_N; k++) set.rv[k] = LOOM_RV(k);
+    for (k = 0; k < MV_ARP_N; k++) set.arp[k] = eng.arpb[k];
+    set.arpsync = eng.arpsync;
+    set.tempo = LOOM_TEMPO();
+    set.outg = (uint8_t)(eng.outg + 1u);        /* (stored + 1) */
+    for (k = 0; k < MV_CK_N; k++)               /* CLICK (SEQ 4/4; GDEPTH kept as 127 - it) */
+        set.ck[k] = (uint8_t)(k == MV_CK_GDEPTH ? 127u - eng.ckb[k] : eng.ckb[k]);
+}
+
 static void app_main(void)
 {
     MV_KEEP uint32_t prev = 0, k, t_change = 0, dirty = 0, r_oct = 0;
@@ -1358,10 +1373,10 @@ pass:
             b = 0;                              /* (nothing else reaches the panel this pass) */
         }
 #if MV_XFER
-        if (set_dirty) {                        /* the page wrote REVERB / OUT GAIN (area 72): kept in flash */
+        if (set_dirty) {                        /* the page wrote settings (area 72): kept in flash */
             set_dirty = 0;
-            for (k = 0; k < MV_RV_N; k++) set.rv[k] = LOOM_RV(k);
-            set.outg = (uint8_t)(eng.outg + 1u);   /* (stored + 1) */
+            set_from_engine();
+            set.pvelo = eng.pvelo;
             dirty = 1; t_change = fm1_ms;
         }
 #endif
@@ -1381,11 +1396,7 @@ pass:
 #endif
 #endif
             if (r & MV_UI_SETTING) {            /* GLOBAL MIDI CH / TEMPO, REVERB, ARP: kept in flash */
-                for (k = 0; k < MV_RV_N; k++) set.rv[k] = LOOM_RV(k);
-                for (k = 0; k < MV_ARP_N; k++) set.arp[k] = eng.arpb[k];
-                set.arpsync = eng.arpsync;      /* ARP SYNC */
-                set.tempo = LOOM_TEMPO();
-                set.outg = (uint8_t)(eng.outg + 1u);   /* OUT GAIN (stored + 1) */
+                set_from_engine();              /* REVERB, ARP, TEMPO, OUT GAIN, CLICK */
                 for (k = 0; k < MV_SQ_N; k++) set.seq[k] = eng.seqb[k];
                 set.midi = (uint8_t)(ui.midi & MIDI_KEPT);   /* MIDI: CLK OUT, BLUETOOTH (LOCAL is not kept) */
                 set.chmode = ui.chmode; set.chlo = ui.chlo; set.chup = ui.chup;   /* MIDI 1/2, 2/2 */
@@ -1400,8 +1411,6 @@ pass:
                 set.pgmem = ui.pgmem;           /* LAST PG */
                 fk_touch_set(set.vcurve, set.psens);
                 eng.pvelo = set.pvelo;
-                for (k = 0; k < MV_CK_N; k++)   /* CLICK (SEQ 4/4; GDEPTH kept as 127 - it) */
-                    set.ck[k] = (uint8_t)(k == MV_CK_GDEPTH ? 127u - eng.ckb[k] : eng.ckb[k]);
 #if BOARD_SMK37
                 set.fbank = ui.fbank;           /* FADERS */
                 for (k = 0; k < MV_FD_NB * 4u; k++) set.fad[k] = ui.fad[k];
@@ -1743,7 +1752,9 @@ pass:
             (void)mv_link_flush(&links, MV_NPROG);
 #endif
         if (dirty && quiet() && !xfer_busy() && fm1_ms - t_change > 2000u) {   /* 2 s after the change, when silent (an erase stalls the sound) */
-            settings_save(&set, sizeof set);
+            uint8_t was[sizeof set];            /* (only what differs from the flash: every save is an erase. A DAW's
+                                                   automation can move a setting and put it back: Kris 29 Dec 2026) */
+            if (settings_load(was, sizeof was) || memcmp(was, &set, sizeof was)) settings_save(&set, sizeof set);
             dirty = 0;
         }
 #if MV_APP_STEP

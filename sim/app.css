@@ -78,7 +78,6 @@ a.hw-btn { display: block; text-align: center; text-decoration: none; }
 .glob-ctl .combo { margin-top: 2px; }
 .glob-ctl .combo-window { min-width: 70px; width: auto; }
 .glob-ctl .switch-body { justify-content: center; min-height: 44px; }
-#globals.linked .glob-ctl { opacity: .4; pointer-events: none; }
 
 /* ---- EXTENDED: the panel's look, not scaled ---- */
 .ext-wrap { margin: 10px 16px 0; padding: 14px 16px 16px; border-radius: 6px; box-sizing: border-box;
