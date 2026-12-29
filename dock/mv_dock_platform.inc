@@ -19,6 +19,7 @@
  *   not here   USB audio and the updater (the host's), Roland SysEx (MV_XFER 0), the SMK-37's own layout (the
  *              host gives an SMK-37's panel as an FM-1's) */
 #include <stdint.h>
+int memcmp(const void *a, const void *b, __SIZE_TYPE__ n);   /* fm1-dock's modules/lib/hb_lib.c has it (the firmware: libc.c) */
 #define fm1_led_key hbf_led_key                 /* (hb_fm1.h's: a host call each time; this file's caches them) */
 #include "hb_fm1.h"
 #undef fm1_led_key
