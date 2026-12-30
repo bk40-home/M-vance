@@ -64,6 +64,11 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
 
 #ifdef DINGHY_HOST
 #include "../../tests/host.c"                  /* on a computer: a fake FM-1 (tests/host.c) */
+#ifndef BLOB_TAILS                              /* a host of someone else's (FM1VST's .rfm1) without the blobs' tails: slot 0
+                                                   alone keeps the programs' performance bytes, as before v4.7 (mv_prog.c) */
+static int blob_tail_load(uint32_t i, void *p, uint32_t n) { (void)i; (void)p; (void)n; return -1; }
+static int blob_tail_save(uint32_t i, const void *p, uint32_t n) { (void)i; (void)p; (void)n; return 0; }
+#endif
 #if FK_TOUCH
 #include "../../third_party/fm1-kit/firmware/fk_touch/fk_touch.c"   /* (fm1-base's key model plays the keys: tests/host.c "touch") */
 #endif

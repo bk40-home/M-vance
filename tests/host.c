@@ -135,6 +135,7 @@ static int host_save(uint8_t *a, uint32_t max, const void *p, uint32_t n, const 
 static int settings_load(void *p, uint32_t n) { return host_load(host_set, SECTOR_MAX, p, n); }
 static int settings_save(const void *p, uint32_t n) { return host_save(host_set, SECTOR_MAX, p, n, "settings", 0); }
 static int blob_load(uint32_t i, void *p, uint32_t n) { return i < NBLOB ? host_load(host_blob[i], SECTOR_MAX, p, n) : -1; }
+#define BLOB_TAILS 1                            /* (this host has them: platform.c) */
 static uint8_t host_tail[NBLOB][BLOB_TAIL_MAX + 4];   /* the blobs' tails (platform.c blob_tail_*): a blob_save clears its */
 static int blob_save(uint32_t i, const void *p, uint32_t n) { if (i < NBLOB) host_tail[i][0] = 0; return i < NBLOB ? host_save(host_blob[i], SECTOR_MAX, p, n, "blob", i) : -1; }
 static int blob_tail_load(uint32_t i, void *p, uint32_t n) { return i < NBLOB ? host_load(host_tail[i], BLOB_TAIL_MAX, p, n) : -1; }
