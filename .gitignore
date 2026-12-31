@@ -24,3 +24,9 @@ docs/flash/firmware/
 # Patch Lab corpus, renders, database and models: third-party sound sets, never published
 # (patch-lab/patch-lab-proposal-2026-12-09.md decision 8a). The code in tools/lab/ is public.
 /.lab/
+
+# The fm1-base build (app/, build-base.sh)
+/app/build/
+/app/web/words/
+/firmware.json
+/app/build_defs.h

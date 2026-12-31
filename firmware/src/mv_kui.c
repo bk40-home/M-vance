@@ -106,6 +106,9 @@ static uint32_t kui_choice(uint32_t p, uint32_t *idx)
     case P_TOUCH: *idx = u->touch; return 2;
     case P_PVELO: *idx = u->pvelo; return 2;
     case P_PGMEM: *idx = u->pgmem; return 2;
+#if MV_USB_HOST
+    case P_USB: *idx = usb_host; return 2;
+#endif
     case P_ARPSYNC: *idx = eng.arpsync; return 2;
     case P_LSYNC: *idx = eng.perf[MV_PF_SYNC(ui_part(&eng, p, &both))]; return MV_LFO1_SYNC_N;
     case P_LK + 2: *idx = u->lk_tg; return MV_LT_N;   /* (SEQ LINK, Kris 16 Dec) */
@@ -1587,6 +1590,9 @@ static void kui_page(const mv_ui_t *u, int live)
 #endif
     if (kind == G_GLOB1 || kind == G_MIDI) key = hsh(key, clk_bpm);
     if (kind == G_MIDI) key = hsh(key, (uint32_t)fk_ble_state());   /* (BT MIDI: ON / LINKED) */
+#if MV_USB_HOST
+    if (kind == G_GLOB2) key = hsh(key, (uint32_t)usb_word()[0] << 8 | (uint32_t)usb_word()[1]);   /* (USBHOST: a controller in, out) */
+#endif
     if (kind == G_KEYS) {                       /* KEYS: live, up to 25 a second */
         const uint32_t held = fk_touch_keys();
         uint32_t c;

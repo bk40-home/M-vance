@@ -54,6 +54,13 @@
 #define P_CL 0x1A0u                             /* CLIP: P_CL + 0 CLIP, 1 CURSOR, 2 CHAR, 3 MODE (the panel's own) */
 #define P_PGMEM 0x1B2u                          /* GLOBAL 2/2: LAST PG OFF / ON, a section button opens on the page
                                                    last shown in it (Kris 18 Dec, default OFF; kept in flash) */
+#define P_USB 0x1B3u                            /* GLOBAL 2/2: USBHOST OFF / ON (LINKED, NO MIDI), on fm1-base only (mvance.c
+                                                   MV_USB_HOST); never kept */
+#if defined(MV_USB_HOST) && MV_USB_HOST
+#define P_USB_K P_USB
+#else
+#define P_USB_K P_NONE
+#endif
 #if MV_UI_KIT
 #define P_THEME 0x1B0u                          /* GLOBAL 2/2 (the screen kit): THEME, COLOUR (the panel's, kept in flash) */
 #define P_COLOUR 0x1B1u
@@ -109,11 +116,11 @@ static const ui_page_t PAGES[] = {
 #endif
 #if MV_UI_KIT
     {"GLOBAL", BTN_GLO, 0, 2, {P_MIDICH, P_VOICES, P_TEMPO, P_OUTG}},
-    {"GLOBAL", BTN_GLO, 1, 2, {P_THEME, P_COLOUR, P_PGMEM, P_NONE}},   /* the screen's look (Kris 14 Nov, plan 5a);
+    {"GLOBAL", BTN_GLO, 1, 2, {P_THEME, P_COLOUR, P_PGMEM, P_USB_K}},   /* the screen's look (Kris 14 Nov, plan 5a);
                                                    LAST PG (Kris 18 Dec) */
 #else
     {"GLOBAL", BTN_GLO, 0, 2, {P_MIDICH, P_VOICES, P_TEMPO, P_OUTG}},
-    {"GLOBAL", BTN_GLO, 1, 2, {P_PGMEM, P_NONE, P_NONE, P_NONE}},   /* LAST PG (Kris 18 Dec) */
+    {"GLOBAL", BTN_GLO, 1, 2, {P_PGMEM, P_USB_K, P_NONE, P_NONE}},   /* LAST PG (Kris 18 Dec) */
 #endif
     {"MIDI", BTN_GLO, 0, 2, {P_CHMODE, P_GCHLO, P_GCHUP, P_LOCAL}},   /* the parts' channels, locked or the program's;
                                                    LOCAL (Kris 14 Dec, user feedback: two pages) */
@@ -286,6 +293,9 @@ static const char *col_label(const mv_engine_t *e, uint32_t p)
     case P_PSENS: return "SENS";
     case P_PVELO: return "VELO SW";
     case P_PGMEM: return "LAST PG";
+#if defined(MV_USB_HOST) && MV_USB_HOST
+    case P_USB: return "USBHOST";
+#endif
     case P_SV + 0: return "TO";
     case P_SV + 1: return "CURSOR";
     case P_SV + 2: return "CHAR";
@@ -584,6 +594,9 @@ static void col_value(const mv_engine_t *e, uint32_t p, uint32_t midi_ch, char *
         return;
     }
     if (p == P_PGMEM) { copy7(s, choice_name(p, ui_self ? ui_self->pgmem : 0u)); return; }   /* LAST PG */
+#if defined(MV_USB_HOST) && MV_USB_HOST
+    if (p == P_USB) { copy7(s, usb_word()); return; }
+#endif
     if (p == P_VCURVE || p == P_PSENS) {
         v = ui_self ? (p == P_VCURVE ? ui_self->vcurve : ui_self->psens) : 0;
         num(s, v, 1);
@@ -869,6 +882,12 @@ static uint32_t edit_p(mv_ui_t *u, mv_engine_t *e, uint32_t p, int32_t step, uin
         return MV_UI_SETTING;
     }
     if (p == P_VOICES) { e->nv = (uint32_t)mv_clamp((int32_t)e->nv + step, 1, (int32_t)MV_NV); return 0; }
+#if defined(MV_USB_HOST) && MV_USB_HOST
+    if (p == P_USB) {                           /* USBHOST: a turn right ON, left OFF; not kept */
+        if (usb_host != (step > 0)) { usb_host = step > 0; usb_bad = 0; plat_usb_host(usb_host); }
+        return 0;
+    }
+#endif
     if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM) {   /* KEYS, LAST PG: a turn right ON, left OFF; kept in flash */
         uint8_t *b = p == P_TOUCH ? &u->touch : p == P_PVELO ? &u->pvelo : &u->pgmem, was = *b;
         *b = step > 0;
@@ -1750,7 +1769,7 @@ static void mv_ui_dump(const char *path, mv_engine_t *e)
                 else if (p == P_GCHLO || p == P_GCHUP) { lo = 1; hi = (int32_t)MV_CH_OFF; }
                 else if (p == P_NOTEIN) { lo = 0; hi = (int32_t)MV_IN_N - 1; }
                 else if (p == P_CLKSRC) { lo = 0; hi = (int32_t)MV_CLK_N - 1; }
-                else if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM || p == P_ARPSYNC) { lo = 0; hi = 1; }   /* KEYS, LAST PG, ARP SYNC */
+                else if (p == P_TOUCH || p == P_PVELO || p == P_PGMEM || (p == P_USB_K && p != P_NONE) || p == P_ARPSYNC) { lo = 0; hi = 1; }   /* KEYS, LAST PG, ARP SYNC */
                 else if (p == P_VCURVE || p == P_PSENS) { lo = -5; hi = 5; centre = 0; }
                 else if (p >= P_ARP && p < P_ARP + MV_ARP_N) { lo = MV_ARP_MIN[p - P_ARP]; hi = MV_ARP_MAX[p - P_ARP]; }
                 else if (p == P_RV + MV_RV_FREEZE) { lo = 0; hi = 1; }

@@ -278,6 +278,9 @@ typedef struct {
 #if MV_PROFILE
     volatile uint32_t prof_osc, prof_flt;       /* MV_PROFILE: ticks spent in the oscillators / the filter */
 #endif
+#if !MV_MELODEE
+    volatile uint8_t all_off;                   /* everything out at the next block (mv_engine_all_off sets, the ISR clears) */
+#endif
     int16_t jf_line[MV_NV][MV_JFBK_LEN];        /* FEEDBACK OSC: each voice's delay line (mv_build.h; last, so the
                                                    other members keep their small offsets) */
 } mv_engine_t;
@@ -294,6 +297,10 @@ void mv_engine_note_to(mv_engine_t *e, uint32_t note, uint32_t vel, uint32_t to)
 /* a key straight to the part(s) to (MV_TO_* bits), past the mode and the split: the FM-1's own keys, which follow
  * PART SELECT / PANEL (Kris 7 Nov, 1a: the caller picks the parts). vel 0: off (to every part, as ever) */
 void mv_engine_note_direct(mv_engine_t *e, uint32_t note, uint32_t vel, uint32_t to);
+/* main loop: every note out, a one-block fade (the platform, before an update or a restart; J2, 31 Dec 2026): the keys,
+ * the arp's (a latched chord too), the sequencer stops and disarms. The effects' tails ring on. What is played after
+ * it sounds as ever */
+void mv_engine_all_off(mv_engine_t *e);
 void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n);        /* ISR: n stereo frames, adds Q15 */
 /* main loop: a knob (or a MIDI CC) moved CC cc of part's sound to val. Its track armed and running: the move is
  * recorded (an automation point, mv_seq_point on the ISR); returns 1 then. Running, not armed: the knob takes that

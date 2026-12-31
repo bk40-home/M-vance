@@ -1,3 +1,6 @@
 [submodule "third_party/fm1-kit"]
 	path = third_party/fm1-kit
 	url = https://github.com/bk40-home/fm1-kit.git
+[submodule "base"]
+	path = base
+	url = https://github.com/tidelands/fm1-base

@@ -1,0 +1,404 @@
+# USBHOST and the clock: a line recorded, then played on the controller's clock (START, F8s); the controller out: the
+# sequencer stops, nothing held; PLAY runs it on TEMPO.
+wait 3000
+press SEQ
+wait 1
+release SEQ
+wait 40
+press REC
+wait 1
+release REC
+wait 40
+wait 200
+key 0 down
+wait 200
+key 0 up
+wait 200
+key 4 down
+wait 200
+key 4 up
+wait 200
+key 7 down
+wait 200
+key 7 up
+wait 200
+key 4 down
+wait 200
+key 4 up
+wait 200
+key 0 down
+wait 200
+key 0 up
+wait 200
+key 4 down
+wait 200
+key 4 up
+wait 200
+key 7 down
+wait 200
+key 7 up
+wait 200
+key 4 down
+wait 200
+key 4 up
+wait 200
+press REC
+wait 1
+release REC
+wait 40
+press PLAY
+wait 1
+release PLAY
+wait 40
+wait 2500
+peakreset
+wait 300
+expect peak_db_max -60
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+spin K4 1
+wait 300
+usbh plug KeyStep_37
+wait 600
+expect usbh 2
+peakreset
+usbh midi FA
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+usbh midi F8
+wait 21
+expect peak_db_min -40
+usbh unplug
+wait 2500
+peakreset
+wait 500
+expect peak_db_max -60
+press PLAY
+wait 1
+release PLAY
+wait 40
+peakreset
+wait 2500
+expect peak_db_min -40

@@ -40,7 +40,9 @@
 #pragma once
 #include <stdint.h>
 #include "mv_voice.h"
+#ifndef FK_BASE                                /* (on fm1-base fk_base.h has the sectors) */
 #include "store.h"
+#endif
 #include "mv_fclips.h"
 #if defined(MV_FCLIPS_TEST) && !defined(MV_PCLIP_N)   /* a test with factory clips of its own: no PATTERN ones */
 #define MV_PCLIP_N 0u

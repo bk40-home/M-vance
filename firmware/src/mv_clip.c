@@ -7,15 +7,15 @@ static uint8_t clip_sec[MV_CLIP_SECB] MV_POOL;  /* one sector's image: boot, LOA
 static const uint8_t CLIP_ZERO[MV_CLIP_HEAD];   /* a clip never written: all 0 (not 'C': empty) */
 #define AT_OLD 0x40u                            /* at[k]: in an old-format slot-1 sector (| its number) */
 
-static uint32_t rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
-static uint32_t rd32(const uint8_t *p) { return rd16(p) | rd16(p + 2) << 16; }
-static uint32_t rec_bytes(const uint8_t *r) { return MV_CLIP_HEAD + 4u * rd16(r + 6); }   /* (head checked first) */
+static uint32_t clip_rd16(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8; }
+static uint32_t clip_rd32(const uint8_t *p) { return clip_rd16(p) | clip_rd16(p + 2) << 16; }
+static uint32_t rec_bytes(const uint8_t *r) { return MV_CLIP_HEAD + 4u * clip_rd16(r + 6); }   /* (head checked first) */
 static uint32_t sec_slot(uint32_t s) { return s < SLOT_SECT ? MV_CLIP_SLOT : MV_CLIP_SLOT2; }
 
 /* a record's head into info (0: not a clip) */
 static int clip_head(const uint8_t *r, mv_clip_info_t *d)
 {
-    uint32_t i, n = rd16(r + 6), bars;
+    uint32_t i, n = clip_rd16(r + 6), bars;
     d->used = 0;
     if (r[0] != 'C' || n > MV_SEQ_NEV) return 0;
     if (r[1] == 1u && r[2] >= 1u && r[2] <= 4u) bars = 1u << (r[2] - 1u);   /* format 1: the 1 / 2 / 4 / 8 code */
@@ -38,7 +38,7 @@ static void sec_empty(void)                     /* clip_sec: a packed sector wit
 static int sec_read(uint32_t s)
 {
     if (slot_sec_load(sec_slot(s), s % SLOT_SECT, clip_sec, MV_CLIP_SECB) == 0 && clip_sec[0] == 'S' &&
-        clip_sec[1] == 3u && rd16(clip_sec + 6) >= MV_CLIP_SHEAD && rd16(clip_sec + 6) <= MV_CLIP_SECB)
+        clip_sec[1] == 3u && clip_rd16(clip_sec + 6) >= MV_CLIP_SHEAD && clip_rd16(clip_sec + 6) <= MV_CLIP_SECB)
         return 1;
     if (s < SLOT_SECT && slot_sec_load(MV_CLIP_SLOT, s, clip_sec, MV_CLIP_OLDSEC) == 0) return 2;
     sec_empty();
@@ -49,7 +49,7 @@ static int sec_read(uint32_t s)
  * one found), its place noted. 'Its own' is the newest generation's when k is in two sectors */
 static void sec_scan(mv_clip_t *c, uint32_t s, int keep_only, uint32_t *g)
 {
-    uint32_t o, u = rd16(clip_sec + 6), k, L;
+    uint32_t o, u = clip_rd16(clip_sec + 6), k, L;
     mv_clip_info_t d;
     for (o = MV_CLIP_SHEAD; o + MV_CLIP_PFX + MV_CLIP_HEAD <= u; o += L) {
         const uint8_t *r = clip_sec + o + MV_CLIP_PFX;
@@ -83,7 +83,7 @@ void mv_clip_init(mv_clip_t *c)
             continue;
         }
         if (f != 1) continue;
-        c->gen[s] = rd32(clip_sec + 2); c->used[s] = (uint16_t)rd16(clip_sec + 6);
+        c->gen[s] = clip_rd32(clip_sec + 2); c->used[s] = (uint16_t)clip_rd16(clip_sec + 6);
         if (c->gen[s] > c->gmax) c->gmax = c->gen[s];
         sec_scan(c, s, 0, g);
     }
@@ -108,7 +108,7 @@ static int sec_write(mv_clip_t *c, uint32_t s, uint32_t drop, uint32_t addk, con
     int f = sec_read(s);
     if (f == 2 || (f == 0 && c->used[s])) return -1;   /* (old format, or unreadable though it holds clips: never
                                                    rewritten from nothing) */
-    u = rd16(clip_sec + 6);
+    u = clip_rd16(clip_sec + 6);
     for (o = MV_CLIP_SHEAD; o + MV_CLIP_PFX + MV_CLIP_HEAD <= u; o += L) {   /* the kept ones moved down, in order */
         mv_clip_info_t d;
         k = clip_sec[o];

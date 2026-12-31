@@ -1,0 +1,27 @@
+# JT-80x0's build settings on fm1-base (base/tools/build.py lists every key)
+title = "JT-80x0"
+name = "JT80X0"
+id_prefix = "FM-1_96808"       # the hub's 968080: dev FM-1_9680800, releases FM-1_96808XXYYZZ (above v4.9's 968089)
+# the USB names stay as on Dinghy ("Felucca", Kris 23 Nov): the web installer, the hub, the plugins and DAWs find the FM-1
+# by its port's name (fm1-kit web/fm1ota.js PORT_RE); so no usb_product here
+usb_serial = true
+usb_audio_in = true            # the computer records the FM-1
+usb_audio_out = true           # and plays through it
+o2 = ["dsp.c", "fltx.c"]       # the engine; the rest is one unit at -Os
+include = [".", "../firmware/src", "../firmware/gen"]
+cpu2 = true                    # half the voices on the second core
+cpu2_fallback = true           # one core (8 voices) after a failure, until power-off, as on Dinghy
+ble = true
+ble_stack = "own"              # nothing of JieLi's linked, as GPL-3.0 asks
+usb_host = true                # GLOBAL 2/2 USBHOST: a USB-MIDI controller with power of its own; every start is a device
+crash_history = true           # crash records in flash, with each stack's room; the stacks marked for MV_STACKS=1 (app.c)
+xdata2 = true                  # Dinghy's settings sector, 0xFC000
+ram_layout = "packed"          # one budget for RAM and pool: the delay lines take half of it
+licence = "GPL-3.0-only"
+tagline = "The JP-8080's sound on the M-VAVE FM-1"
+author = "Kris Bishop"
+description = "JT-80x0, a JP-8000 / JP-8080 style synthesizer for the M-VAVE FM-1."
+tags = ["synth"]
+repo = "https://github.com/bk40-home/M-vance"
+site = "https://bk40-home.github.io/M-vance/"
+install = "https://bk40-home.github.io/M-vance/flash/"

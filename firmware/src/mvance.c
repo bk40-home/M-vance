@@ -47,8 +47,10 @@
  * Rules of the road (the chip has no FPU and no libgcc): integers only, no float, no 64-bit division.
  * tests/host.c runs this file on a computer: the screen as a PNG, the sound as a WAV.
  * What platform.c offers: docs/API.md. The chip's rules: docs/RULES.md. */
+#ifndef MV_FM1BASE                             /* on fm1-base (app/): app.h names it, fm1-kit's fk_base is the platform */
 #define APP_NAME "JT-80X0"                     /* the rescue and crash screens (platform.c) */
 #define FK_BLE_NAME "JT-80x0"                   /* Bluetooth MIDI: "JT-80x0 XXXX" (platform.c, fm1-kit fk_ble) */
+#endif
 #define STORE_MAGIC 0x434E564Du               /* "MVNC": our settings never read another fork's (store.h) */
 static void app_idle(void);
 #define LCD_IDLE app_idle                       /* while the screen's DMA runs: MIDI in (platform.c) */
@@ -59,9 +61,15 @@ static void app_idle(void);
 #endif
 #if MV_XFER
 static void app_sysex(const uint8_t *p, uint32_t n);
+#ifndef MV_FM1BASE                             /* (there app.h has APP_SYSEX) */
 #define APP_SYSEX app_sysex                     /* a Roland SysEx from USB: the program transfer (mv_xfer.h) */
 #endif
+#endif
+#ifdef MV_FM1BASE
+#include "../../third_party/fm1-kit/firmware/fk_base/fk_base.h"   /* Dinghy's names on fm1-base's plat.h */
+#else
 #include "platform.c"
+#endif
 #ifndef FK_BLE
 #define FK_BLE 0                                /* (platform.c sets it on the FM-1) */
 #endif
@@ -69,6 +77,20 @@ static void app_sysex(const uint8_t *p, uint32_t n);
 enum { FK_BLE_OFF, FK_BLE_ADV, FK_BLE_LINKED };
 static void fk_ble_enable(int on) { (void)on; }
 static int fk_ble_state(void) { return FK_BLE_OFF; }
+#endif
+/* ---- the USB port (J3, 31 Dec 2026, on fm1-base; as M-Vsynth2's): the computer's, or the host of a class-compliant USB-MIDI
+ * controller. The FM-1 gives the port no power: the controller needs its own, by a powered hub or adapter. Meanwhile no
+ * computer: no USB audio, web pages, CLK OUT or update. Bluetooth and the TRS jack go on. GLOBAL 2/2 USBHOST; never kept, so
+ * every start is the computer's and an update always gets in */
+#if defined(MV_FM1BASE) && FM1B_USB_HOST
+#define MV_USB_HOST 1
+static uint8_t usb_host, usb_bad;               /* USBHOST ON; what is plugged in is no MIDI device */
+static const char *usb_word(void)
+{
+    return !usb_host ? "OFF" : plat_usb_host_state() == USBH_CONNECTED ? "LINKED" : usb_bad ? "NO MIDI" : "ON";
+}
+#else
+#define MV_USB_HOST 0
 #endif
 #include "mv_patch.h"                          /* the JP-8080 patch: table, CC map, SysEx (Stage 4) */
 #include "mv_voice.h"                          /* the voice engine; its code is mv_dsp.c, built apart at -O2 */
@@ -897,6 +919,45 @@ static void prog_select(uint32_t n, int send)
     if (send) midi_send(0xC0u | (set.ch ? set.ch - 1u : 0u), n, 0);
 }
 
+#if MV_USB_HOST
+/* the USB session ended (the controller unplugged, or USBHOST turned): what it held is let go, its pedal too. The FM-1's own
+ * keys, the TRS jack's and Bluetooth's play on. A sequencer running on its clock stops: no pulse would come to move it */
+static uint32_t usb_held[4];                    /* notes sounding from USB, a bit each (midi_on has where they went) */
+static uint8_t usb_ctl;                         /* what it moved: 1 bend, 2 wheel, 4 pressure, 8 the pedal */
+static void usb_gone(void)
+{
+    uint32_t n;
+    if (usb_ctl & 8u) (void)fk_sus_pedal(&sus, 0, sus_release, 0);   /* (first: the notes it held go out too) */
+    for (n = 0; n < 128u; n++)
+        if ((usb_held[n >> 5] >> (n & 31u) & 1u) && (midi_on[n] & MIDI_ON)) {
+            const uint32_t to = (uint32_t)midi_on[n] >> 4 & MV_TO_ROUTE;
+            midi_on[n] = 0;
+            if (fk_sus_note_off(&sus, n, to)) mv_engine_note_to(&eng, n, 0, to);   /* (another port's pedal still holds) */
+        }
+    for (n = 0; n < 4u; n++) usb_held[n] = 0;
+    if (usb_ctl & 1u) eng.bend14 = 0;
+    if (usb_ctl & 2u) eng.wheel = 0;
+    if (usb_ctl & 4u) ctl_from(1u, 0);
+    usb_ctl = 0;
+    if (clk_src == 1u) {
+        clk_bpm = 0; clk_run = 0; clk_qi = clk_qn = clk_qsum = 0; clk_seen = 0; clk_n = 0; clk_src = 0;
+        if (eng.seq_ext) { eng.seq_run = 0; eng.seq_arm = 0; eng.seq_ext = 0; }
+    }
+}
+static void usb_service(void)                   /* what happened at the port, for USBHOST */
+{
+    const int m = plat_usb_host_msg();
+    if (m == USBH_MSG_NOMIDI || m == USBH_MSG_LOW) usb_bad = 1;
+    else if (m != USBH_MSG_NONE) usb_bad = 0;
+}
+static void usb_note(uint32_t note, int src, int on)   /* a MIDI note sounds, or no longer does */
+{
+    const uint32_t bit = 1u << (note & 31u);
+    if (on && src == 1) usb_held[note >> 5 & 3u] |= bit; else usb_held[note >> 5 & 3u] &= ~bit;
+}
+#else
+#define usb_note(note, src, on) ((void)0)
+#endif
 static void midi_in(void)
 {
     uint8_t st, d1, d2;
@@ -918,6 +979,7 @@ static void midi_in(void)
                                                    NOTE IN and the gate, which may have moved since) */
             const uint32_t to = (uint32_t)midi_on[d1] >> 4 & MV_TO_ROUTE;
             midi_on[d1] = 0;
+            usb_note(d1, src, 0);
             if (fk_sus_note_off(&sus, d1, to)) mv_engine_note_to(&eng, d1, 0, to);
             continue;
         }
@@ -974,12 +1036,16 @@ static void midi_in(void)
                 if (d1 < 128u) {
                     fk_sus_note_on(&sus, d1); mv_engine_note_to(&eng, d1, d2, to);
                     midi_on[d1] = (uint8_t)(MIDI_ON | to << 4 | ch);   /* (its note-off: above) */
+                    usb_note(d1, src, 1);
                 }
                 midi_src = (uint32_t)src;
                 continue;
             }
             if (ty == 0x80u || ty == 0x90u) { if (fk_sus_note_off(&sus, d1, to)) mv_engine_note_to(&eng, d1, 0, to); continue; }
         }
+#if MV_USB_HOST
+        if (src == 1) usb_ctl |= ty == 0xE0u ? 1u : ty == 0xD0u ? 4u : ty != 0xB0u ? 0u : d1 == 1u ? 2u : d1 == 64u ? 8u : 0u;
+#endif
         if (ty == 0xE0u) eng.bend14 = (int32_t)((uint32_t)d2 << 7 | d1) - 8192;   /* pitch bend */
         else if (ty == 0xD0u) ctl_from(1u, d1);  /* channel pressure: the JP's CONTROL (morph) */
         else if (ty == 0xB0u && d1 == 1u) eng.wheel = d2;                            /* mod wheel: LFO2 in */
@@ -1006,6 +1072,9 @@ static void midi_in(void)
         }
         else if (ty == 0xC0u) prog_req = d1 % MV_NPROG;   /* program change: the main loop selects it (0 = 1) */
     }
+#if MV_USB_HOST
+    if (plat_usb_lost()) usb_gone();            /* (after its last messages) */
+#endif
 }
 static void app_idle(void)
 {
@@ -1056,6 +1125,7 @@ static uint32_t faders_poll(uint32_t pressed, uint32_t out_ch)
 #if MV_APP_STEP
 #define MV_KEEP static
 static int dock_full;                           /* the host's picker closed over us (draw(full)): everything again */
+static int app_started;                         /* app_main's start-up has run (fm1-base clears it at a start: app/app.c) */
 #else
 #define MV_KEEP
 #endif
@@ -1101,9 +1171,8 @@ static void app_main(void)
     smk_pad_events = 1;                         /* the pads as events (smk_pad_take): they play here, lit while they sound */
 #endif
 #if MV_APP_STEP
-    static int started;                         /* the start-up below: the first call only */
-    if (started) goto pass;
-    started = 1;
+    if (app_started) goto pass;                 /* the start-up below: the first call only */
+    app_started = 1;
 #endif
     mv_engine_init(&eng);                       /* (before the ISR renders a note: nothing is queued yet) */
     {
@@ -1509,6 +1578,9 @@ pass:
         (void)e;
 
         midi_in();
+#if MV_USB_HOST
+        usb_service();
+#endif
 #if MV_SEQ
         auto_play();                            /* the sequencer's automation points: applied as CCs */
 #endif

@@ -957,6 +957,50 @@ int main(void)
         pb[61] = 0; mv_fx_set(&fx, pb, 12345u, 0);
         CHECK(fx.m_inc == 12345u, "back to SC SLW still synced: the tempo's step");
     }
+    {   /* all notes off (mv_engine_all_off, 31 Dec 2026): keys, a latched arp, the sequencer; then it plays again */
+        uint32_t k, m;
+        for (m = 0; m < 3u; m++) {               /* POLY, MONO, UNISON */
+            mv_engine_init(&e);
+            mv_patch_init(&e.patch);
+            if (m == 1u) e.patch.b[B_MONO] = 1;
+            if (m == 2u) e.patch.b[B_UNISON] = 1;
+            for (k = 0; k < 4u; k++) mv_engine_note_on(&e, 48u + 5u * k, 100);
+            CHECK(run(200, 0) > 1000 && nheld() > 0u, "all off, mode %u: a chord sounds first", m);
+            mv_engine_note_on(&e, 72, 100);      /* (still queued when it comes: never struck) */
+            mv_engine_all_off(&e);
+            block16(); block16();
+            CHECK(nheld() == 0u && mv_engine_quiet(&e) && !e.all_off, "all off, mode %u: quiet two blocks on", m);
+            for (k = 0; k < 4u; k++) mv_engine_note_off(&e, 48u + 5u * k);   /* the late key-ups change nothing */
+            block16();
+            CHECK(nheld() == 0u && mv_engine_quiet(&e), "all off, mode %u: still quiet after the key-ups", m);
+            mv_engine_note_on(&e, 60, 100);
+            CHECK(run(100, 0) > 1000 && held(60), "all off, mode %u: a new key plays", m);
+        }
+        mv_engine_init(&e);
+        mv_patch_init(&e.patch);
+        for (k = 0; k < MV_ARP_N; k++) e.arpb[k] = MV_ARP_DEF[k];
+        e.arpb[MV_ARP_ON] = 1; e.arpb[MV_ARP_HOLD] = 1; e.arp_beat = 22050u;
+        block16();                               /* (the arp runs from here) */
+        mv_engine_note_on(&e, 60, 100); mv_engine_note_on(&e, 64, 100);
+        (void)run(100, 0);
+        mv_engine_note_off(&e, 60); mv_engine_note_off(&e, 64);
+        CHECK(run(600, 0) > 1000, "all off: a latched arp plays on by itself");
+        mv_engine_all_off(&e);
+        block16(); block16();
+        CHECK(mv_engine_quiet(&e), "all off: the arp quiet");
+        (void)run(600, 0);
+        CHECK(mv_engine_quiet(&e) && e.arp.nheld == 0u, "all off: and it does not start again");
+        mv_engine_init(&e);
+        mv_patch_init(&e.patch);
+        e.arp_beat = 22050u; e.seq_arm = MV_TO_UP; e.seq_run = 1;
+        block16();
+        mv_engine_note_on(&e, 60, 100);
+        (void)run(300, 0);
+        CHECK(e.seq_live && nheld() == 1u, "all off: the sequencer records a held key");
+        mv_engine_all_off(&e);
+        block16(); block16();
+        CHECK(!e.seq_live && !e.seq_armed && mv_engine_quiet(&e), "all off: it stopped, disarmed, quiet");
+    }
     printf("mv_voice_test: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

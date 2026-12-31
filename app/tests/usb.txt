@@ -1,0 +1,96 @@
+# GLOBAL 2/2's USBHOST: OFF, ON; a controller in, out with a note, the pedal and the bend held, in again; back; never kept.
+# tests/run_base.sh plays it (base/host/plat_host.c says what a line can do)
+wait 3000
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+press GLO
+wait 1
+release GLO
+wait 40
+# HOST: nothing there yet
+spin K4 1
+wait 300
+expect usbh 1
+usbh plug KeyStep_37
+wait 600
+expect usbh 2
+# a note, the pedal, the bend; the key let go: the pedal holds it
+peakreset
+usbh midi 90 3C 64
+usbh midi B0 40 7F
+usbh midi E0 00 7F
+wait 300
+usbh midi 80 3C 00
+wait 300
+expect peak_db_min -40
+# out: silence but for the FM-1's own key, which goes to nobody
+usbh unplug
+wait 2500
+peakreset
+wait 200
+expect peak_db_max -60
+key 5 down
+wait 300
+peakreset
+wait 200
+expect peak_db_min -40
+key 5 up
+wait 2500
+# in again: it plays; its own release ends the note
+usbh plug KeyStep_37
+wait 600
+expect usbh 2
+peakreset
+usbh midi 90 3C 64
+wait 300
+expect peak_db_min -40
+usbh midi 80 3C 00
+wait 2500
+peakreset
+wait 200
+expect peak_db_max -60
+# back to the computer with a note held: let go
+usbh midi 90 40 64
+wait 200
+spin K4 -1
+wait 2500
+expect usbh 0
+peakreset
+wait 200
+expect peak_db_max -60
+midi 90 3C 64
+wait 200
+peakreset
+wait 200
+expect peak_db_min -40
+midi 80 3C 00
+wait 300
+# HOST (the controller still in), then a restart: the computer's again
+spin K4 1
+wait 600
+expect usbh 2
+reboot
+wait 1500
+expect usbh 0

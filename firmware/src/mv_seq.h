@@ -58,8 +58,10 @@
 #define MV_SEQ_PPQN 96u                         /* ticks a quarter note (5.2 ms at 120 BPM) */
 #define MV_SEQ_BAR (4u * MV_SEQ_PPQN)           /* ticks a bar (4/4) */
 #define MV_SEQ_NOSRC 0xFFu                      /* track src: no user clip */
+#ifndef MV_SEQ_NEV
 #define MV_SEQ_NEV 512u                         /* events a track: 256 notes, 2 KB (Kris 6 Nov, decision 8: 256; 512 from 16 Dec,
                                                    capacity A1: claude/jt80x0-seq-update-combined-plan-2026-12-16.md) */
+#endif
 #define MV_SEQ_NHELD 16u                        /* keys a track can be recording at once (as the arp's held list) */
 #define MV_SEQ_SKIP 0x80u                       /* ev.note: written ahead of the playhead this pass (the key already
                                                    sounded live): skipped once, then played every pass after */

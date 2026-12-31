@@ -72,7 +72,7 @@
 #define MV_LOOM 0           /* 1: the browser build for the Loom (loom/build.sh): app_main runs one pass a call, and the
                                sound's copies take the values the Loom puts back (mv_loom.h) */
 #endif
-#if defined(DINGHY_DOCK) || MV_LOOM
+#if defined(DINGHY_DOCK) || MV_LOOM || defined(MV_FM1BASE)   /* (fm1-base: app/, its own main loop) */
 #define MV_APP_STEP 1       /* app_main is entered once a pass, its state static (mvance.c MV_KEEP) */
 #else
 #define MV_APP_STEP 0

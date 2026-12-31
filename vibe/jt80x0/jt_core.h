@@ -11,6 +11,8 @@
 #pragma once
 #define MV_RATE_RT 1
 #define DINGHY_VIBE 1
+#define MV_SEQ_NEV 256u                         /* a track's events: as the clips saved here hold (jt_seq.h, jt_store.h); the
+                                                   FM-1 has had 512 since 16 Dec 2026 */
 #include "engine/mv_dsp.c"                      /* the engine: one translation unit with this firmware */
 #include "engine/mv_factory.h"                  /* the 64 factory programs (UPPER, LOWER, performance) */
 

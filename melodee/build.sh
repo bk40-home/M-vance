@@ -18,7 +18,7 @@ mkdir -p "$M/engine"
 # the engine: what mv_dsp.c includes and the headers they need, the generated tables, and TRIANGLE's table cut to the
 # module's size (melodee/jt_jvtri.h, made by gen_jvtri.py: the FM-1's mv_jvtri.h is 60 KB)
 for f in firmware/src/mv_*.c firmware/src/mv_*.h firmware/gen/mv_tables.h firmware/gen/mv_rv_tables.h \
-         firmware/gen/mv_params.h; do
+         firmware/gen/mv_params.h firmware/gen/mv_hsaw.h; do
     cp "$f" "$M/engine/"
 done
 cp "$M/jt_jvtri.h" "$M/engine/mv_jvtri.h"

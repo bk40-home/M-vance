@@ -54,6 +54,21 @@ time, no pairing code. The program transfer and the library page stay on USB. Bl
 first second after that is silent while the radio calibrates. The stack is fm1-base's own (no JieLi library):
 `third_party/fm1-kit/firmware/fk_ble/README.md`. `./build.sh --no-ble` builds without it (`jt80x0-usb.fwsc`).
 
+## A USB controller on the FM-1
+
+In releases after v4.9 the FM-1 can be the USB host of a class-compliant MIDI controller. On **GLOBAL 2/2** turn
+**USBHOST** (knob 4) to **ON**, then plug the controller in: it shows **LINKED** (**NO MIDI**: that device has none). Turn
+it back to **OFF** for the computer.
+
+- The FM-1 gives the port **no power**: use a powered USB hub or a powered adapter.
+- While it is ON there is no computer: no library, editor or update over USB, and no MIDI clock out on USB. Bluetooth and
+  the TRS jack go on.
+- It is not kept: the FM-1 always starts OFF, so an update always gets in.
+- Unplugged with keys held, the notes end, and the pedal, the bend and the wheel go back to rest. A sequencer running on
+  the controller's clock stops.
+
+The driver is felucca-bsp's, through fm1-base. The SMK-37 build does not have it.
+
 ## MIDI channels and ports
 
 GLO's **MIDI 1/2** page sets where the two parts listen. **CH MODE PERF** (the default) uses each program's own CH LO /
@@ -114,7 +129,7 @@ builds the earlier amber panel.
 | **ENV** | PITCH ENV, FILTER ENV, AMP ENV |
 | **SEL** | FILTER (3 pages: the third OCT CTRL), AMP |
 | **FX** | TONE, MULTI-FX, DELAY, REVERB (2 pages, global) |
-| **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO, OUT GAIN / THEME, COLOUR), MIDI (2 pages: CH MODE, LO CH, UP CH, LOCAL / NOTE IN, CLK IN, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
+| **GLO** | PLAY MODE (2 pages), PERFORM (2 pages: MODE, SPLIT, BALANCE, PANEL / VOICES, ARP, CH LO, CH UP), GLOBAL (2 pages: MIDI CH, VOICES, TEMPO, OUT GAIN / THEME, COLOUR, LAST PG, USBHOST), MIDI (2 pages: CH MODE, LO CH, UP CH, LOCAL / NOTE IN, CLK IN, CLK OUT, BT MIDI), KEYS (TOUCH, CURVE, SENS, VELO SW), DEBUG (CPU average and 3 s peak, voices, octave, MIDI channel, notes in, clock, firmware version: off every other screen) |
 | **ARP** | tap: the arp on / off; hold 0.5 s: ARP (2 pages, global) |
 | **SEQ** | 1/4: LENGTH (the selected track's), QUANT, MUTE L, MUTE U (global); 2/4: the piano roll, with BAR, PITCH, TRANSPOSE and ROOT; 3/4: the clips (CLIP, CURSOR, CHAR, MODE LOAD / SAVE: SAVE does it); 4/4: CLICK, the metronome (CLICK OFF / REC / ON, LEVEL, COUNT) and GDEPTH, SEQ GATE's depth. **PLAY**: the sequencer on / off. **REC**: tap, arm the selected track; hold 1 s, clear it |
 | **OCT- + OCT+** | hold one, press the other: PART SELECT (OCT- LOWER, OCT+ UPPER, both BOTH): the part the pages, the knobs, REC and the keys act on (REC with BOTH, in DUAL or SPLIT: both tracks, each recording its part's keys). The keys and knob CCs send on that part's channel (CH UP / CH LO, or GLOBAL); BOTH plays as the mode says |
@@ -144,8 +159,11 @@ points this site elsewhere). Local copies never count. The firmware page sends `
 
 ## Build and run
 
-JT-80x0 is built on [Dinghy](https://github.com/zvenson/dinghy) and keeps its platform (boot, USB, updates, audio,
-storage) unchanged. You need Linux on x86-64 (or Windows with WSL, macOS with Docker), Python 3 with Pillow, the JieLi
+Releases after v4.9 are built on fm1-base for the FM-1 (below) and on [Dinghy](https://github.com/zvenson/dinghy) for the
+SMK-37, from the same source. On Windows `.\flash.ps1` tests, builds and flashes the FM-1 (`-Dinghy`: the build on Dinghy;
+`Get-Help .\flash.ps1` lists the rest).
+
+For Dinghy (the SMK-37, the fm1-dock module and the host tests) you need Linux on x86-64 (or Windows with WSL, macOS with Docker), Python 3 with Pillow, the JieLi
 toolchain and three files of the JieLi AC79 SDK:
 
 ```sh
@@ -166,6 +184,22 @@ sh tests/run_docs.sh                        # the cheat sheet and the web page's
 ./build.sh --release 0.1                    # build/jt80x0-0.1.fwsc, the version on the screen
 python3 tools/fm1_install.py build/jt80x0.fwsc
 ```
+
+### On fm1-base
+
+The FM-1's build is on [fm1-base](https://github.com/tidelands/fm1-base) (`app/`, submodule `base/`), joined to the same
+`firmware/src/` by fm1-kit's `firmware/fk_base/`. Programs, sequences and settings are kept where they were: either build
+reads what the other saved. The compiler is the open [pi32v2-llvm](https://github.com/tidelands/pi32v2-llvm), fetched once
+(`FM1B_TOOLCHAIN=jieli`: JieLi's, to compare).
+
+```sh
+git submodule update --init --recursive     # fm1-base with felucca-bsp, fm1-kit
+sh build-base.sh                            # app/build/jt80x0.fwsc
+sh tests/run_base.sh                        # both builds on your computer: the same screens, sound, MIDI and saved data
+python3 base/tools/fm1_install.py app/build/jt80x0.fwsc
+```
+
+A `v*` tag builds and publishes every package (`.github/workflows/release.yml`); run the workflow by hand to try it first.
 
 The factory bank is a list, `tools/bank/factory.txt`: a source bank and patch per slot, its name and its edits.
 `python3 tools/make_bank.py` turns it into `build/mvance-factory.syx` (a JP-8080 SysEx bank) and

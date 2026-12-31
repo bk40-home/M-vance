@@ -18,7 +18,7 @@ python3 tools/gen_tables.py >/dev/null
 mkdir -p "$FW/engine"
 # the engine: what mv_dsp.c includes, and the headers they need; the generated tables and the factory bank
 for f in firmware/src/mv_*.c firmware/src/mv_*.h firmware/gen/mv_tables.h firmware/gen/mv_rv_tables.h \
-         firmware/gen/mv_jvtri.h firmware/gen/mv_factory.h firmware/gen/mv_params.h; do
+         firmware/gen/mv_jvtri.h firmware/gen/mv_factory.h firmware/gen/mv_params.h firmware/gen/mv_hsaw.h; do
     cp "$f" "$FW/engine/"
 done
 cp firmware/src/audio_worker.h "$FW/engine/" 2>/dev/null || true

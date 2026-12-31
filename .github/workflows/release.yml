@@ -1,120 +1,224 @@
-# Dinghy: build the packages on GitHub, run the host tests, and on a tag vX.Y publish the release with a build
-# attestation (actions/attest-build-provenance): the Firmware Hub shows "Built from source" for exactly these files.
-# Also the fm1-dock module (dock/, Kris 12 Nov): built with fm1-dock's own tools/hbmod.py (its main branch at the time),
-# tested on the host (tests/run_dock_host.sh), and released as JT80X0-X.Y.dock with the same attestation.
-# The JieLi toolchain comes from pkgman.jieliapp.com (tools/get_toolchain.sh), the AC79 SDK from gitee.com, as in
-# sloopDX's and OberVave's workflows. Run by hand (workflow_dispatch) for a test build without a release.
-# The Firmware Hub's listing has the id "mvance" and finds a release's package by that name (it stopped at v2.8.1,
-# the last mvance-X.Y.fwsc, when the rename made them jt80x0-X.Y.fwsc). So each release also carries the same
-# .fwsc files under their old names, mvance-X.Y*.fwsc (byte-identical, attested, in SHA256SUMS) (Kris, 17 Dec).
+# SPDX-License-Identifier: GPL-3.0-only
+# The packages, built from this commit on GitHub, tested, and on a tag vX.Y (or VX.Y) published with a build attestation
+# (actions/attest-build-provenance): the Firmware Hub shows "Built from source" for exactly these files. By hand
+# (Actions > release > Run workflow): all of it but the publishing. Do that on main before a tag: it finds what is
+# wrong while nothing is public, and it fills the caches that a tag's run reads.
+#
+#   fm1       the FM-1's, on fm1-base (app/, build-base.sh), with the open compiler tidelands/pi32v2-llvm (pinned)
+#   dinghy    the SMK-37's three, on Dinghy (build.sh), and the fm1-dock module (dock/, built by fm1-dock's own
+#             tools/hbmod.py, its main branch at the time), with JieLi's compiler; the Loom's source archive
+#   publish   a tag only: both jobs' files in one release, then the web pages (the firmware page offers it)
+#
+# The Firmware Hub's listing has the id "mvance" and finds a release's package by that name, so each release also carries
+# the .fwsc files under their old names, mvance-X.Y*.fwsc: the same bytes, attested, in SHA256SUMS (Kris, 17 Dec).
+#
+# From JieLi's side: the toolchain (pkgman.jieliapp.com) and three files of the AC79 SDK (gitee.com). Both servers are
+# away now and then, so they come from GitHub's cache; missing there, they are downloaded and kept at once.
 name: release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'V*']           # (tag filters are case-sensitive)
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+env:
+  PI32V2_ISA: afcf24b4e16b646df32c6c36028f14056d91d513      # tidelands/pi32v2-isa: runs the FM-1 build's own interrupt
+
 jobs:
-  firmware:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write          # the release on a tag
-      actions: write           # start the Pages workflow after the release (the firmware page)
-      id-token: write          # the attestation's signing identity
-      attestations: write
+  fm1:
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive            # third_party/fm1-kit: fk_ble (Bluetooth MIDI) is built into the FM-1 firmware
+
+      - name: fm1-base (with felucca-bsp in it) and fm1-kit, at the commits this one links
+        run: |
+          git submodule update --init --recursive base
+          git submodule update --init third_party/fm1-kit
 
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: '3.12'
 
-      - name: Python packages
-        run: python3 -m pip install Pillow
+      - name: Python packages; Pillow's raqm for the fonts (it loads the system's FriBiDi)
+        run: |
+          python3 -m pip install Pillow numpy
+          sudo apt-get install -y -qq libfribidi0
+          python3 -c "from PIL import features; assert features.check('raqm'), 'Pillow without raqm'"
 
-      - name: JieLi toolchain (pkgman.jieliapp.com)
+      - name: The AC79 SDK's three files, from the cache
+        id: sdk
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ac79-sdk
+          key: ac79-sdk-v1.2.1-v1
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        run: sh tools/get_sdk.sh ~/.ac79-sdk
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.ac79-sdk
+          key: ac79-sdk-v1.2.1-v1
+
+      - name: Both simulators, every script; the saved data against Dinghy's
+        run: sh tests/run_base.sh
+
+      - name: Build
+        run: |
+          export AC79_SDK="$HOME/.ac79-sdk"
+          mkdir -p out
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            V="${GITHUB_REF_NAME#[vV]}"
+            sh build-base.sh --release "$V"
+            cp "app/build/jt80x0-$V.fwsc" out/
+          else
+            sh build-base.sh
+            cp app/build/jt80x0.fwsc out/
+          fi
+
+      - name: The build's own timer interrupt, run on this computer
+        run: |
+          git clone -q https://github.com/tidelands/pi32v2-isa "$RUNNER_TEMP/isa"
+          git -C "$RUNNER_TEMP/isa" checkout -q "$PI32V2_ISA"
+          python3 third_party/fm1-kit/firmware/fk_base/tests/elf_clock.py app/build/jt80x0.elf "$RUNNER_TEMP/isa"
+
+      - name: The package, as both installers read it (tools/fm1_install.py, the firmware page's fm1ota.js)
+        run: python3 tests/package_test.py out/*.fwsc
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fm1
+          path: out/*.fwsc
+          if-no-files-found: error
+
+  dinghy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: git submodule update --init third_party/fm1-kit
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - run: python3 -m pip install Pillow
+
+      - name: JieLi's toolchain, from the cache
+        id: tc
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.jieli
+          key: jieli-toolchain-v1
+      - if: steps.tc.outputs.cache-hit != 'true'
         run: sh tools/get_toolchain.sh
+      - if: steps.tc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.jieli
+          key: jieli-toolchain-v1
 
-      - name: JieLi AC79 SDK (three files of it are placed in the package)
-        run: |
-          for i in 1 2 3; do                     # (gitee.com drops a clone now and then: try again)
-            git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
-                https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK && break
-            rm -rf ~/fw-AC79_AIoT_SDK
-            sleep 20
-          done
-          test -d ~/fw-AC79_AIoT_SDK
+      - name: The AC79 SDK's three files, from the cache
+        id: sdk
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.ac79-sdk
+          key: ac79-sdk-v1.2.1-v1
+      - if: steps.sdk.outputs.cache-hit != 'true'
+        run: sh tools/get_sdk.sh ~/.ac79-sdk
 
-      - name: Build (the SMK-37 first, the FM-1 last, as the tests expect)
+      - name: Build (the SMK-37 first, the FM-1's Dinghy build last, as the tests expect; that one is not published)
         run: |
+          export AC79_SDK="$HOME/.ac79-sdk"
           BOARD=smk37 sh build.sh
           BOARD=smk37 MODEL=elite sh build.sh
           BOARD=smk37 MODEL=mke sh build.sh
           sh build.sh
 
-      - name: fm1-dock module (dock/, built by fm1-dock's own tools/hbmod.py; kept outside build/)
+      - name: The fm1-dock module
         run: |
           export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain"
-          git clone --depth 1 https://github.com/joakimeriksson/fm1-dock ~/fm1-dock
+          git clone -q --depth 1 https://github.com/joakimeriksson/fm1-dock ~/fm1-dock
           echo "fm1-dock at $(git -C ~/fm1-dock rev-parse --short HEAD)"
           (cd ~/fm1-dock && python3 tools/hbmod.py "$GITHUB_WORKSPACE/dock")
           cp ~/fm1-dock/build/modules/dock.dock "$RUNNER_TEMP/JT80X0.dock"
 
       - name: Host tests
         run: |
-          sh tests/run_tests.sh
+          AC79_SDK="$HOME/.ac79-sdk" sh tests/run_tests.sh
           FM1_DOCK="$HOME/fm1-dock" sh tests/run_dock_host.sh
 
-      - name: Release packages (tags only)
-        if: github.ref_type == 'tag'
+      - name: The packages
         run: |
-          V="${GITHUB_REF_NAME#v}"
-          BOARD=smk37 sh build.sh --release "$V"
-          BOARD=smk37 MODEL=elite sh build.sh --release "$V"
-          BOARD=smk37 MODEL=mke sh build.sh --release "$V"
-          sh build.sh --release "$V"
-          cp "$RUNNER_TEMP/JT80X0.dock" build/JT80X0-"$V".dock
-          for f in build/jt80x0-"$V"*.fwsc; do cp "$f" build/mvance-"${f#build/jt80x0-}"; done
-          ls -l build/jt80x0-"$V"*.fwsc build/mvance-"$V"*.fwsc build/JT80X0-"$V".dock
-          (cd build && for f in jt80x0-"$V"*.fwsc; do cmp "$f" mvance-"${f#jt80x0-}"; done)
-          sh loom/source.sh "$V" build               # the Loom's source archive, with fm1-kit in it (loom/NOTES.md)
-          (cd build && sha256sum jt80x0-"$V"*.fwsc mvance-"$V"*.fwsc JT80X0-"$V".dock jt80x0-"$V"-loom-source.tar.gz > SHA256SUMS)
+          export AC79_SDK="$HOME/.ac79-sdk"
+          mkdir -p out
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            V="${GITHUB_REF_NAME#[vV]}"
+            BOARD=smk37 sh build.sh --release "$V"
+            BOARD=smk37 MODEL=elite sh build.sh --release "$V"
+            BOARD=smk37 MODEL=mke sh build.sh --release "$V"
+            cp build/jt80x0-"$V"-smk37*.fwsc out/
+            cp "$RUNNER_TEMP/JT80X0.dock" out/JT80X0-"$V".dock
+            sh loom/source.sh "$V" out             # the Loom's source archive, with fm1-kit in it (loom/NOTES.md)
+          else
+            cp build/jt80x0-smk37*.fwsc "$RUNNER_TEMP/JT80X0.dock" out/
+          fi
+          ls -l out
+          test "$(ls out/*.fwsc | wc -l)" = 3
 
       - uses: actions/upload-artifact@v4
         with:
-          name: jt80x0-fwsc
-          path: |
-            build/jt80x0*.fwsc
-            ${{ runner.temp }}/JT80X0.dock
+          name: dinghy
+          path: out/*
           if-no-files-found: error
 
-      - name: Attest the packages (tags only)
-        if: github.ref_type == 'tag'
-        uses: actions/attest-build-provenance@v2
+  publish:
+    needs: [fm1, dinghy]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write          # the release
+      actions: write           # start the Pages workflow after it
+      id-token: write          # the attestation's signing identity
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: rel
+          merge-multiple: true
+
+      - name: Four packages, the same under the Hub's name, and all sums
+        working-directory: rel
+        run: |
+          ls -l
+          V="${GITHUB_REF_NAME#[vV]}"
+          test -f "jt80x0-$V.fwsc"
+          test "$(ls jt80x0-"$V"*.fwsc | wc -l)" = 4
+          for f in jt80x0-"$V"*.fwsc; do cp "$f" "mvance-${f#jt80x0-}"; done
+          test -f "JT80X0-$V.dock"
+          sha256sum jt80x0-"$V"*.fwsc mvance-"$V"*.fwsc "JT80X0-$V.dock" "jt80x0-$V-loom-source.tar.gz" > SHA256SUMS
+          cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
-            build/jt80x0-[0-9]*.fwsc
-            build/mvance-[0-9]*.fwsc
-            build/JT80X0-[0-9]*.dock
+            rel/jt80x0-*.fwsc
+            rel/mvance-*.fwsc
+            rel/JT80X0-*.dock
 
-      - name: Release (tags only)
-        if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
-          # the release builds only, not the dev ones (jt80x0-smk37.fwsc). No comments inside the block below:
-          # in a YAML "|" block a "#" is literal text, so it would become part of the file pattern.
           files: |
-            build/jt80x0-[0-9]*.fwsc
-            build/mvance-[0-9]*.fwsc
-            build/JT80X0-[0-9]*.dock
-            build/jt80x0-[0-9]*-loom-source.tar.gz
-            build/SHA256SUMS
+            rel/jt80x0-*.fwsc
+            rel/mvance-*.fwsc
+            rel/JT80X0-*.dock
+            rel/jt80x0-*-loom-source.tar.gz
+            rel/SHA256SUMS
           generate_release_notes: true
 
       - name: Refresh the web pages (the firmware page offers this release)
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref "${{ github.event.repository.default_branch }}"

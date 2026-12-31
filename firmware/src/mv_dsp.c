@@ -12,7 +12,40 @@
  * The only hardware this file touches. Not on a computer, in a browser, or as an fm1-dock module (the dock's host
  * firmware owns CPU1): those are one core */
 #include <stdint.h>                              /* uint32_t for the mv_core1_* accessors on every build path */
-#if !defined(DINGHY_HOST) && !defined(DINGHY_WEBSIM) && !defined(DINGHY_DOCK) && !defined(DINGHY_VIBE) && \
+#ifdef MV_FM1BASE                              /* on fm1-base: its second core (docs/SECOND-CORE.md there), as M-Vsynth2's vs_dsp.c */
+#include "plat.h"
+static void (*volatile c2_fn)(void *);          /* the job, for the other core: plat_cpu2_run hands over a number only */
+static void *volatile c2_ctx;
+static volatile uint32_t c2_ticks, c2_wait;
+static void c2_job(uint32_t arg)
+{
+    const uint32_t t0 = plat_ticks24();
+    (void)arg;
+    c2_fn(c2_ctx);
+    c2_ticks += plat_ticks24() - t0;
+}
+static int c2_submit(void (*fn)(void *), void *ctx)
+{
+    if (!plat_cpu2_on()) return 0;
+    c2_fn = fn; c2_ctx = ctx;
+    plat_cpu2_sync();
+    return plat_cpu2_run(c2_job, 0);
+}
+static int c2_join(void)                        /* 1: its results are in; 0: given up, the job dropped */
+{
+    const uint32_t t0 = plat_ticks24();
+    const int ok = plat_cpu2_wait() == 0;
+    c2_wait += plat_ticks24() - t0;
+    return ok;
+}
+#define MV_PAR_SUBMIT(fn, ctx) c2_submit((fn), (ctx))
+#define MV_PAR_JOIN() c2_join()
+#define MV_PAR_CHECK() ((void)0)                /* (fm1-base checks each job itself) */
+int mv_core1_start(uint32_t power_ok, uint32_t early) { (void)power_ok; (void)early; return plat_cpu2_set(1) == 0; }
+int mv_core1_online(void) { return plat_cpu2_on(); }
+uint32_t mv_core1_job_ticks(void) { return c2_ticks; }
+uint32_t mv_core1_wait_ticks(void) { return c2_wait; }
+#elif !defined(DINGHY_HOST) && !defined(DINGHY_WEBSIM) && !defined(DINGHY_DOCK) && !defined(DINGHY_VIBE) && \
     !defined(DINGHY_MELODEE)
 #include "fm1_time.h"
 #include "fm1_dual.h"

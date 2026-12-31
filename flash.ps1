@@ -8,7 +8,8 @@
 .DESCRIPTION
   Run  .\flash.ps1  with no arguments and pick from a menu. Or drive it directly:
     -Build firmware (default)  WSL unit tests (only the groups whose files changed since they last passed:
-                               tests/run_unit_changed.sh), WSL `sh build.sh` -> build\jt80x0.fwsc, install over USB-MIDI.
+                               tests/run_unit_changed.sh), WSL `sh build-base.sh` (on fm1-base, the open compiler) ->
+                               app\build\jt80x0.fwsc, install over USB-MIDI.
     -Build sim                 WSL `sh sim/build.sh` -> docs\sim (WebAssembly). Needs Emscripten (emsdk) in WSL.
     -Build all                 the firmware flow, then the simulator.
     -Build dock                the fm1-dock module (dock/): build\JT80X0.dock, to deploy from fm1-dock's console.
@@ -19,10 +20,13 @@
                                or a full Windows path (quotes from Explorer's "Copy as path" are fine).
     -SkipTests / -NoInstall    as before.
     -ForceTests                run every unit test even when nothing changed since they last passed (menu T).
-    -Defs "<-D...>"            build the firmware with these defines (DINGHY_DEFS), e.g. a trial of the build switches
+    -Defs "<-D...>"            build the firmware with these defines, e.g. a trial of the build switches
                                in firmware/src/mv_build.h. The unit tests run as normal; the next build without -Defs
                                is the normal firmware again.
-    -Trial                     the fm1-dock module's cuts on the standalone firmware (menu 8):
+    -Jieli                     the same firmware with JieLi's compiler, to compare.
+    -Dinghy                    the build on Dinghy instead (`sh build.sh`: what v4.9 and before were, and the SMK-37 is).
+    -InstallOnly               no build: install the package already built (it also finishes an interrupted install).
+    -Trial                     the fm1-dock module's cuts on the standalone firmware, on Dinghy (menu 8):
                                -Defs "-DMV_DEBUG=0 -DMV_XFER=0 -DMV_DLY_MS=900u"
 
   WSL builds this folder in place (/mnt/c/...) through a login shell, so JIELI_TOOLCHAIN / AC79_SDK (firmware)
@@ -35,6 +39,7 @@
   .\flash.ps1 -Build sim -Serve                 build the simulator and serve it
   .\flash.ps1 -Build all -Serve                 firmware (tests+build+flash), then sim, then serve
   .\flash.ps1 -Bank mvance-bank-renamed.syx     rebuild the factory bank first, then build + flash
+  .\flash.ps1 -InstallOnly                      flash what is built already
   .\flash.ps1 -Trial                            the dock module's cuts: build + flash (.\flash.ps1 puts it back)
   .\flash.ps1 -Build dock                       the fm1-dock module -> build\JT80X0.dock
   .\flash.ps1 -Defs "-DMV_DLY_MS=900u" -SkipTests   any defines: build + flash
@@ -53,6 +58,9 @@ param(
     [switch]$NoPause,
     [string]$Defs = "",
     [switch]$Trial,
+    [switch]$Jieli,
+    [switch]$Dinghy,
+    [switch]$InstallOnly,
     [ValidateSet('fm1','smk37')]
     [string]$Board = 'fm1',
     [ValidateSet('pro','elite','mke')]
@@ -79,11 +87,11 @@ if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { Finish 1 "wsl.ex
 # the dock module's cuts on the standalone firmware (firmware/src/mv_build.h; Kris 12 Nov): no DEBUG page, no SysEx
 # transfer, the delay lines 900 ms
 $TrialDefs = "-DMV_DEBUG=0 -DMV_XFER=0 -DMV_DLY_MS=900u"
-if ($Trial) { $Defs = $TrialDefs }
+if ($Trial) { $Defs = $TrialDefs; $Dinghy = $true }
 
 # what to run, as plain flags (set from the menu, or from the switches above)
 $doTests = $false; $doFirmware = $false; $doInstall = $false; $doSim = $false; $doServe = $false; $bankFile = $Bank
-$doDock = $false
+$doDock = $false; $doBuild = $true
 
 if ($PSBoundParameters.Count -eq 0) {
     # ---- interactive menu (no arguments were given) ----
@@ -100,6 +108,7 @@ if ($PSBoundParameters.Count -eq 0) {
     Write-Host "  7  Serve docs only (no build)"
     Write-Host "  8  Firmware TRIAL: the dock module's cuts ($TrialDefs), flash"
     Write-Host "  S  SMK-37 Elite: test, build, flash the SMK-37 (build\jt80x0-smk37-elite.fwsc)"
+    Write-Host "  I  Install only: the firmware already built (also after an interrupted install)"
     Write-Host "  9  fm1-dock module: test, build build\JT80X0.dock (deploy it from fm1-dock's console)"
     Write-Host "  Q  Quit"
     $choice = Read-Host "Choose [1]"
@@ -116,8 +125,9 @@ if ($PSBoundParameters.Count -eq 0) {
               if ([string]::IsNullOrWhiteSpace($bankFile)) { Finish 1 "No bank file given." }
               $doTests = $true; $doFirmware = $true; $doInstall = $true }
         "7" { $doServe = $true }
-        "8" { $Defs = $TrialDefs; $doTests = $true; $doFirmware = $true; $doInstall = $true }
+        "8" { $Defs = $TrialDefs; $Dinghy = $true; $doTests = $true; $doFirmware = $true; $doInstall = $true }
         "9" { $doTests = $true; $doDock = $true }
+        "I" { $doFirmware = $true; $doInstall = $true; $doBuild = $false }
         "S" { $Board = 'smk37'; $Model = 'elite'; $doTests = $true; $doFirmware = $true; $doInstall = $true }
         "Q" { Finish 0 "Nothing to do." }
         default { Finish 1 "Unknown choice '$choice'." }
@@ -127,14 +137,18 @@ if ($PSBoundParameters.Count -eq 0) {
     $doFirmware = $Build -in @('firmware','all')
     $doSim      = $Build -in @('sim','all')
     $doDock     = $Build -eq 'dock'
-    $doTests    = ($doFirmware -or $doDock) -and -not $SkipTests   # (the dock's tests: the next line used to undo them)
+    $doBuild    = -not $InstallOnly
+    $doTests    = ($doFirmware -or $doDock) -and $doBuild -and -not $SkipTests   # (the dock's tests: the next line used to undo them)
     $doInstall  = $doFirmware -and -not $NoInstall
     $doServe    = [bool]$Serve
 }
 
 # the package name follows the board (build.py: jt80x0-smk37.fwsc, jt80x0-smk37-elite.fwsc for model elite)
 $pkgName = if ($Board -eq 'smk37') { if ($Model -eq 'pro') { "jt80x0-smk37.fwsc" } else { "jt80x0-smk37-$Model.fwsc" } } else { "jt80x0.fwsc" }
-$pkg = Join-Path $root "build\$pkgName"
+if ($Jieli -and ($Dinghy -or $Board -eq 'smk37')) { Finish 1 "-Jieli is for the fm1-base build: the one on Dinghy always has JieLi's compiler." }
+if ($Board -eq 'smk37') { $Dinghy = $true }      # (the SMK-37 stays on Dinghy)
+$pkg = Join-Path $root $(if ($Dinghy) { "build\$pkgName" } else { "app\build\$pkgName" })
+$installer = if ($Dinghy) { "tools\fm1_install.py" } else { "base\tools\fm1_install.py" }
 
 # ---- the defines for the firmware build (-Defs / -Trial / menu 8). Only what a -D list needs is allowed, so the line
 # reaches bash as typed: it goes in single quotes, which Windows PowerShell passes to wsl.exe unchanged (the double
@@ -142,7 +156,8 @@ $pkg = Join-Path $root "build\$pkgName"
 $Defs = $Defs.Trim()
 if ($Defs -and $Defs -notmatch '^[-A-Za-z0-9_=. ]+$') { Finish 1 "-Defs: only -D options (letters, digits, _ = . - and spaces): '$Defs'" }
 $boardArgs = if ($Board -eq 'smk37') { "--board smk37 --model $Model " } else { "" }
-$buildCmd = if ($Defs) { "DINGHY_DEFS='$Defs' sh build.sh $boardArgs" } else { "sh build.sh $boardArgs" }
+$buildCmd = if ($Dinghy) { "sh build.sh $boardArgs" } elseif ($Jieli) { "FM1B_TOOLCHAIN=jieli sh build-base.sh" } else { "sh build-base.sh" }
+if ($Defs) { $buildCmd = $(if ($Dinghy) { "DINGHY_DEFS" } else { "MV_DEFS" }) + "='$Defs' " + $buildCmd }
 if ($Defs -and $doFirmware) { Write-Host "`nFirmware build with: $Defs   (run .\flash.ps1 again without it for the normal firmware)" -ForegroundColor Yellow }
 
 # ---- the bank file (-Bank / menu 6; Kris 21 Nov): repo-relative, or a full Windows path (typed, pasted, or dragged in
@@ -178,12 +193,14 @@ if ($doTests) {
 
 # ---- 2. firmware build (+ flash over USB-MIDI)
 if ($doFirmware) {
-    $before = if (Test-Path $pkg) { (Get-Item $pkg).LastWriteTime } else { [datetime]::MinValue }
-    $rc = Invoke-Wsl "build" $buildCmd
-    if ($rc -ne 0) { Finish $rc "Build FAILED (exit $rc): nothing installed." }
-    if (-not (Test-Path $pkg) -or (Get-Item $pkg).LastWriteTime -le $before) {
-        Finish 1 "Build reported success but $pkg was not rewritten: not installing an old package."
-    }
+    if ($doBuild) {
+        $before = if (Test-Path $pkg) { (Get-Item $pkg).LastWriteTime } else { [datetime]::MinValue }
+        $rc = Invoke-Wsl "build" $buildCmd
+        if ($rc -ne 0) { Finish $rc "Build FAILED (exit $rc): nothing installed." }
+        if (-not (Test-Path $pkg) -or (Get-Item $pkg).LastWriteTime -le $before) {
+            Finish 1 "Build reported success but $pkg was not rewritten: not installing an old package."
+        }
+    } elseif (-not (Test-Path $pkg)) { Finish 1 "No package at ${pkg}: build it first." }
     Write-Host ("Package: {0} ({1:N0} bytes, {2})" -f $pkg, (Get-Item $pkg).Length, (Get-Item $pkg).LastWriteTime)
 
     if ($doInstall) {
@@ -191,9 +208,9 @@ if ($doFirmware) {
         $py = Get-Command py.exe -ErrorAction SilentlyContinue
         if ($py) { $pyArgs = @("-3") } else { $py = Get-Command python.exe -ErrorAction SilentlyContinue; $pyArgs = @() }
         if (-not $py) { Finish 1 "No Windows Python found. Install it, then: py -m pip install mido python-rtmidi" }
-        $inst = @((Join-Path $root "tools\fm1_install.py"), $pkg, "--yes")
+        $inst = @((Join-Path $root $installer), $pkg, "--yes")
         if ($Port) { $inst += @("--port", $Port) }
-        Write-Host "`n== install (Windows: $($py.Name) tools\fm1_install.py)" -ForegroundColor Cyan
+        Write-Host "`n== install (Windows: $($py.Name) $installer)" -ForegroundColor Cyan
         & $py.Source @pyArgs @inst
         $rc = $LASTEXITCODE
         $hint = @{
@@ -201,7 +218,7 @@ if ($doFirmware) {
             1   = "Install cancelled or failed."
             2   = "Bad arguments or package, or mido / python-rtmidi missing: py -m pip install mido python-rtmidi"
             3   = "FM-1 not found. Is it plugged in and on? Close anything holding its MIDI port (bank.html in Chrome, a DAW): Windows MIDI ports are exclusive."
-            4   = "Connection lost during the install. Run again (option 1 / -SkipTests): an interrupted install is finished by the next one."
+            4   = "Connection lost during the install. Run again (option I / -InstallOnly): an interrupted install is finished by the next one."
             5   = "Timeout: the loader or the restart never came. Run again; if the FM-1 stays black, hold OCT- at power-on (USB rescue)."
             6   = "Wrong model or another identity after the install (or the FM-1 is in another firmware's update mode)."
             130 = "Interrupted. If the FM-1 is in update mode, run the install again to finish it."
@@ -209,6 +226,7 @@ if ($doFirmware) {
         $msg = $hint[$rc]; if (-not $msg) { $msg = "Install ended with exit $rc." }
         if ($rc -ne 0) { Finish $rc $msg }        # firmware flash failed: stop (don't go on to the sim)
         Write-Host "`n$msg" -ForegroundColor Green
+        if ($Dinghy -and $Board -ne 'smk37') { Write-Host "This is the build on Dinghy. .\flash.ps1 (menu 1) puts the normal firmware back." -ForegroundColor Yellow }
         if ($Defs) { Write-Host "This is a TRIAL build ($Defs). .\flash.ps1 (menu 1) puts the normal firmware back." -ForegroundColor Yellow }
     } else {
         Write-Host "`nFirmware built: $pkg" -ForegroundColor Green

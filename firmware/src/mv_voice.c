@@ -226,6 +226,9 @@ void mv_engine_init(mv_engine_t *e)
     e->slice_key = MV_KEY_SINGLE | (uint32_t)MV_NV << 8 | (uint32_t)MV_NV << 16;   /* SINGLE on all MV_NV: matches the
                                                    parts above (one core: the first slice cuts it to 8) */
     e->au_in_w = e->au_in_r = e->au_out_w = e->au_out_r = 0;
+#if !MV_MELODEE
+    e->all_off = 0;
+#endif
     for (v = 0; v < 16u; v++) e->au_take[0][v] = e->au_take[1][v] = 0;
     e->au_take_w[0] = e->au_take_w[1] = 0;
     e->bend14 = 0; e->wheel = 0; e->ev_w = e->ev_r = 0; e->ages = 0; e->smp = 0; e->tone_b = e->tone_t = 0; e->ctl_s = 0; e->tone_ready = 0;
@@ -1223,6 +1226,24 @@ static void par_run(void *ctx)                  /* (CPU1) */
     }
 }
 
+#if !MV_MELODEE                                 /* (Melodee's host silences its modules itself) */
+void mv_engine_all_off(mv_engine_t *e)
+{
+    e->seq_run = 0; e->seq_arm = 0; e->seq_ext = 0;   /* (seq_block stops it: its notes end, a recording closes) */
+    e->all_off = 1;
+}
+static void all_off_run(mv_engine_t *e)         /* the ISR's half, before the key queue */
+{
+    uint16_t ev[MV_ARP_EVMAX];
+    uint32_t i;
+    e->ev_r = e->ev_w;                          /* (keys still queued: never struck) */
+    (void)mv_arp_stop(&e->arp, ev);             /* its keys forgotten; its notes go with the voices below */
+    for (i = 0; i < MV_NV; i++) { e->v[i].gate = 0; mv_env_fade(&e->v[i].aenv); }
+    for (i = 0; i < 2u; i++) { e->part[i].nstack = 0; e->part[i].uni_note = -1; }
+    e->all_off = 0;
+}
+#endif
+
 void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
 {
     const uint8_t *b;                           /* UPPER as it plays: the shared FX chain's bytes */
@@ -1231,6 +1252,9 @@ void mv_engine_render(mv_engine_t *e, int32_t *out, uint32_t n)
     uint32_t k, v, i, wheel = e->wheel > 127u ? 127u : e->wheel;
     slice(e);                                   /* the parts' voices (only when the cut moved) */
     e->smp += n;                                /* (GLIDE CHORD's clock) */
+#if !MV_MELODEE
+    if (e->all_off) all_off_run(e);
+#endif
     mv_ev_drain(e);
     MV_PAR_CHECK();                             /* a CPU1 that faulted or misread since: one core from now */
     for (k = 0; k + MV_CTL <= n; k += MV_CTL) {
